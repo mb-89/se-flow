@@ -1,0 +1,858 @@
+diff --git a/src/page/cockpit.js b/src/page/cockpit.js
+index ad8bd4d..089dd5b 100644
+--- a/src/page/cockpit.js
++++ b/src/page/cockpit.js
+@@ -27,7 +27,8 @@ const TRACE = require('./trace.js');
+ const CALLS = require('../calls.js');
+ const { LABEL_COLOR } = require('../parts.js');
+ const VERSION = require('../version.js');
+-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
++const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
++const FRONT = require('./front.js');
+ 
+ function startCockpit() {
+   // ---------- Settings and storage ----------
+@@ -136,6 +137,7 @@ function startCockpit() {
+   const statusEl = document.body;
+   function setConn(state) { if (statusEl.dataset.conn === state) return; statusEl.dataset.conn = state; drawWhere(); drawEmpty(); drawDone(); }
+   let emptyRepos = [];
++  const headEl = $('header');
+   const banner = $('#banner');
+   // The list (SPEC R5.s, src/page/list.js): one table with one level of headers, from the start by the state of the card,
+   // which classify() names. A header folds; with no card to show it hides, but the one of the buffer stands. Blocked and Problems start folded.
+@@ -505,6 +507,7 @@ function startCockpit() {
+           const k = keyOf(repo, i.number);
+           const old = issues.get(k);
+           if (baseLabels(i).includes(PACKAGE)) FINISHED.see(st.done, k, i);
++          if (past.has(repo)) keepPast(past.get(repo), i, k);
+           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
+           if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
+           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
+@@ -566,7 +569,7 @@ function startCockpit() {
+   // 3. Comments, links and events per item, a few at once, in the order of the queues: "Waiting for you" first,
+   //    then "Being worked on", then the buffer. Each item is drawn as it comes.
+   async function fullRead() {
+-    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traces.clear();
++    issues.clear(); proof.clear(); notes.clear(); repoState.clear(); calFiles.clear(); traces.clear(); past.clear();
+     computeFlow();
+     loading = true;
+     document.body.dataset.loading = '1';
+@@ -986,10 +989,75 @@ function startCockpit() {
+     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
+     return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
+   }
++  // ---------- The picture of the Plan (src/page/front.js) ----------
++  // What is done, for the Plan alone: { key: { number, title, id, group, closed } } of each repository. Read once, when the Plan is
++  // first open, 100 to an ask; from then on readChanges() tells what closes, and the saved state keeps it.
++  const past = new Map();
++  let pastRun = null;
++  function keepPast(all, i, k) {
++    if (i.state === 'closed' && i.state_reason !== 'not_planned' && baseLabels(i).includes(PACKAGE)) all[k] = { number: i.number, title: i.title, id: packageId(i), group: groupOf(i), closed: i.closed_at || i.updated_at || '' };
++    else delete all[k];
++  }
++  function readPast() {
++    if (pastRun || loading) return;
++    const lacks = repos().filter((repo) => rs(repo).read && !rs(repo).error && !past.has(repo));
++    if (!lacks.length) return;
++    pastRun = Promise.all(lacks.map(async (repo) => {
++      const all = {};
++      for (let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=closed&per_page=100'; p;) {
++        const r = await gh(p);
++        for (const i of r.data) if (!i.pull_request) keepPast(all, i, keyOf(repo, i.number));
++        p = nextLink(r.link);
++      }
++      past.set(repo, all);
++    })).then(() => { renderPlan(); saveSoon(); }, () => {}).finally(() => { pastRun = null; });
++  }
++  const urlOf = (repo, n) => 'https://github.com/' + repo + '/issues/' + n;
++  const KIND = { [LABEL['wait-output']]: 'built', [LABEL['input-blessed']]: 'blessed', [LABEL['build']]: 'building', [LABEL['sent-back']]: 'back', [LABEL['wait-input']]: 'design', [LABEL['design']]: 'designing' };
++  const kindOf = (i) => { const s = stateOf(i); return labelsOf(i).includes(PROVISIONAL) ? 'provisional' : s.length > 1 ? 'problem' : KIND[s[0]] || 'none'; };
++  const front = FRONT.frontOf({ el, root: $('#front'), moved: () => { atHere = false; }, row: (x) => {
++    const i = issues.get(x.key), link = el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: '#' + x.number + ' on GitHub' });
++    if (!i) return [link];
++    const marks = [[URGENT, 'urgent'], [PARKED, 'parked']].filter(([l]) => labelsOf(i).includes(l)).map(([, w]) => w).concat(forHuman(labelsOf(i)) ? HUMAN_WORDS : []);
++    return [el('div', { class: 'f-tags' }, fillFlow(el('span', { class: 'flow' }), i), marks.length ? el('span', { text: marks.join(' · ') }) : null), link];
++  } });
++
++  function drawFront() {
++    const list = repos(), only = /^\d+$/.test(load(KEY.iter) || ''), items = [], was = [];
++    for (const i of issues.values()) {
++      if (!list.includes(i._repo) || (only && !inIter(i, currentIter(i._repo)))) continue;
++      const x = { key: i._key, id: packageId(i), number: i.number, title: i.title, group: groupOf(i), url: urlOf(i._repo, i.number) };
++      if (planState(i)[0] === 'done') { was.push(Object.assign(x, { closed: i.closed_at || i.updated_at || '' })); continue; }
++      const n = i.issue_dependencies_summary || {};
++      items.push(Object.assign(x, { kind: kindOf(i), blockers: openBlockers.get(i._key) || [], total: n.total_blocked_by || 0, left: n.blocked_by || 0, behind: flowOf(i).dep, aim: /^kind:\s*milestone\s*$/m.test(String(i.body || '').slice(0, 1500)) }));
++    }
++    for (const repo of list) for (const [key, x] of Object.entries(past.get(repo) || {})) if (!issues.has(key)) was.push({ ...x, key, url: urlOf(repo, x.number) });
++    const by = new Map(items.map((x) => [x.key, x]));
++    const waits = reviewOrder(items.filter((x) => FRONT.KINDS[x.kind].you).map((x) => issues.get(x.key))).map((i) => by.get(i._key));
++    $('#front').hidden = !items.length;
++    $('#front-unread').hidden = !!items.length || allRead();
++    drawEmpty();
++    front.draw({ items, past: was, waits, more: !allRead() });
++    toHere();
++    readPast();
++  }
++  // The Plan opens where the work stands: the picture under the tabs, the past above it. It holds that place while the page
++  // still reads, until the person moves.
++  let atHere = false, scrollWas = 0;
++  function toHere() {
++    if (!atHere || $('#front').hidden) return;
++    const top = front.map.getBoundingClientRect().top + scrollY - headEl.offsetHeight - $('#tabs').offsetHeight;
++    if (Math.abs(top - scrollY) > 1) scrollTo(0, top);
++  }
++  for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(t, () => { atHere = false; }, { passive: true });
++  new ResizeObserver(() => { if (!$('#plan').hidden) drawFront(); }).observe($('#plan'));
++  $('#plan-all').addEventListener('toggle', () => renderPlan());
+   // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
+   const planFolded = new Set();
+   function renderPlan() {
+     if ($('#plan').hidden) return;
++    drawFront();
++    if (!$('#plan-all').open) return;
+     const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
+     const list = $('#plan-list');
+     list.textContent = '';
+@@ -1497,7 +1565,7 @@ function startCockpit() {
+         repoState: [...repoState].filter(([, st]) => st.read).map(([k, st]) => [k, { headEtag: st.headEtag, since: st.since, sinceEtag: st.sinceEtag, listAt: st.listAt, left: st.left, pages: st.pages, done: st.done, read: true }]),
+         calFiles: [...calFiles],
+         traces: [...traces],
+-        far: [...far], miles: [...miles],
++        far: [...far], miles: [...miles], past: [...past],
+         // The answers that are out, and that no read has shown yet: a start before the next one lists none of them again.
+         moved: [...overrides].filter(([, ov]) => isOut(ov.id)),
+         // MVP's two cards as read, so a restart asks for them with their ETag (CP1.13).
+@@ -1566,6 +1634,8 @@ function startCockpit() {
+     for (const [k, v] of snap.traces || []) traces.set(k, v);
+     for (const [k, v] of snap.far || []) far.set(k, v);
+     for (const [k, v] of snap.miles || []) miles.set(k, v);
++    past.clear();
++    for (const [k, v] of snap.past || []) past.set(k, v);
+     for (const [k, v] of snap.opened || []) opened.set(k.toLowerCase(), v);
+     for (const [k, ov] of snap.moved || []) if (issues.has(k) && !overrides.has(k) && isOut(ov.id)) overrides.set(k, ov);
+     computeFlow();
+@@ -2558,6 +2628,7 @@ function startCockpit() {
+     store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);
+   }
+   // The views: MVP, the list and Plan.
++  let atPlan = false;
+   function showView(name) {
+     view = name;
+     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
+@@ -2565,11 +2636,12 @@ function startCockpit() {
+     $('#swipe').hidden = name !== 'mvp';
+     $('#plan').hidden = name !== 'plan';
+     document.body.dataset.swipe = swipeOn() ? '1' : '';
++    if (name === 'plan') { scrollWas = scrollY; atHere = true; } else if (atPlan) scrollTo(0, scrollWas);
++    atPlan = name === 'plan';
+     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
+     renderPlan();
+   }
+   // The floating answer bar sits under the sticky header, whatever its height.
+-  const headEl = $('header');
+   new ResizeObserver(() => document.documentElement.style.setProperty('--head-h', headEl.offsetHeight + 'px')).observe(headEl);
+   showView(START_VIEW);
+ 
+diff --git a/src/page/front.js b/src/page/front.js
+new file mode 100644
+index 0000000..8576155
+--- /dev/null
++++ b/src/page/front.js
+@@ -0,0 +1,379 @@
++// The picture of the Plan: every branch of the work hangs from what is done, and grows down as far as its issues go. The line
++// of the branch names is where the work stands: above it what is done, below it first what is built, then what is
++// designed, then what has no design yet. The two frontiers are the lines between those. A branch is the letters of an issue's id.
++//
++//   shape(items, past, max)   the branches as columns, pure: { cols, finished, behind }
++//   frontOf({ el, root, row }) the picture and its lists in `root`; `draw({ items, past, waits, more })` draws them
++// An item: { key, id, number, title, url, kind (KINDS), group: its branch, blockers: [keys of the open ones], total, left: its
++// blockers of all time and those still open, behind: how many open issues wait for it (null: not read), aim: it says it is a milestone }.
++'use strict';
++const { natural } = require('../order.js');
++
++// How far an issue is: `at` 0 built, 1 designed, 2 not designed. `you`: it waits for the person.
++const KINDS = {
++  built: { at: 0, you: true, word: 'result', name: 'built' },
++  provisional: { at: 0, you: true, word: 'provisional result', name: 'provisional' },
++  blessed: { at: 1, word: 'blessed', name: 'blessed' },
++  building: { at: 1, word: 'building', name: 'building' },
++  back: { at: 1, word: 'sent back', name: 'sent back' },
++  design: { at: 1, you: true, word: 'design', name: 'designs' },
++  problem: { at: 2, word: 'two state labels', name: 'problems' },
++  designing: { at: 2, word: 'designing', name: 'designing' },
++  none: { at: 2, word: 'no design yet', name: 'no design yet' },
++};
++const ORDER = Object.keys(KINDS);
++const AIM = 10;                    // an issue that so many lead into is a goal, as a milestone is
++const HUB = 5;                     // so many wait for it: its leaf is wide and says the number
++const NO_ID = 'no ID';
++const branchOf = (group) => (/^[A-Za-z]+/.exec(group || '') || [NO_ID])[0];
++const isAim = (x) => !!x.aim || x.total >= AIM;
++const bare = (x) => (x.id && x.title.startsWith(x.id) ? x.title.slice(x.id.length).trim() : x.title);
++const nameOf = (x) => x.id || '#' + x.number;
++
++function shape(items, past, max) {
++  const by = new Map(items.map((x) => [x.key, x]));
++  const depths = new Map();
++  const depth = (k, on = new Set()) => {
++    if (depths.has(k)) return depths.get(k);
++    if (on.has(k)) return 0;
++    on.add(k);
++    const d = Math.max(-1, ...by.get(k).blockers.filter((b) => by.has(b)).map((b) => depth(b, on))) + 1;
++    on.delete(k);
++    depths.set(k, d);
++    return d;
++  };
++  for (const x of items) x.step = Math.max(depth(x.key), x.left > 0 ? 1 : 0);
++  const branches = new Map();
++  const of = (n) => { if (!branches.has(n)) branches.set(n, { name: n, done: [], open: [] }); return branches.get(n); };
++  for (const x of items) of(branchOf(x.group)).open.push(x);
++  for (const x of past) of(branchOf(x.group)).done.push(x);
++  const rank = (a, b) => isAim(a) - isAim(b) || KINDS[a.kind].at - KINDS[b.kind].at || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)
++    || (b.behind || 0) - (a.behind || 0) || a.step - b.step || natural(nameOf(a), nameOf(b));
++  for (const b of branches.values()) { b.open.sort(rank); b.done.sort((x, y) => (x.closed < y.closed ? 1 : -1)); }
++  // The deepest branch first: an issue that holds many, and a goal, take more room.
++  const deep = (b) => b.open.reduce((n, x) => n + (isAim(x) ? 4 : x.behind >= HUB ? 2.5 : 1), 0);
++  const left = (a, b) => deep(b) - deep(a) || natural(a.name, b.name);
++  const open = [...branches.values()].filter((b) => b.open.length).sort(left);
++  // A branch with a goal always stands for itself; the smallest others share the last column.
++  const own = open.length <= max ? open : [...open].sort((a, b) => b.open.some(isAim) - a.open.some(isAim)).slice(0, max - 1);
++  const rest = open.filter((b) => !own.includes(b));
++  const cols = own.map((b) => ({ ...b, of: [b] }));
++  if (rest.length) cols.push({ name: '+' + rest.length, of: rest, open: rest.flatMap((b) => b.open).sort(rank), done: rest.flatMap((b) => b.done).sort((x, y) => (x.closed < y.closed ? 1 : -1)) });
++  return { by, cols: cols.sort(left), all: branches, finished: [...branches.values()].filter((b) => !b.open.length).sort((a, b) => b.done.length - a.done.length || natural(a.name, b.name)) };
++}
++
++// ---------- The drawing ----------
++const NS = 'http://www.w3.org/2000/svg';
++const svg = (tag, at, ...kids) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); e.append(...kids); return e; };
++const pastRowsOf = () => (innerHeight < 800 ? 4 : 9), NAMES = 44, GAP = 5, COL = 32;
++
++// One leaf. Its fill says how far the issue is, its colour who has the next move: so it reads without colour too.
++function leaf(kind, x, y, w, h) {
++  const g = svg('g', { class: 'lf lf-' + kind });
++  g.append(svg('rect', { x: x + 0.75, y: y + 0.75, width: w - 1.5, height: h - 1.5, rx: 2.5 }));
++  if (kind === 'blessed' || kind === 'building' || kind === 'back') g.append(svg('path', { class: 'half', d: `M${x + 0.75} ${y + h / 2}h${w - 1.5}v${h / 2 - 3}q0 2.2 -2.2 2.2h${-(w - 6)}q-2.2 0 -2.2 -2.2z` }));
++  if (kind === 'provisional') g.append(svg('path', { class: 'hatch', d: hatch(x + 1, y + 1, w - 2, h - 2) }));
++  if (kind === 'designing' || kind === 'building') g.append(svg('circle', { cx: x + w / 2, cy: y + h / 2, r: 2 }));
++  return g;
++}
++function hatch(x, y, w, h) {
++  let d = '';
++  for (let s = 3.5; s < w + h - 1; s += 4) {
++    const x1 = Math.min(s, w), y1 = s - x1, y2 = Math.min(s, h), x2 = s - y2;
++    d += `M${(x + x1).toFixed(1)} ${(y + y1).toFixed(1)}L${(x + x2).toFixed(1)} ${(y + y2).toFixed(1)}`;
++  }
++  return d;
++}
++// A goal: a diamond that fills with what leads into it.
++let clips = 0;
++function goal(cx, cy, r, share, kind) {
++  const id = 'aim-' + (++clips), d = `M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z`;
++  return svg('g', { class: 'aim' + ((KINDS[kind] || {}).you ? ' you' : '') }, svg('clipPath', { id }, svg('rect', { x: cx - r, y: cy + r - 2 * r * share, width: 2 * r, height: 2 * r })),
++    svg('path', { class: 'paper', d }), svg('path', { class: 'full', d, 'clip-path': `url(#${id})` }), svg('path', { class: 'edge', d }));
++}
++// Not full before it is: the last tenth shows that something is left.
++const share = (x) => (x.total ? 0.9 * (x.total - x.left) / x.total : 0);
++const glyph = (x, s = 16) => svg('svg', { class: 'glyph', width: s, height: s, viewBox: '0 0 16 16', 'aria-hidden': 'true' }, x.key && isAim(x) ? goal(8, 8, 7.2, share(x), x.kind) : leaf(x.kind, 1, 1, 14, 14));
++
++function frontOf({ el, root, row, moved = () => {} }) {
++  const days = el('div', { class: 'f-days' }), map = el('div', { class: 'f-map' }), list = el('div', { class: 'f-list' }), ahead = el('div', { class: 'f-ahead' });
++  root.append(days, map, list, ahead);
++  let data = { items: [], past: [] }, S = null, cells = [], wide = 0, sig = '';
++  let pick = null;                 // { branch } | { kind } | { finished } , with `key`: the issue picked in it
++  let all = false;                 // the whole list of what waits for the person
++  const openDays = new Set();
++
++  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
++
++  function layout() {
++    const W = wide, n = S.cols.length, cw = Math.min(40, W / n), s = Math.min(13, Math.floor((cw - 6) / 2)), p = s + 2;
++    const rows = (list) => Math.ceil(list.length / 2);
++    const pastRows = Math.min(pastRowsOf(), Math.max(0, ...S.cols.map((c) => rows(c.done))));
++    const y0 = pastRows * p + 22, y1 = y0 + NAMES;
++    cells = [];
++    const cols = S.cols.map((c, i) => {
++      const cx = cw * i + cw / 2, L = cx - 2 - s, R = cx + 2, at = { c, i, x: cw * i, cx };
++      const cut = rows(c.done) > pastRows;
++      c.done.slice(0, 2 * (cut ? pastRows - 1 : pastRows)).forEach((x, k) => cells.push({ x, i, l: k % 2 ? R : L, t: y0 - 4 - s - Math.floor(k / 2) * p, w: s, h: s }));
++      at.top = y0 - 4 - Math.min(rows(c.done), pastRows) * p;
++      at.cut = cut;
++      let y = y1 + 4, side = 0;
++      const down = (h) => { y += h; side = 0; };
++      at.line = [];
++      for (const part of [0, 1, 2]) {
++        for (const x of c.open.filter((q) => !isAim(q) && KINDS[q.kind].at === part)) {
++          if (x.behind >= HUB) { if (side) down(p); cells.push({ x, i, l: L, t: y, w: 2 * s + 4, h: s + 5, n: x.behind }); down(p + 5); continue; }
++          cells.push({ x, i, l: side ? R : L, t: y, w: s, h: s });
++          if (side) down(p); else side = 1;
++        }
++        if (side) down(p);
++        if (part < 2) { at.line.push(y + 1.5); y += GAP; }
++      }
++      for (const x of c.open.filter(isAim)) { const r = Math.min(10, s - 1); cells.push({ x, i, l: cx - r, t: y + 2, w: 2 * r, h: 2 * r, aim: true }); y += 2 * r + 6; }
++      at.end = y;
++      return at;
++    });
++    return { cw, s, p, y0, y1, cols, n };
++  }
++
++  // What a pick lights up: the issue, all it waits for and all that wait for it, with the links between them.
++  function reach(key) {
++    const x = S.by.get(key);
++    if (!x) return null;
++    const on = new Set([key]), links = [];
++    const up = [key], down = [key];
++    const holds = new Map();
++    for (const y of S.by.values()) for (const b of y.blockers) holds.set(b, (holds.get(b) || []).concat(y.key));
++    while (up.length) { const k = up.pop(); for (const b of S.by.get(k).blockers) if (S.by.has(b)) { links.push([b, k]); if (!on.has(b)) { on.add(b); up.push(b); } } }
++    const seen = new Set([key]);
++    while (down.length) { const k = down.pop(); for (const y of holds.get(k) || []) { links.push([k, y]); if (!seen.has(y)) { seen.add(y); on.add(y); down.push(y); } } }
++    return { on, links };
++  }
++
++  function drawMap() {
++    const g = layout(), { cw, y0, y1, cols, n } = g, at = new Map(cells.map((c) => [c.x.key, c]));
++    const lit = pick && pick.key ? reach(pick.key) : null;
++    const counts = {};
++    for (const x of S.by.values()) { const k = isAim(x) ? 'aim' : x.kind; counts[k] = (counts[k] || 0) + 1; }
++    // The numbers stand where the short branches leave room; else the picture grows for them.
++    const marks = [0, 1, 2].map((part) => ORDER.filter((k) => KINDS[k].at === part && counts[k]));
++    const need = 190, first = n - Math.ceil(Math.min(wide, need) / cw - 0.1), room = first > 1;
++    const keyTop = room ? Math.max(...cols.slice(first).map((c) => c.end)) + 14 : Math.max(...cols.map((c) => c.end)) + 14;
++    const rowsN = marks.flat().length + (counts.aim ? 1 : 0), high = Math.max(keyTop + rowsN * NAMES, ...cols.map((c) => c.end + 36));
++    const pic = svg('svg', { class: 'f-pic' + (lit ? ' lit' : ''), width: wide, height: high, viewBox: `0 0 ${wide} ${high}`, 'aria-hidden': 'true' });
++    const stems = svg('g', { class: 'stems' }), leaves = svg('g', {}), nums = svg('g', { class: 'nums' }), lines = svg('g', { class: 'links' });
++    pic.append(svg('rect', { class: 'here', x: 0, y: y0, width: cw * n, height: NAMES }));
++    const chosen = pick && pick.branch != null ? cols.find((c) => c.c.name === pick.branch || c.c.of.some((b) => b.name === pick.branch)) : null;
++    if (chosen) pic.append(svg('rect', { class: 'chosen', x: chosen.x + 0.5, y: 0, width: cw - 1, height: chosen.end + 18, rx: 6 }));
++    for (const c of cols) {
++      stems.append(svg('path', { class: 'was', d: `M${c.cx} 0V${y0}` }), svg('path', { class: 'will', d: `M${c.cx} ${y1}V${c.end - 2}` }));
++      if (c.c.done.length) nums.append(Object.assign(svg('text', { x: c.cx, y: Math.max(13, c.top - 5) }), { textContent: c.c.done.length }));
++      if (c.cut) nums.append(Object.assign(svg('text', { x: c.cx, y: c.top + g.p - 3 }), { textContent: '⋮' }));
++      const aims = c.c.open.filter(isAim);
++      if (aims.length === 1) nums.append(Object.assign(svg('text', { class: 'aimed', x: Math.max(18, Math.min(wide - 18, c.cx)), y: c.end + 11 }), { textContent: nameOf(aims[0]) }));
++      nums.append(Object.assign(svg('text', { x: c.cx, y: c.end + (aims.length === 1 ? 27 : 13) }), { textContent: c.c.open.length }));
++    }
++    for (const c of cells) {
++      const e = c.aim ? goal(c.l + c.w / 2, c.t + c.w / 2, c.w / 2, share(c.x), c.x.kind) : leaf(c.x.kind || 'done', c.l, c.t, c.w, c.h);
++      if (c.n) e.append(Object.assign(svg('text', { x: c.l + c.w / 2, y: c.t + c.h / 2 + 5 }), { textContent: c.n }));
++      if (lit && lit.on.has(c.x.key)) e.classList.add('on');
++      if (pick && pick.key === c.x.key) e.classList.add('picked');
++      leaves.append(e);
++    }
++    // The links: of the picked issue all; else where one issue holds many of another branch.
++    const curve = (a, b, cls) => {
++      const x1 = a.l + a.w / 2, y1 = a.t + a.h, x2 = b.l + b.w / 2, y2 = b.t, k = Math.max(16, Math.abs(y2 - y1) / 2);
++      lines.append(svg('path', { class: cls, d: `M${x1} ${y1}C${x1} ${y1 + k} ${x2} ${y2 - k} ${x2} ${y2}` }));
++    };
++    if (lit) for (const [a, b] of lit.links) if (at.has(a) && at.has(b)) curve(at.get(a), at.get(b), 'way');
++    // At rest only the thick ones: one issue that holds a good part of another branch.
++    const roads = svg('g', { class: 'roads' });
++    if (!lit) for (const x of S.by.values()) if (x.behind >= HUB && at.has(x.key)) {
++      const to = new Map(), a = at.get(x.key);
++      for (const y of S.by.values()) if (y.blockers.includes(x.key) && at.has(y.key)) { const c = at.get(y.key); if (c.i !== a.i) to.set(c.i, (to.get(c.i) || []).concat(c)); }
++      for (const [i, cs] of to) {
++        if (cs.length < HUB) continue;
++        // Level with the middle of what it holds, and past every number and goal on its way.
++        const low = room && a.l + a.w > first * cw ? keyTop - 4 : high, mid = Math.min(cs.reduce((n, c) => n + c.t, 0) / cs.length + 6, low - 4), between = (k) => k > Math.min(i, a.i) && k < Math.max(i, a.i);
++        const taken = cells.filter((c) => between(c.i) && (c.n || c.aim)).map((c) => [c.t, c.t + c.h]).concat(cols.filter((c) => between(c.i)).map((c) => [c.end, c.end + 28]));
++        const y2 = [...Array(41).keys()].map((k) => mid + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 4).find((y) => y > a.t + a.h + 12 && y < low && taken.every(([t, b]) => y < t - 4 || y > b + 4)) || mid;
++        const left = a.i > i, x1 = a.l + a.w / 2, y1 = a.t + a.h, x2 = left ? cols[i].x + cw - 1 : cols[i].x + 1, d = `M${x1} ${y1}C${x1} ${y2} ${x1} ${y2} ${x2 + (left ? 7 : -7)} ${y2}`;
++        const tip = `M${x2 + (left ? 7 : -7)} ${y2 - 5}L${x2} ${y2}L${x2 + (left ? 7 : -7)} ${y2 + 5}Z`;
++        roads.append(svg('path', { class: 'under', d }), svg('path', { class: 'road', d }), svg('path', { class: 'tip', d: tip }));
++      }
++    }
++    const edge = (k) => cols.map((c, i) => (i ? 'V' + c.line[k] : 'M0 ' + c.line[k]) + 'H' + (c.x + cw)).join('');
++    pic.append(stems, lines, leaves, svg('path', { class: 'fr built', d: edge(0) }), svg('path', { class: 'fr designed', d: edge(1) }), roads, nums);
++
++    const names = el('div', { class: 'f-names', style: `top:${y0}px;height:${NAMES}px` });
++    for (const c of cols) {
++      const b = el('button', { type: 'button', style: `left:${c.x}px;width:${cw}px`, 'aria-pressed': String(c === chosen), 'aria-label': `${c.c.name}: ${c.c.done.length} done, ${c.c.open.length} open` }, el('span', { text: c.c.name === NO_ID ? '#' : c.c.name }));
++      b.addEventListener('click', () => choose({ branch: c.c.name }));
++      names.append(b);
++    }
++    const key = el('div', { class: 'f-key', style: `top:${keyTop}px;left:${room ? first * cw + 6 : 0}px;right:0` });
++    marks.forEach((ks, part) => {
++      for (const k of ks) key.append(mark(k, counts[k] + ' ' + KINDS[k].name, { kind: k }));
++      if (part < 2) key.append(frontier(part));
++    });
++    if (counts.aim) key.append(mark('aim', plural(counts.aim, 'goal'), { kind: 'aim' }));
++    const kept = [pic, names, key];
++    if (S.finished.length) {
++      const f = el('button', { type: 'button', class: 'f-trunk', 'aria-pressed': String(!!(pick && pick.finished)) }, el('b', { text: plural(S.finished.length, 'branch', 'branches') + ' done' }));
++      f.addEventListener('click', () => choose({ finished: true }));
++      kept.unshift(f);
++    }
++    map.replaceChildren(...kept);
++    map.style.setProperty('--trunk', S.finished.length ? NAMES + 2 + 'px' : '0px');
++    // Where the finger or the mouse is: its branch, and the nearest issue there.
++    const under = (ev) => {
++      const r = pic.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, c = cols[Math.floor(x / cw)];
++      if (!c || y > c.end + 30) return null;
++      const near = cells.filter((q) => q.i === c.i).map((q) => ({ x: q.x, d: Math.hypot(q.l + q.w / 2 - x, q.t + q.h / 2 - y) })).sort((a, b) => a.d - b.d)[0];
++      return { c, x: near && near.d < 26 ? near.x : null };
++    };
++    pic.addEventListener('click', (ev) => { const u = under(ev); choose(u && { branch: u.c.c.name, key: u.x ? u.x.key : undefined }); });
++    pic.addEventListener('mousemove', (ev) => { const u = under(ev), t = u && u.x ? nameOf(u.x) + ' ' + bare(u.x) : ''; if (map.title !== t) map.title = t; });
++  }
++  const frontier = (n) => el('div', { class: 'f-line ' + ['built', 'designed'][n] }, el('span', { text: ['implementation frontier', 'design frontier'][n] }));
++  function mark(kind, text, to) {
++    const b = el('button', { type: 'button', 'aria-pressed': String(!!pick && pick.kind === to.kind) }, kind === 'aim' ? glyph({ key: 'x', aim: true, total: 2, left: 1 }) : glyph({ kind }), el('span', { text }));
++    b.addEventListener('click', () => choose(pick && pick.kind === to.kind ? null : to));
++    return b;
++  }
++
++  // ---------- The lists ----------
++  function choose(to) {
++    pick = to;
++    drawMap(); drawList();
++    // The answer stands under the picture: at least its head and first rows are in sight.
++    const r = list.getBoundingClientRect();
++    if (to && r.top > innerHeight - 220) { moved(); scrollBy({ top: r.top - innerHeight + 300, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
++  }
++  const nameKey = (k) => { const x = S.by.get(k); return x ? nameOf(x) : '#' + k.split('#').pop(); };
++  function line(x, open) {
++    const said = [];
++    const say = (text, cls) => said.push(el('span', { class: cls || '', text }));
++    if (!x.kind) say(x.closed ? 'done ' + day(x.closed) : 'done');
++    else {
++      say(KINDS[x.kind].word, KINDS[x.kind].you ? 'you' : '');
++      if (isAim(x)) say((x.total - x.left) + ' of ' + x.total + ' done');
++      const w = x.blockers;
++      if (x.left) say('waits for ' + (w.length ? w.slice(0, 2).map(nameKey).join(', ') + (w.length > 2 ? ' +' + (w.length - 2) : '') : x.left));
++      if (x.behind) say('holds ' + x.behind, x.behind >= HUB ? 'much' : '');
++    }
++    const d = el('details', { class: 'f-row', 'data-key': x.key }, el('summary', {}, glyph(x.kind ? x : { kind: 'done' }),
++      el('span', { class: 'what' }, el('b', { text: nameOf(x) }), ' ' + bare(x)), el('span', { class: 'said' }, ...said)));
++    const fill = () => {
++      if (d.dataset.full) return;
++      d.dataset.full = '1';
++      const holds = [...S.by.values()].filter((y) => y.blockers.includes(x.key));
++      const links = (word, keys) => {
++        if (!keys.length) return null;
++        keys.sort((a, b) => natural(nameKey(a), nameKey(b)));
++        const chip = (k) => act(nameKey(k), nameKey(k), () => { const y = S.by.get(k); if (y) choose({ branch: branchOf(y.group), key: k }); });
++        const box = el('div', { class: 'f-links' }, el('span', { text: word }), ...keys.slice(0, keys.length > 8 ? 6 : 8).map(chip));
++        if (keys.length > 8) { const m = act('+' + (keys.length - 6), 'Show all', () => m.replaceWith(...keys.slice(6).map(chip))); box.append(m); }
++        return box;
++      };
++      d.append(el('div', { class: 'f-more' }, links('Waits for', [...x.blockers || []]), links('Holds', holds.map((y) => y.key)), ...row(x)));
++    };
++    d.addEventListener('toggle', () => { if (d.open) fill(); });
++    if (open) { fill(); d.open = true; }
++    return d;
++  }
++  const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
++  const strip = (xs) => el('span', { class: 'strip' }, svg('svg', { width: 9 * Math.min(xs.length, 24), height: 9 * Math.ceil(xs.length / 24), 'aria-hidden': 'true' }, ...xs.map((x, k) => leaf(x.kind || 'done', (k % 24) * 9, Math.floor(k / 24) * 9, 8, 8))));
++  function head(text, more, ...acts) { return el('div', { class: 'f-head' }, el('h3', {}, el('b', { text }), more ? el('span', { text: more }) : null), ...acts); }
++  const act = (text, label, run) => { const b = el('button', { type: 'button', 'aria-label': label, text }); b.addEventListener('click', run); return b; };
++
++  function drawList() {
++    list.textContent = '';
++    const close = () => act('×', 'Close', () => choose(null));
++    if (!pick) {
++      const xs = data.waits;
++      if (!xs.length && data.more) return;
++      if (!xs.length) { list.append(head('Nothing waits for you')); return; }
++      list.append(Object.assign(head(xs.length + (data.more ? '+' : '') + (xs.length === 1 ? ' waits' : ' wait') + ' for you'), { className: 'f-head you' }));
++      const some = all ? xs : xs.slice(0, 6);
++      list.append(...some.map((x) => line(x)));
++      if (some.length < xs.length) list.append(Object.assign(act(xs.length - some.length + ' more', 'Show all', () => { all = true; drawList(); }), { className: 'f-all' }));
++    } else if (pick.finished) {
++      list.append(head(plural(S.finished.length, 'branch', 'branches') + ' done', plural(S.finished.reduce((n, b) => n + b.done.length, 0), 'issue'), close()), ...S.finished.map(branchRow));
++    } else if (pick.kind) {
++      const xs = [...S.by.values()].filter((x) => (pick.kind === 'aim' ? isAim(x) : !isAim(x) && x.kind === pick.kind)), w = data.waits, place = new Map(w.map((x, n) => [x.key, n]));
++      xs.sort((a, b) => (place.has(a.key) ? place.get(a.key) : w.length) - (place.has(b.key) ? place.get(b.key) : w.length) || a.step - b.step || natural(nameOf(a), nameOf(b)));
++      list.append(head(pick.kind === 'aim' ? plural(xs.length, 'goal') : xs.length + ' ' + KINDS[pick.kind].name, '', close()), ...xs.map((x) => line(x)));
++    } else {
++      const c = S.cols.find((x) => x.name === pick.branch), b = S.all.get(pick.branch);
++      const x = pick.key && (S.by.get(pick.key) || data.past.find((y) => y.key === pick.key));
++      if (!b) {
++        list.append(head(c ? c.of.length + ' smaller branches' : pick.branch, '', close()));
++        if (x) list.append(line(x, true));
++        if (c) list.append(...c.of.map(branchRow));
++      } else {
++        const names = S.cols.map((q) => q.name), n = names.indexOf(b.name), go = (k) => choose({ branch: names[(n + k + names.length) % names.length] });
++        list.append(head(b.name, b.done.length + ' of ' + (b.done.length + b.open.length) + ' done', ...(n < 0 ? [] : [act('‹', 'The branch before', () => go(-1)), act('›', 'The next branch', () => go(1))]), close()));
++        if (x) list.append(line(x, true));
++        if (b.done.length) list.append(fold(b.done.length + ' done', b.done));
++        let at = 0;
++        for (const y of b.open) {
++          const to = isAim(y) ? 3 : KINDS[y.kind].at;
++          if (at < 1 && to >= 1) list.append(frontier(0));
++          if (at < 2 && to >= 2) list.append(frontier(1));
++          at = Math.max(at, to);
++          if (y !== x) list.append(line(y));
++        }
++      }
++    }
++  }
++  function branchRow(b) {
++    const e = el('button', { type: 'button', class: 'f-branch' }, el('b', { text: b.name }), strip([...b.done].reverse().concat(b.open)), el('span', { text: b.done.length + ' of ' + (b.done.length + b.open.length) }));
++    e.addEventListener('click', () => choose({ branch: b.name }));
++    return e;
++  }
++  function fold(name, xs, extra, key) {
++    const d = el('details', { class: 'f-fold' }, el('summary', {}, el('b', { text: name }), extra || strip(xs)));
++    const fill = () => { if (d.childElementCount === 1) d.append(el('div', {}, ...xs.map((x) => line(x)))); };
++    d.addEventListener('toggle', () => { if (key) openDays[d.open ? 'add' : 'delete'](key); if (d.open) fill(); });
++    if (key && openDays.has(key)) { fill(); d.open = true; }
++    return d;
++  }
++  // The past, day by day down to the picture; and the steps after it, each behind the one before.
++  function drawDays() {
++    const by = new Map();
++    for (const x of data.past.filter((y) => y.closed).sort((a, b) => (a.closed < b.closed ? -1 : 1))) { const d = x.closed.slice(0, 10); if (!by.has(d)) by.set(d, []); by.get(d).push(x); }
++    days.replaceChildren(...[...by].map(([d, xs]) => fold(day(d), xs, el('span', { class: 'days' }, strip(xs), el('span', { text: xs.length })), d)));
++  }
++  function drawAhead() {
++    const steps = [];
++    for (const x of S.by.values()) if (x.step) (steps[x.step] = steps[x.step] || []).push(x);
++    ahead.replaceChildren(...(steps.length ? [head('Ahead')] : []), ...steps.map((xs, n) => {
++      const goals = xs.filter(isAim), more = el('span', { class: 'steps' }, ...(goals.length < xs.length ? [strip(xs.filter((x) => !isAim(x)).sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)))] : []),
++        ...goals.map((x) => el('span', { class: 'aimed' }, glyph(x), el('span', { class: 'what' }, el('b', { text: nameOf(x) }), ' ' + bare(x)), el('span', { text: (x.total - x.left) + ' of ' + x.total }))));
++      xs.sort((a, b) => isAim(b) - isAim(a) || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || natural(nameOf(a), nameOf(b)));
++      return fold('Step ' + n, xs, el('span', { class: 'days' }, more, el('span', { text: xs.length })), 'step ' + n);
++    }).filter(Boolean));
++  }
++
++  function draw(next) {
++    if (next) data = next;
++    const w = Math.floor(map.clientWidth);
++    if (!w || !data.items.length) { if (!data.items.length) { root.hidden = true; sig = ''; } return false; }
++    const now = w + '|' + data.more + '|' + data.items.map((x) => x.key + x.kind + x.behind + '.' + x.left + '.' + x.blockers.length + x.title).join() + data.waits.map((x) => x.key).join() + data.past.length;
++    if (now === sig) return false;
++    sig = now;
++    wide = w;
++    S = shape(data.items, data.past, Math.max(4, Math.floor(w / COL)));
++    if (pick && pick.key && !S.by.has(pick.key) && !data.past.some((x) => x.key === pick.key)) delete pick.key;
++    if (pick && pick.branch != null && !S.all.has(pick.branch) && !S.cols.some((c) => c.name === pick.branch)) pick = null;
++    // Rows that are open stay open over a poll.
++    const kept = [...root.querySelectorAll('details.f-row[open]')].map((d) => [d.parentElement.closest('.f-days, .f-list, .f-ahead'), d.dataset.key]);
++    drawMap(); drawDays(); drawList(); drawAhead();
++    for (const [box, k] of kept) { const d = box && box.querySelector(`details.f-row[data-key="${CSS.escape(k)}"]`); if (d) d.open = true; }
++    return true;
++  }
++  return { draw, map, get picked() { return pick; } };
++}
++
++module.exports = { KINDS, shape, frontOf, isAim, branchOf };
+diff --git a/src/page/index.html b/src/page/index.html
+index a89821c..4c6853c 100644
+--- a/src/page/index.html
++++ b/src/page/index.html
+@@ -582,6 +582,88 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
+ .plan-row[data-cat="blocked"] .state { color: var(--warn); }
+ .plan-row[data-cat="done"] .state { color: var(--ok); }
+ .plan-row[data-cat="problem"] .state { color: var(--bad); }
++body:has(#plan:not([hidden])) #tabs { position: sticky; top: var(--head-h, 0px); z-index: 1; background: var(--bg); }
++#plan { overflow-anchor: none; }
++.f-map { position: relative; margin: 0 auto; padding-top: var(--trunk); }
++.f-pic { display: block; cursor: pointer; }
++.f-pic text { font-size: 14px; letter-spacing: -.02em; }
++.f-pic text { text-anchor: middle; fill: var(--muted); font-variant-numeric: tabular-nums; }
++.f-trunk { position: absolute; z-index: 1; top: 0; left: 0; right: 0; width: 100%; min-height: 44px; font: inherit; color: var(--fg); border: 1.5px solid var(--ok); border-radius: 8px; background: color-mix(in srgb, var(--ok) 16%, var(--bg)); cursor: pointer; }
++.nums text { paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
++.f-pic .nums .aimed { fill: var(--fg); font-weight: 600; }
++.f-head.you h3 { color: var(--wait); }
++.stems path { stroke-width: 2; fill: none; }
++.stems .was { stroke: var(--ok); }
++.stems .will { stroke: var(--line); }
++.lf rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.5; }
++.lf-done rect { fill: var(--ok); stroke: var(--ok); }
++.lf-built rect { fill: var(--wait); stroke: var(--wait); }
++.lf-provisional rect, .lf-design rect { stroke: var(--wait); }
++.lf .hatch { stroke: var(--wait); stroke-width: 1.5; fill: none; }
++:is(.lf-blessed, .lf-building) rect, .lf-designing rect { stroke: var(--accent); }
++:is(.lf-blessed, .lf-building) .half { fill: var(--accent); }
++.lf-back rect { stroke: var(--warn); } .lf-back .half { fill: var(--warn); }
++.lf circle { fill: var(--fg); }
++.lf-none rect { stroke-dasharray: 2 2; stroke-width: 1.25; }
++.lf-problem rect { stroke: var(--bad); fill: var(--bad); }
++.f-pic .lf text { font-weight: 700; fill: var(--fg); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
++.f-pic .lf-built text { fill: var(--bg); stroke: none; }
++.aim.you .full { fill: var(--wait); } .aim.you .edge { stroke: var(--wait); }
++.aim .paper { fill: var(--bg); } .aim .full { fill: var(--fg); } .aim .edge { fill: none; stroke: var(--fg); stroke-width: 1.5; }
++.f-pic .here { fill: var(--panel); }
++.f-pic .chosen { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); }
++.f-pic .fr { fill: none; stroke: var(--fg); stroke-width: 2; }
++.f-pic .designed { stroke-dasharray: 5 3; stroke-width: 1.5; }
++.f-pic.lit :is(.lf, .aim):not(.on) { opacity: .28; }
++.f-pic .picked rect, .f-pic .picked .edge { stroke: var(--fg); stroke-width: 2.5; }
++.roads path { fill: none; } .roads .under { stroke: var(--bg); stroke-width: 6px; } .roads .road { stroke: var(--wait); stroke-width: 2px; } .roads .tip { fill: var(--wait); stroke: var(--bg); }
++.links path { fill: none; stroke: var(--fg); stroke-width: 1; opacity: .45; }
++.f-names button { position: absolute; top: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; letter-spacing: -.045em; overflow: hidden; cursor: pointer; }
++.f-names { position: absolute; left: 0; right: 0; margin-top: var(--trunk); box-shadow: 0 1px var(--line), 0 -1px var(--line); pointer-events: none; }
++.f-names button { pointer-events: auto; }
++.f-key { position: absolute; margin-top: var(--trunk); background: var(--bg); }
++.f-key button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
++.f-key button[aria-pressed="true"] { font-weight: 600; background: var(--panel); }
++.f-line { display: flex; align-items: center; gap: 6px; height: 2px; color: var(--muted); font-size: 14px; white-space: nowrap; }
++.f-line::before, .f-line::after { content: ''; flex: 1; border-top: 2px solid var(--fg); }
++.f-line.designed::before, .f-line.designed::after { border-top: 1.5px dashed var(--fg); }
++.f-line:empty { gap: 0; }
++.f-list > .f-line { height: 30px; }
++.f-days { margin-bottom: 12px; }
++.glyph { flex: none; }
++.f-head { display: flex; align-items: center; gap: 4px; min-height: 52px; margin-top: 12px; border-bottom: 1px solid var(--line); }
++.f-head h3 { flex: 1; margin: 0; font-size: 17px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
++.f-head h3 span { font-weight: 400; font-size: 15px; color: var(--muted); }
++.f-head button { width: 44px; height: 44px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 24px; cursor: pointer; }
++.f-row, .f-fold { border-bottom: 1px solid var(--line); }
++.f-row > summary { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 2px 10px; padding: 9px 4px; min-height: 44px; align-items: start; list-style: none; cursor: pointer; }
++.f-row > summary::-webkit-details-marker { display: none; }
++.f-row .glyph { margin-top: 3px; }
++.f-row .what { overflow-wrap: anywhere; }
++.f-row .said { grid-column: 2; font-size: 14px; color: var(--muted); }
++.f-row .said span + span::before { content: ' · '; font-weight: 400; color: var(--muted); }
++.f-row .said .you { color: var(--wait); }
++.f-row .said .much { color: var(--fg); font-weight: 600; }
++.f-more { padding: 0 4px 10px 30px; }
++.f-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
++.f-links span { color: var(--muted); font-size: 14px; }
++.f-links button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; font-size: 14px; cursor: pointer; }
++.f-more > a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); }
++.f-tags { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; color: var(--muted); }
++.f-all { display: block; width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; }
++.f-fold > summary, .f-branch { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 4px; cursor: pointer; }
++.f-fold > summary > b, .f-branch > b { flex: none; min-width: 4.4em; }
++.f-branch { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); font: inherit; text-align: left; }
++.f-branch > span:last-child { margin-left: auto; color: var(--muted); white-space: nowrap; font-size: 14px; }
++.strip { display: inline-flex; min-width: 0; }
++.days { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
++.days > span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
++.steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
++.steps > .aimed { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; min-width: 0; }
++.aimed .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
++.aimed > span:last-child { color: var(--muted); font-size: 14px; white-space: nowrap; }
++#plan-all { margin-top: 28px; }
++#plan-all > summary { min-height: 44px; padding: 10px 4px; cursor: pointer; }
+ .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
+ details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
+ details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+@@ -795,6 +877,9 @@ button.t-box { cursor: pointer; }
+     <p id="sw-empty" class="meta" hidden></p>
+   </div>
+   <div id="plan" hidden>
++    <p id="front-unread" class="meta unread" hidden></p>
++    <div id="front" hidden></div>
++    <details id="plan-all"><summary><b>Every issue</b></summary>
+     <div id="plan-filters" role="group" aria-label="Show states">
+       <label><input type="checkbox" value="waiting" checked> waits for you</label>
+       <label><input type="checkbox" value="working" checked> worked on</label>
+@@ -804,6 +889,7 @@ button.t-box { cursor: pointer; }
+       <label><input type="checkbox" value="problem" checked> problem</label>
+     </div>
+     <div class="plan-list" id="plan-list"></div>
++    </details>
+   </div>
+ </main>
+ 
+diff --git a/src/page/labels.js b/src/page/labels.js
+index 80b268c..86db91c 100644
+--- a/src/page/labels.js
++++ b/src/page/labels.js
+@@ -23,6 +23,8 @@ module.exports = {
+   URGENT: card.labelOf('urgent'),
+   // The next phase needs the person while it runs.
+   WITH_PERSON: card.labelOf('with-person'),
++  // Built before its design was blessed. TODO with the mechanism: card.labelOf('provisional'), once flow.json has the mark.
++  PROVISIONAL: (def.marks.provisional || { label: 'se:provisional' }).label,
+   // The iteration: ITER + a number (SE's).
+   ITER: 'se:iter-',
+ };
+diff --git a/test/front.test.js b/test/front.test.js
+new file mode 100644
+index 0000000..ec17ccc
+--- /dev/null
++++ b/test/front.test.js
+@@ -0,0 +1,36 @@
++// The picture of the Plan (src/page/front.js): the branches, their order, and what stands on which side of the frontiers.
++const test = require('node:test');
++const assert = require('node:assert');
++const { shape, KINDS } = require('../src/page/front.js');
++
++let n = 0;
++const it = (id, kind, more) => ({ key: 'a/b#' + (++n), number: n, id, title: id + ' x', group: id.split('.')[0], kind, blockers: [], total: 0, left: 0, behind: 0, ...more });
++
++test('R5.s: a branch is the letters of the id; the deepest comes first, and the smallest share the last column', () => {
++  const items = [it('AA1', 'none'), it('BB1', 'none'), it('BB2.1', 'design'), it('CC1', 'design'), it('DD1', 'built')];
++  assert.deepStrictEqual(shape(items, [], 9).cols.map((c) => c.name), ['BB', 'AA', 'CC', 'DD']);
++  const few = shape(items, [], 3).cols;
++  assert.strictEqual(few.length, 3);
++  assert.strictEqual(few.reduce((s, c) => s + c.open.length, 0), 5, 'no issue is lost');
++  assert.ok(few.some((c) => c.name === '+2'));
++});
++
++test('R5.s: in a branch comes what is built, then what is designed, then what has no design, and a goal last', () => {
++  const s = shape([it('AA4', 'none'), it('AA3', 'design'), it('AA9', 'blessed', { aim: true }), it('AA2', 'provisional'), it('AA1', 'built')], [], 9);
++  assert.deepStrictEqual(s.cols[0].open.map((x) => x.id), ['AA1', 'AA2', 'AA3', 'AA4', 'AA9']);
++  assert.ok(KINDS.provisional.at === KINDS.built.at && KINDS.provisional.word !== KINDS.built.word, 'built ahead, and never called done');
++});
++
++test('R5.s: a step is the longest chain of open blockers; a circle ends; a blocker that is not read yet counts one', () => {
++  const a = it('AA1', 'none'), b = it('AA2', 'none', { blockers: [a.key], left: 1 }), c = it('AA3', 'none', { blockers: [b.key], left: 1 }), d = it('AA4', 'none', { left: 2 });
++  shape([a, b, c, d], [], 9);
++  assert.deepStrictEqual([a, b, c, d].map((x) => x.step), [0, 1, 2, 1]);
++  const x = it('BB1', 'none'), y = it('BB2', 'none', { blockers: [x.key] });
++  x.blockers = [y.key];
++  shape([x, y], [], 9);
++});
++
++test('R5.s: a branch with nothing open is a finished one', () => {
++  const s = shape([it('AA1', 'none')], [{ ...it('AA0', ''), closed: '2026-01-01' }, { ...it('ZZ1', ''), closed: '2026-01-02' }], 9);
++  assert.deepStrictEqual([s.cols.map((c) => c.done.length), s.finished.map((b) => b.name)], [[1], ['ZZ']]);
++});
+diff --git a/test/page/run.cjs b/test/page/run.cjs
+index 31f9ccd..5c93a12 100644
+--- a/test/page/run.cjs
++++ b/test/page/run.cjs
+@@ -451,13 +451,15 @@ function seedPlan(fake, offset = 0) {
+   add({ number: 7, title: 'No id here' });
+   add({ number: 8, title: 'AA1 Other iteration', labels: ['se:package', 'se:iter-1'] });
+ }
++// The rows of the Plan stand in its last fold.
++const everyIssue = (page) => page.$eval('#plan-all', (d) => { d.open = true; }).then(() => page.waitForTimeout(50));
+ async function planRows(page) { return page.$$eval('#plan [data-plan-item]', (els) => els.filter((e) => !e.hidden).map((e) => Number(e.dataset.planItem))); }
+ 
+ test('T16 the plan tab shows every package of the iteration in plan order, with state and filters', async (b, fake) => {
+   seedPlan(fake);
+   const { page } = await open(b, fake, { poll: 150 });
+   await ready(page);
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   await page.waitForSelector('#plan:not([hidden])');
+   eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'group, then package id; no id last; done is not read');
+   const st = async (n) => (await page.textContent('#plan [data-plan-item="' + n + '"] .state')).trim();
+@@ -474,7 +476,7 @@ test('T16 the plan tab shows every package of the iteration in plan order, with
+   await until(() => fake.log.slice(-4).every((r) => r.status === 304), 5000, 'only polls are left');
+   const rate0 = fake.rateUsed;
+   await page.click('#tabs [data-tab="queues"]');
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   eq(fake.rateUsed, rate0, 'switching tabs costs no rate');
+ });
+ 
+@@ -484,7 +486,7 @@ test('T16b a card parked for a later iteration does not make that iteration the
+   const { page } = await open(b, fake, { poll: 150 });
+   await ready(page);
+   assert((await page.textContent('header .conn')).includes('iteration 2'), 'iteration 2 is shown: ' + await page.textContent('header .conn'));
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   await page.waitForSelector('#plan:not([hidden])');
+   eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'the plan of iteration 2');
+ });
+@@ -547,7 +549,7 @@ test('T19 the page reads on a phone 412 px wide', async (b, fake) => {
+   await openItem(page, 7);
+   await phoneCheck(page, 'open output');
+   await phoneCheck(page, 'queues with estimates');
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   await phoneCheck(page, 'plan');
+   await page.click('#menu > summary');
+   await phoneCheck(page, 'menu');
+@@ -597,7 +599,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
+   const p1 = await polls(page);
+   await until(async () => (await polls(page)) >= p1 + 8, 8000, 'two full rounds of polls');
+   // Plan: one group per repository, in the order of the setting.
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   eq(JSON.stringify(await page.$$eval('#plan [data-plan-repo]', (g) => g.map((x) => x.dataset.planRepo))), '["acme/proj","acme/obs","acme/gone","acme/locked"]', 'plan groups');
+   eq(await page.$$eval('[data-plan-repo="acme/obs"] [data-plan-item]', (r) => r.length), 2, 'obs rows');
+   // Each repository polls with its own ETag; unchanged polls cost nothing.
+@@ -857,7 +859,7 @@ test('T31e a draw asks for the iteration once for each repository, not once for
+   const asked = await page.evaluate(() => window.asked);
+   assert(asked > 0 && asked < 30, 'asked ' + asked + ' times');
+   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 0, 'the hidden plan');
+-  await page.click('[data-tab="plan"]');
++  await page.click('[data-tab="plan"]'); await everyIssue(page);
+   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
+ });
+ 
+@@ -1083,7 +1085,7 @@ test('T35 what waits on a card: Buffer and Dependencies in its opened row, BUFnn
+   const both = async (q) => (await attr(page, q, 'Buffer')) + ' ' + (await attr(page, q, 'Dependencies'));
+   await until(async () => (await both('1"][data-repo="acme/proj')) === '2 4', 5000, 'the attributes of #1');
+   eq(await both('1"][data-repo="acme/other'), '1 1', 'cross-repository');
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   eq(await tags('#plan [data-key="acme/proj#1"]'), 'BUF02 DEP04', 'plan: #1');
+   eq(await tags('#plan [data-key="acme/proj#3"]'), 'BUF01 DEP01', 'plan: #3');
+   eq(await tags('#plan [data-key="acme/proj#2"]'), 'BUF00 DEP02', 'plan: #2');
+@@ -1576,7 +1578,7 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
+   eq(await count(page, 'waiting'), 0, 'nothing waits');
+   eq(await count(page, 'problem'), 0, 'no problem');
+   assert(!fake.log.some((r) => r.path.endsWith('/issues/comments')), 'no read of comments for accepted items');
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   eq(JSON.stringify(await planRows(page)), '[4]', 'the plan shows no done item');
+   assert(/· 1 issue$/.test((await page.textContent('#plan .plan-repo h3')).trim()), 'the plan counts no done item: ' + await page.textContent('#plan .plan-repo h3'));
+   assert(!/Done/.test(await page.innerText('main')), 'no Done count on the screen');
+@@ -1588,6 +1590,7 @@ async function inBacklog(b, fake, o) {
+   fake.add({ number: 2, title: 'Ready one' });
+   const r = await open(b, fake, Object.assign({ view: 'plan' }, o));
+   await ready(r.page);
++  await everyIssue(r.page);
+   return r;
+ }
+ 
+@@ -1851,7 +1854,7 @@ test('T62 every header of the list folds and opens on a click (CP1.6)', async (b
+   eq(await page.$eval(g, (d) => d.open), true, 'Enter opens it');
+   assert(await page.isVisible('[data-item="4"]'), 'its rows show again');
+   // The Plan: each repository heading folds too.
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   const pg = '#plan details.plan-repo[data-plan-repo="acme/proj"]';
+   assert(await page.$(pg), 'plan group is a fold');
+   eq(await page.$eval(pg, (d) => d.open), true, 'plan group open');
+@@ -1908,7 +1911,7 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
+   const { page } = await open(b, fake, { poll: 60000 });
+   await ready(page);
+   await openItem(page, 7);
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   await page.click('#tabs [data-tab="queues"]');
+   const words = await pageWords(page);
+   assert(words.includes('design output'), 'the words of the opened row are there');
+@@ -1984,7 +1987,7 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
+   for (const [n] of cases) eq(await page.$('[data-item="' + n + '"]'), null, '#' + n + ' is done: not shown');
+   eq(JSON.stringify(await items(page, 'buffer')), '[8]', 'only the open work');
+   eq(await count(page, 'problem'), 0, 'no problem');
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   eq(JSON.stringify(await planRows(page)), '[8]', 'the plan shows no done item');
+   // check.cjs: the same verdict for each.
+   for (const [n, ls, cs] of cases) {
+@@ -3643,7 +3646,7 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
+     await page.click('[data-sort="buffer"]');
+     eq((await items(page, 'waiting')).slice(-2).sort().join(), '1,3', dir + ': the unknown last');
+   }
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   eq((await page.textContent('#plan [data-item="1"], #plan [data-key="acme/proj#1"] .flow')).replace(/\s+/g, ' ').trim().replace(/^.*(BUF)/, '$1'), 'BUF? DEP?', 'the plan');
+   await page.click('#tabs [data-tab="queues"]');
+   fake.failFn = null;
+@@ -3667,11 +3670,11 @@ test('R5.s: GitHub stops the read of the list: each count says that there are mo
+   await menuOpen(page, 'Filter');
+   assert(/^\d+\+$/.test(await page.textContent('[data-field="group"] small')), 'the filter');
+   await menuShut(page);
+-  await page.click('#tabs [data-tab="plan"]');
+-  assert((await page.textContent('#plan h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan h3'));
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
++  assert((await page.textContent('#plan-list h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan-list h3'));
+   eq(await emptyText(page) === 'Nothing waits for you.', false, 'MVP does not say that nothing waits');
+   stop = false;
+-  await until(async () => (await page.textContent('#plan h3')).includes('40 issues'), 15000, 'all of them');
++  await until(async () => (await page.textContent('#plan-list h3')).includes('40 issues'), 15000, 'all of them');
+   eq(await page.textContent('[data-queue="buffer"] .count'), '40', 'and no sign any more');
+ });
+ 
+@@ -5163,7 +5166,7 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
+   await look(page, 'List with every column');
+   for (const name of ['Filter', 'Group / Sort', 'Properties']) { await menuOpen(page, name); await look(page, 'the options of the list, ' + name); }
+   await menuShut(page);
+-  await page.click('#tabs [data-tab="plan"]');
++  await page.click('#tabs [data-tab="plan"]'); await everyIssue(page);
+   await look(page, 'Plan');
+   await page.click('#where > summary');
+   await look(page, 'the list of repositories');

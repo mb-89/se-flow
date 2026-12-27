@@ -1,0 +1,983 @@
+diff --git a/src/page/cockpit.js b/src/page/cockpit.js
+index ad8bd4d..2397d60 100644
+--- a/src/page/cockpit.js
++++ b/src/page/cockpit.js
+@@ -5,6 +5,8 @@
+ 'use strict';
+ const SEChecks = require('./page-checks.js');
+ const ORDER = require('./order.js');
++const PLAN = require('../plan.js');
++const { planTree } = require('./tree.js');
+ const { listTable } = require('./list.js');
+ const LINKS = require('./links.js');
+ const { guardTaps } = require('./aim.js');
+@@ -23,15 +25,16 @@ const { forHuman } = require('../card.js');
+ const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
+ const SETUP = require('./repo-setup.js');
+ const R = require('../ref.js');
++const B = require('../body.js');
+ const TRACE = require('./trace.js');
+ const CALLS = require('../calls.js');
+ const { LABEL_COLOR } = require('../parts.js');
+ const VERSION = require('../version.js');
+-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
++const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
+ 
+ function startCockpit() {
+   // ---------- Settings and storage ----------
+-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
++  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', built: 'se-flow.plan-done', calls: 'se-flow.calls' };
+   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
+   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
+   const OLD_TOKEN = 'se-cockpit.token';
+@@ -986,50 +989,79 @@ function startCockpit() {
+     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
+     return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
+   }
+-  // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
+-  const planFolded = new Set();
++  // The Plan is a tree (src/page/tree.js). Built ahead of the bless of its design, an issue has a look of its own: it is not done.
++  const LOOK_OF = { [LABEL['wait-output']]: 'result', [LABEL['build']]: 'building', [LABEL['input-blessed']]: 'blessed', [LABEL['sent-back']]: 'back', [LABEL['wait-input']]: 'design', [LABEL['design']]: 'designing' };
++  function planCards(repo) {
++    // Every open issue, of each iteration, unless the person picked one: what has no design yet belongs to the tree.
++    const it = load(KEY.iter) ? currentIter(repo) : null, out = [];
++    const plan = planNow();
++    for (const i of issues.values()) {
++      if (i._repo !== repo || !inIter(i, it)) continue;
++      const [cat, word] = planState(i), ls = labelsOf(i), ahead = ls.includes(PROVISIONAL), n = i.issue_dependencies_summary || {}, deep = plan.depth(i._key);
++      if (cat === 'done') continue;
++      const id = packageId(i);
++      out.push({ key: i._key, repo, number: i.number, id, title: i.title, look: cat === 'problem' ? 'problem' : ahead ? 'provisional' : LOOK_OF[stateOf(i)[0]] || 'none', yours: cat === 'waiting',
++        word: [ahead && 'provisional', word, ls.includes(PARKED) && 'parked', ls.includes(URGENT) && 'urgent', forHuman(ls) && HUMAN_WORDS].filter(Boolean).join(' · '),
++        blockers: openBlockers.get(i._key) || [], ins: n.blocked_by || 0, outs: n.blocking || 0, total: n.total_blocked_by || 0, depth: deep === Infinity ? 0 : deep, behind: plan.behind(i._key).length,
++        goal: B.front(i.body).fields.kind === 'milestone' });
++    }
++    return out;
++  }
++  // The plan over all repositories (src/plan.js), made again only where a card has changed.
++  let planWas = { cards: [], plan: null };
++  function planNow() {
++    const cards = [...issues.values()].map(cardOf);
++    if (!planWas.plan || cards.length !== planWas.cards.length || cards.some((c, n) => c !== planWas.cards[n])) planWas = { cards, plan: PLAN.build(cards, { repo: repos()[0] }) };
++    return planWas.plan;
++  }
++  // The done issues of each repository, for the Plan alone: { repo: { at, list: [{ repo, number, id, title }] } }, kept on the device.
++  // The first look at the Plan reads them; a later one asks once for what has changed since. No other view asks for them.
++  const builtOf = (repo) => loadJson(KEY.built, {})[repo.toLowerCase()];
++  function built(repo, list, whole) {
++    const was = builtOf(repo);
++    if (!was && !whole) return;    // no look at the Plan yet
++    let at = was ? was.at : '';
++    const by = new Map((was ? was.list : []).map((d) => [d.number, d]));
++    for (const i of list) {
++      if (whole && i.updated_at > at) at = i.updated_at;
++      if (i.pull_request || !baseLabels(i).includes(PACKAGE)) continue;
++      if (i.state_reason === 'not_planned') by.delete(i.number); else by.set(i.number, { repo, number: i.number, id: packageId(i), title: i.title });
++    }
++    store(KEY.built, JSON.stringify(Object.assign(loadJson(KEY.built, {}), { [repo.toLowerCase()]: { at: at || new Date().toISOString().slice(0, 19) + 'Z', list: [...by.values()] } })));
++  }
++  let builtAsked = '';
++  async function readBuilt() {
++    const list = repos().filter((r) => !rs(r).error && rs(r).read);
++    if (!document.body.dataset.ready || builtAsked === list.join()) return;
++    builtAsked = list.join();
++    await Promise.all(list.map(async (repo) => {
++      const had = builtOf(repo), read = [];
++      try {
++        for (let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=closed&per_page=100' + (had ? '&since=' + encodeURIComponent(had.at) : ''); p;) { const r = await gh(p); read.push(...r.data); p = nextLink(r.link); }
++        built(repo, read, true);
++      } catch (e) { if (e.status === -1 || rateLimited(e)) builtAsked = ''; }
++    }));
++    renderPlan();
++    tree.settled();
++  }
++  const tree = planTree({ $, el, repos, cards: planCards, read: (repo) => !!rs(repo).read,
++    done: (repo) => { const d = builtOf(repo); return d ? d.list.filter((x) => !issues.has(keyOf(repo, x.number))) : null; },
++    flow: (k) => { const x = el('span', { class: 'flow' }); drawShares(x, issues.get(k)); return x; },
++    buttons: (k) => {
++      const i = issues.get(k);
++      return [...(swDeck.some((x) => x._key === k) ? [{ text: 'Answer', first: true, run: () => { showView('mvp'); if (swTop !== k) swGo(k); render(); scrollTo(0, 0); } }] : []), { text: '#' + i.number + ' on GitHub', href: i.html_url }];
++    },
++    text: async (k) => {
++      const i = issues.get(k);
++      try {
++        if (!i.body_html) i.body_html = (await gh(repoPath(i._repo) + '/issues/' + i.number, { media: 'application/vnd.github.full+json' })).data.body_html;
++        return buildTicket(i.body_html, tabOf(i), []);
++      } catch (e) { handleError(e); return el('p', { class: 'meta', text: 'Not read: ' + e.message }); }
++    } });
+   function renderPlan() {
+     if ($('#plan').hidden) return;
+-    const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
+-    const list = $('#plan-list');
+-    list.textContent = '';
+-    // Grouped by repository, in the order of the setting.
+-    for (const repo of repos()) {
+-      const it = currentIter(repo);
+-      const rows = [];
+-      // Done work never shows: a closed issue or a blessed design output (CP1.4).
+-      for (const i of issues.values()) if (i._repo === repo && inIter(i, it) && planState(i)[0] !== 'done') rows.push({ i, id: packageId(i) });
+-      const group = el('details', { class: 'plan-repo', 'data-plan-repo': repo });
+-      group.open = !planFolded.has(repo);
+-      group.addEventListener('toggle', () => { if (group.open) planFolded.delete(repo); else planFolded.add(repo); });
+-      group.append(el('summary', {}, el('h3', { text: repo + (it != null ? ' · iteration ' + it : '') + ' · ' + (rows.length || rs(repo).read ? rows.length + (rs(repo).read ? '' : '+') + (rows.length === 1 ? ' issue' : ' issues') : 'not read yet') })));
+-      const box = el('div', { class: 'plan-list' });
+-      group.append(box);
+-      list.append(group);
+-      planRows(rows, box, show);
+-    }
+-  }
+-  function planRows(rows, list, show) {
+-    rows.sort((a, b) => {
+-      if (a.id && b.id) {
+-        const g = natural(a.id.split('.')[0], b.id.split('.')[0]);
+-        return g || natural(a.id, b.id) || a.i.number - b.i.number;
+-      }
+-      if (a.id || b.id) return a.id ? -1 : 1;
+-      return a.i.number - b.i.number;
+-    });
+-    let shown = 0;
+-    for (const { i, id } of rows) {
+-      const [cat, word] = planState(i);
+-      const row = el('div', { class: 'plan-row', 'data-plan-item': String(i.number), 'data-key': i._key, 'data-cat': cat },
+-        el('span', { class: 'pid', text: id || '#' + i.number }),
+-        el('a', { href: i.html_url, target: '_blank', rel: 'noopener noreferrer', text: '#' + i.number + ' ' + i.title }),
+-        el('span', { class: 'state', text: word }), fillFlow(el('span', { class: 'flow' }), i));
+-      row.hidden = !show.has(cat);
+-      if (!row.hidden) shown += 1;
+-      list.append(row);
+-    }
+-    return shown;
++    tree.draw();
++    readBuilt();
+   }
+ 
+   // ---------- Sanitizer (D5) ----------
+@@ -1637,6 +1669,7 @@ function startCockpit() {
+   // One that is no card of the flow any more, and open, still does: its links are asked of the others.
+   function left(k, now) {
+     outs.delete(k);
++    if (now && now.state === 'closed') built(R.repoOf(k), [now]);
+     if (now && now.state === 'open') { settled.clear(); return; }
+     for (const [reads, name] of [[deps, 'blockers'], [outs, 'waiting']]) for (const [y, d] of reads) if (d[name].some((b) => b.key === k)) reads.set(y, Object.assign({}, d, { [name]: d[name].map((b) => (b.key === k ? { key: k, state: 'closed' } : b)) }));
+   }
+@@ -2566,6 +2599,7 @@ function startCockpit() {
+     $('#plan').hidden = name !== 'plan';
+     document.body.dataset.swipe = swipeOn() ? '1' : '';
+     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
++    if (name === 'plan') tree.opened();
+     renderPlan();
+   }
+   // The floating answer bar sits under the sticky header, whatever its height.
+@@ -2785,7 +2819,6 @@ function startCockpit() {
+     // MVP read the comments of two cards only: the list and Plan read the rest now, with ETags.
+     if (was && !swipeOn()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+   });
+-  $('#plan-filters').addEventListener('change', () => renderPlan());
+ 
+   // ---------- The version mark (DEC-U69) ----------
+   // The page shows its version. If cockpit.html in Git has a newer one, the version gets an asterisk; a click downloads
+diff --git a/src/page/index.html b/src/page/index.html
+index a89821c..f370a8d 100644
+--- a/src/page/index.html
++++ b/src/page/index.html
+@@ -570,20 +570,114 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
+ #tabs button { font: inherit; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 6px 12px; cursor: pointer; }
+ #tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+ #banner button, .repo-error button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
+-#plan-filters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 14px 0 10px; }
+-#plan-filters label { display: inline-flex; gap: 4px; align-items: center; }
+-.plan-list { border: 1px solid var(--line); border-radius: 8px; }
+-.plan-row { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto auto; gap: 4px 12px; padding: 7px 14px; border-bottom: 1px solid var(--line); align-items: baseline; }
+-.plan-row:last-child { border-bottom: 0; }
+-.plan-row .pid { font-weight: 600; overflow-wrap: anywhere; }
+-.plan-row a { color: var(--fg); overflow-wrap: anywhere; }
+-.plan-row .state { color: var(--muted); white-space: nowrap; }
+-.plan-row[data-cat="waiting"] .state { color: var(--wait); }
+-.plan-row[data-cat="blocked"] .state { color: var(--warn); }
+-.plan-row[data-cat="done"] .state { color: var(--ok); }
+-.plan-row[data-cat="problem"] .state { color: var(--bad); }
++#plan { isolation: isolate; }
++#plan { isolation: isolate; }
++#plan { isolation: isolate; }
++#plan { isolation: isolate; }
++#plan { isolation: isolate; }
++#plan-filters { position: sticky; top: var(--head-h, 0px); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; padding: 4px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
++#plan-filters.tall { position: static; }
++#plan-sums { display: flex; justify-content: center; gap: 8px; margin-top: 4px; }
++#plan-sums button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; font-size: 16px; cursor: pointer; }
++#plan-sums button[data-lit="yours"] { color: var(--wait); }
++#plan-sums .pt-behind { display: inline-block; padding: 0 6px; }
++#plan-filters:empty, #plan-sums:empty { display: none; }
++#plan-filters button { flex: 0 1 auto; min-width: 44px; min-height: 44px; padding: 2px 5px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: inherit; font-size: 14px; line-height: 18px; cursor: pointer; }
++#plan-filters button > span { display: block; text-align: center; white-space: nowrap; }
++#plan-filters .pt-count { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 600; line-height: 20px; min-height: 20px; }
++:is(#plan-filters, #plan-sums) button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); box-shadow: inset 0 0 0 1.5px var(--accent); }
++#plan-filters i { flex: none; width: 0; margin: 4px 1px; border-left: 3px solid var(--ok); border-radius: 2px; }
++#plan-filters i[data-front="designed"] { border-left: 2.5px dashed var(--accent); border-radius: 0; }
++#plan-filters .pt-node { width: 13px; height: 13px; border-radius: 4px; }
++details.plan-repo > summary { cursor: pointer; margin: 2px 0; padding: 10px; min-height: 44px; text-align: center; }
++details.plan-repo > summary h3 { display: inline; font-size: 15px; margin: 0; overflow-wrap: anywhere; }
++.pt-tree { position: relative; }
++.pt-over { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
++.pt-over path { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
++.pt-over path[data-way="down"] { stroke-dasharray: 1 5; }
++.pt-over path[data-way="all"] { stroke-width: 1.25; stroke-opacity: .5; }
++.pt-gone { display: flex; justify-content: center; align-items: center; width: calc(100% - 4px); margin: 0 2px 6px; min-height: 44px; border: 0; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--ok) 0 4px, color-mix(in srgb, var(--ok) 70%, var(--bg)) 4px 5px); cursor: pointer; font: inherit; }
++.pt-gone span { padding: 1px 10px; border-radius: 4px; background: var(--bg); color: var(--fg); font-size: 14px; font-weight: 600; }
++.pt-shelf { padding-bottom: 12px; }
++.pt-heads { position: sticky; top: calc(var(--head-h, 0px) + var(--pt-legend, 53px)); z-index: 3; height: 44px; background: var(--bg); }
++.pt-head { position: absolute; top: 0; height: 44px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; line-height: 16px; text-align: center; cursor: pointer; overflow: hidden; }
++.pt-head b, .pt-head span { display: block; white-space: nowrap; }
++.pt-head b { font-size: 14px; }
++.pt-head span { color: var(--muted); font-size: 14px; letter-spacing: -.02em; }
++.pt-body { position: relative; }
++.pt-lines { position: absolute; inset: 0; display: block; pointer-events: none; }
++.pt-lane { fill: var(--panel); }
++.pt-link { fill: none; stroke: var(--muted); stroke-opacity: .45; stroke-width: 1.25; }
++.pt-front { fill: none; stroke: var(--ok); stroke-width: 3; stroke-linecap: round; }
++.pt-front[data-front="designed"] { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linecap: butt; }
++.pt-done { position: absolute; top: 0; padding: 0; border: 0; border-radius: 3px; background: repeating-linear-gradient(180deg, var(--ok) 0 calc(var(--pip) - 1px), var(--panel) calc(var(--pip) - 1px) var(--pip)); cursor: pointer; }
++.pt-spot { position: absolute; z-index: 2; display: grid; place-items: center; height: 46px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
++.pt-node { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 40px; height: 36px; border: 1.5px solid var(--muted); border-radius: 9px; background: var(--bg); font-size: 14px; font-weight: 600; line-height: 15px; letter-spacing: -.02em; }
++.pt-node small { font-size: 14px; line-height: 13px; font-weight: 400; letter-spacing: -.03em; }
++.pt-node small + .pt-id { line-height: 14px; }
++.pt-node[data-look="done"] { background: var(--ok); border-color: var(--ok); }
++.pt-node[data-look="result"] { background: var(--wait); border-color: var(--wait); color: var(--bg); }
++.pt-node[data-look="provisional"] { border: 1.5px dashed var(--wait); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--wait) 42%, var(--bg)) 0 3px, var(--bg) 3px 7px); }
++.pt-node[data-look="provisional"] > * { padding: 0 2px; border-radius: 3px; background: var(--bg); }
++.pt-node[data-look="design"], .pt-bar [data-look="design"] { border-color: var(--wait); background: linear-gradient(to top, color-mix(in srgb, var(--wait) 42%, var(--bg)) var(--fill, 34%), var(--bg) var(--fill, 34%)); }
++.pt-node:is([data-look="blessed"], [data-look="building"]), .pt-bar :is([data-look="blessed"], [data-look="building"]) { border-color: var(--ok); background: linear-gradient(to top, var(--ok) var(--fill, 34%), var(--bg) var(--fill, 34%)); }
++.pt-node:is([data-look="building"], [data-look="designing"]) { border-width: 3px; border-style: double; border-color: var(--accent); }
++.pt-node[data-look="back"] { border-color: var(--bad); background: linear-gradient(to top, var(--bad) var(--fill, 34%), var(--bg) var(--fill, 34%)); }
++.pt-node:is([data-look="design"], [data-look="blessed"], [data-look="building"], [data-look="back"]) { padding-bottom: 5px; }
++.pt-node:has(small) { --fill: 20%; height: 40px; }
++.pt-node:is([data-look="design"], [data-look="blessed"], [data-look="building"], [data-look="back"]):has(small) { padding-bottom: 7px; }
++.pt-node[data-look="none"] { border-width: 1px; color: var(--muted); }
++.pt-node[data-look="problem"] { border: 2px solid var(--bad); color: var(--bad); }
++.pt-many { box-shadow: 2.5px -2.5px 0 -0.5px var(--bg), 2.5px -2.5px 0 0.8px var(--wait); }
++.pt-many:is([data-look="none"], [data-look="blessed"]) { box-shadow: 2.5px -2.5px 0 -0.5px var(--bg), 2.5px -2.5px 0 0.5px var(--muted); }
++.pt-spot > .pt-behind { position: absolute; top: -4px; right: -1px; }
++.pt-behind { min-width: 17px; padding: 0 3px; border-radius: 9px; border: 1.5px solid var(--bg); background: var(--warn); color: var(--bg); font-size: 14px; font-weight: 700; line-height: 16px; letter-spacing: -.03em; text-align: center; }
++#plan[data-lit="1"] :is(.pt-spot, .pt-goal):not(.on) { opacity: .22; }
++#plan[data-lit="1"] .pt-link { stroke-opacity: .12; }
++#plan:not([data-done="1"]) :is(.pt-done, .pt-gone) { opacity: .3; }
++.pt-spot.me .pt-node { outline: 3px solid var(--accent); outline-offset: 1.5px; }
++:is(.pt-spot, .pt-head, .pt-goal, .pt-gone, #plan-filters button):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
++.pt-goals { display: grid; gap: 6px; margin: 4px 2px 16px; }
++.pt-goal { position: relative; z-index: 2; display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; min-height: 56px; padding: 8px 12px; border: 1.5px solid var(--fg); border-radius: 10px; background: var(--bg); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
++.pt-goal.me { outline: 3px solid var(--accent); outline-offset: 1px; }
++.pt-goal-title { font-weight: 600; overflow-wrap: anywhere; }
++.pt-goal-n { font-variant-numeric: tabular-nums; }
++.pt-flag { font-size: 18px; line-height: 1; }
++.pt-bar { --fill: 45%; grid-column: 1 / -1; display: flex; gap: 2px; height: 10px; }
++.pt-bar > span { flex: 1 1 0; min-width: 3px; border-radius: 2px; }
++.pt-bar > span:not([data-look="done"], [data-look="result"], [data-look="provisional"]) { border-width: 1px; border-style: solid; --fill: 45%; }
++.pt-bar [data-look="done"] { background: var(--ok); }
++.pt-bar [data-look="result"] { background: var(--wait); }
++.pt-bar [data-look="provisional"] { background: repeating-linear-gradient(135deg, var(--wait) 0 2px, var(--bg) 2px 5px); }
++.pt-bar :is([data-look="none"], [data-look="designing"], [data-look="back"], [data-look="problem"]) { border-color: var(--muted); }
++#plan-sheet { position: fixed; z-index: 4; left: 50%; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; width: min(100%, 720px); max-height: 48vh; border: 1px solid var(--line); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--bg); box-shadow: 0 -6px 24px rgba(0,0,0,.22); }
++#plan-sheet[hidden] { display: none; }
++#plan-sheet[data-tall="1"] { max-height: calc(100vh - var(--head-h, 0px) - 60px); }
++.pt-sheet-head { display: flex; gap: 10px; align-items: center; padding: 6px 4px 6px 14px; }
++.pt-sheet-head h3 { flex: 1; margin: 0; font-size: 16px; font-weight: 400; line-height: 1.3; overflow-wrap: anywhere; }
++.pt-sheet-head > .pt-node, .pt-row .pt-node, .pt-chip .pt-node, .pt-fold .pt-node { flex: none; width: 16px; height: 16px; border-radius: 5px; }
++.pt-close { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
++.pt-sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 14px; }
++.pt-state { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px; }
++.pt-state .state[data-yours="1"] { color: var(--wait); }
++.pt-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; }
++.pt-chips .meta { font-size: 14px; }
++.pt-chip { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
++.pt-acts { display: flex; flex-wrap: wrap; gap: 8px; }
++.pt-acts > * { display: inline-flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; text-decoration: none; cursor: pointer; }
++.pt-acts > .first { background: var(--wait); border-color: var(--wait); color: var(--bg); font-weight: 600; }
++.pt-text { margin-top: 12px; }
++.pt-row { display: grid; grid-template-columns: 16px max-content minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; min-height: 44px; padding: 6px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); font: inherit; line-height: 1.3; text-align: left; text-decoration: none; cursor: pointer; }
++.pt-row span { overflow-wrap: anywhere; }
++.pt-fold > summary { display: flex; gap: 10px; align-items: center; min-height: 44px; border-top: 1px solid var(--line); font-weight: 600; cursor: pointer; }
++@media (max-width: 400px) {
++  #plan-filters { margin: 0 -4px; }
++  #plan-filters button { min-width: 42px; padding: 2px 1px; font-family: sans-serif-condensed, system-ui, sans-serif; letter-spacing: -.05em; }
++  #plan-filters button + button { margin-left: 2px; }
++  #plan-filters i { margin: 4px 0; }
++}
+ .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
+-details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
++
+ details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+ #agents-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); padding: 10px; border-radius: 6px; }
+ nav.chapters { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+@@ -729,9 +823,7 @@ button.t-box { cursor: pointer; }
+   details.item > summary > .row-acts button { flex: 1 1 auto; min-width: 0; }
+   .attrs, .panel { padding-left: 12px; padding-right: 12px; }
+   .ticket dl.meta-list { grid-template-columns: fit-content(calc(100% - 9em)) 1fr; }
+-  .plan-row { grid-template-columns: minmax(0, 1fr) auto; }
+-  .plan-row a { grid-column: 1 / -1; grid-row: 2; }
+-  .plan-row .flow { grid-column: 1 / -1; grid-row: 3; }
++  #plan { margin: 0 -8px; }
+   .row-acts { flex-basis: 100%; justify-content: flex-end; }
+   dialog { padding: 14px 14px; width: calc(100% - 16px); }
+   #menu .menu-body { min-width: 0; width: min(300px, calc(100vw - 24px)); }
+@@ -795,15 +887,10 @@ button.t-box { cursor: pointer; }
+     <p id="sw-empty" class="meta" hidden></p>
+   </div>
+   <div id="plan" hidden>
+-    <div id="plan-filters" role="group" aria-label="Show states">
+-      <label><input type="checkbox" value="waiting" checked> waits for you</label>
+-      <label><input type="checkbox" value="working" checked> worked on</label>
+-      <label><input type="checkbox" value="ready" checked> ready</label>
+-      <label><input type="checkbox" value="answered" checked> answered</label>
+-      <label><input type="checkbox" value="blocked" checked> blocked</label>
+-      <label><input type="checkbox" value="problem" checked> problem</label>
+-    </div>
+-    <div class="plan-list" id="plan-list"></div>
++    <div id="plan-filters" role="group" aria-label="Show only"></div>
++    <div id="plan-sums" role="group" aria-label="Show only"></div>
++    <div id="plan-list"></div>
++    <section id="plan-sheet" aria-label="The picked issue" hidden></section>
+   </div>
+ </main>
+ 
+@@ -952,12 +1039,12 @@ button.t-box { cursor: pointer; }
+           what changed, and your own answers ("Your action"), newest first. Click a row for its date, event, author and the
+           whole sentence.</li>
+       <li><b>Buffer</b> in an opened row: done, this issue frees so many issues (those whose only open blocker
+-          it is). <b>Dependencies:</b> so many open issues depend on it, directly or through others. The Plan shows both
+-          as <b>BUF03</b> and <b>DEP31</b>, always two digits; 99 means 99 or more.</li>
++          it is). <b>Dependencies:</b> so many open issues depend on it, directly or through others. The Plan shows
++          the second at an issue that waits for you and holds back three or more.</li>
+       <li><b>Time</b> in an opened row: the estimate times the calibration factor, rounded to 5 minutes. The factor comes from
+           the file <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
+-      <li><b>Plan</b> (the tab at the top): every open issue of the iteration that is not done, in plan order, with its state.
+-          Tick the states you want to see.</li>
++      <li><b>Plan</b> (the tab at the top): a tree with a lane for each branch, from done at the top to what has no design yet.
++          The solid line is as far as the work is built, the dashed one as far as it is designed. A tap on an issue shows what it waits for and what it holds back; a tap on a mark lights only those.</li>
+     </ul>
+     <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
+        Open the row to read its summary ("For the person") and the link to the full text on GitHub. Then click:</p>
+@@ -985,7 +1072,7 @@ button.t-box { cursor: pointer; }
+        goes with the answer of the issue, and shows on that line again after the agent edits it.</p>
+     <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
+        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
+-       after the merge) is not shown and not read, also not in the Plan. Each answered issue shows who answered, and through which app, if any.</p>
++       after the merge) is not shown and not read; only the Plan counts it. Each answered issue shows who answered, and through which app, if any.</p>
+     <p><b>MVP</b> is the first tab, and the cockpit opens on it: it shows one issue, the most important one now.
+        That is the first waiting issue of the list in its own order; the parked ones come
+        last. Answer it, and the next one comes up. The issue opens on its Bottom line; answer its lines there. The page
+diff --git a/src/page/labels.js b/src/page/labels.js
+index 80b268c..54e68d2 100644
+--- a/src/page/labels.js
++++ b/src/page/labels.js
+@@ -23,6 +23,8 @@ module.exports = {
+   URGENT: card.labelOf('urgent'),
+   // The next phase needs the person while it runs.
+   WITH_PERSON: card.labelOf('with-person'),
++  // Built before the person blessed its design (the mark `provisional`): no issue has it until flow.json knows it.
++  PROVISIONAL: (def.marks.provisional || {}).label || 'se:provisional',
+   // The iteration: ITER + a number (SE's).
+   ITER: 'se:iter-',
+ };
+diff --git a/src/page/tree.js b/src/page/tree.js
+new file mode 100644
+index 0000000..014d179
+--- /dev/null
++++ b/src/page/tree.js
+@@ -0,0 +1,395 @@
++// The Plan as a skill tree (the person, 23 Dec: "like either a skill tree that's filled in"). Each branch is a lane that
++// fills from the top: what is done, the results, what is built ahead of its bless, the designs, and what has no design yet. Two
++// lines cross all lanes: down to where the work is built, and down to where it is designed. A lane whose lines stand lower is farther.
++// `grow` and `place` are pure; `planTree` draws them. The facts of each issue come from the cockpit.
++//
++//   card: { key, repo, number, id, title, look, yours, word, blockers: [keys of its open ones], ins, outs: how many open links GitHub
++//     counts, depth, behind: how many open issues wait for it, goal, total: all its blockers, the done ones too }
++'use strict';
++const O = require('../order.js');
++
++// How a node looks, in the order of the tree. zone: 0 built, 1 built ahead of the bless, 2 designed, 3 not designed.
++const LOOKS = [
++  ['result', 0, 'Result'], ['provisional', 1, 'Provisional'], ['building', 2, 'Building'], ['blessed', 2, 'Blessed'], ['back', 2, 'Sent back'],
++  ['design', 2, 'Design'], ['designing', 3, 'Designing'], ['none', 3, 'No design'], ['problem', 3, 'Problem'],
++].map(([id, zone, name], at) => ({ id, zone, name, at }));
++const LOOK = Object.fromEntries(LOOKS.map((l) => [l.id, l]));
++const FEW = 3;                     // a branch with fewer open issues stands in the lane "others"
++const OTHERS = 'others';
++const branchOf = (c) => (/^[A-Za-z]+/.exec(c.id || '') || [c.repo.split('/')[1]])[0];
++
++// One repository: { lanes: [{ name, nodes: [{ look, cards }], done: [issues] }], goals: [cards], gone: { names, list }: the
++// branches where nothing is open }. Issues of one look that wait for the same, and that the same wait for, are one node.
++function grow(cards, done) {
++  const waits = new Map();
++  for (const c of cards) for (const b of c.blockers) { if (!waits.has(b)) waits.set(b, []); waits.get(b).push(c.key); }
++  const goals = cards.filter((c) => c.goal).sort((a, b) => a.ins / (a.total || 1) - b.ins / (b.total || 1));
++  const names = new Map();
++  for (const c of cards) if (!c.goal) names.set(branchOf(c), (names.get(branchOf(c)) || 0) + 1);
++  const laneOf = (n) => (names.get(n) >= FEW || names.size === 1 ? n : OTHERS);
++  const lanes = new Map(), at = (n) => { if (!lanes.has(n)) lanes.set(n, { name: n, nodes: new Map(), done: [] }); return lanes.get(n); };
++  for (const c of cards) {
++    if (c.goal) continue;
++    const l = at(laneOf(branchOf(c)));
++    const same = [c.look, c.yours, c.ins, c.outs, c.blockers.slice().sort(), (waits.get(c.key) || []).sort()].join('|');
++    if (!l.nodes.has(same)) l.nodes.set(same, { look: LOOK[c.look], lane: l.name, cards: [] });
++    l.nodes.get(same).cards.push(c);
++  }
++  const gone = { names: new Set(), list: [] };
++  for (const d of done) { const n = branchOf(d); if (names.has(n)) at(laneOf(n)).done.push(d); else { gone.names.add(n); gone.list.push(d); } }
++  const byId = (a, b) => O.byPlan({ place: 0, id: a.id, number: a.number }, { place: 0, id: b.id, number: b.number });
++  for (const l of lanes.values()) {
++    l.nodes = [...l.nodes.values()];
++    for (const n of l.nodes) { n.cards.sort(byId); n.depth = n.cards[0].depth; n.behind = Math.max(...n.cards.map((c) => c.behind)); }
++    l.nodes.sort((a, b) => a.look.at - b.look.at || a.depth - b.depth || b.behind - a.behind || byId(a.cards[0], b.cards[0]));
++    l.done.sort(byId);
++  }
++  return { lanes: [...lanes.values()], goals, gone };
++}
++
++const CELL = 46, HEAD = 44, FOOT = 26, AIR = 8; // px: a node with its air, the head of a lane, the end of a shelf, below the done ones
++
++// Where all stands on a page of `width`: shelves of lanes, each lane one or more nodes wide. The least height wins.
++//   -> [{ width: of a column, lanes: [{ lane, x, cols, top }], cols, high, spots: Map node -> { x, y }, built: [y of each column], designed }]
++function place(tree, width) {
++  const min = width > 700 ? 52 : 44, room = Math.max(1, Math.floor(width / min));
++  // A done issue has the same height in each lane. "others" is no branch: it stands no lower than the farthest one.
++  const real = tree.lanes.filter((l) => l.name !== OTHERS || tree.lanes.length === 1), most = Math.max(0, ...real.map((l) => l.done.length)), pip = most ? Math.min(5, 100 / most) : 5;
++  const top = (l) => (l.done.length ? Math.max(4, Math.min(most || 1, l.done.length) * pip) + AIR : AIR);
++  const tall = (x) => top(x.lane) + Math.ceil(x.lane.nodes.length / x.cols) * CELL;
++  const pack = (list, n) => {
++    const shelves = Array.from({ length: n }, () => ({ used: 0, high: 0, lanes: [] }));
++    for (const x of list.slice().sort((a, b) => tall(b) - tall(a) || (a.lane.name < b.lane.name ? -1 : 1))) {
++      const s = shelves.find((y) => y.used + x.cols <= room);
++      if (!s) return null;
++      s.lanes.push(x); s.used += x.cols; s.high = Math.max(s.high, tall(x));
++    }
++    return { shelves: shelves.filter((s) => s.lanes.length), sum: shelves.reduce((m, s) => m + (s.lanes.length ? s.high + HEAD + FOOT + 30 : 0), 0) };
++  };
++  let best = null;
++  const least = Math.ceil(tree.lanes.length / room);
++  for (let n = least; n <= least + 2 && n > 0; n++) {
++    let list = tree.lanes.map((lane) => ({ lane, cols: 1 }));
++    for (let now = pack(list, n); now; now = pack(list, n)) {
++      if (!best || now.sum < best.sum) best = { ...now, shelves: now.shelves.map((s) => ({ ...s, lanes: s.lanes.map((x) => ({ ...x })) })) };
++      const x = list.filter((y) => y.cols < Math.min(room, y.lane.nodes.length)).sort((a, b) => tall(b) - tall(a))[0];
++      if (!x) break;
++      list = list.map((y) => (y === x ? { ...y, cols: y.cols + 1 } : y));
++    }
++  }
++  return (best ? best.shelves : []).map((s) => {
++    const w = Math.min(64, width / s.used), left = (width - w * s.used) / 2;
++    const spots = new Map(), built = [], designed = [];
++    const count = (x, zones) => x.lane.nodes.filter((n) => zones.includes(n.look.zone)).length;
++    const deep = (x, n) => top(x.lane) + (n / x.cols) * CELL;
++    // The farthest lane first; what is left over last.
++    s.lanes.sort((a, b) => (a.lane.name === OTHERS) - (b.lane.name === OTHERS) || deep(b, count(b, [0])) - deep(a, count(a, [0])) || deep(b, count(b, [0, 1, 2])) - deep(a, count(a, [0, 1, 2])) || (a.lane.name < b.lane.name ? -1 : 1));
++    let col = 0;
++    for (const x of s.lanes) {
++      Object.assign(x, { x: left + col * w, top: top(x.lane), pip });
++      x.lane.nodes.forEach((n, k) => spots.set(n, { x: x.x + ((k % x.cols) + 0.5) * w, y: x.top + (Math.floor(k / x.cols) + 0.5) * CELL }));
++      for (let c = 0; c < x.cols; c++) {
++        const rows = (n) => x.top + Math.ceil((n - c) / x.cols) * CELL;
++        built.push(rows(count(x, [0]))); designed.push(rows(count(x, [0, 1, 2])));
++      }
++      col += x.cols;
++    }
++    return { width: w, left, lanes: s.lanes, cols: s.used, high: Math.max(...s.lanes.map(tall)) + FOOT, spots, built, designed };
++  });
++}
++
++// p: { $, el, repos(), cards(repo), done(repo): its done issues or null, read(repo), flow(key): the element with its shares,
++//   buttons(key): [{ text, run | href, first }], text(key): a promise of the element with its text }
++function planTree(p) {
++  const { $, el } = p, root = $('#plan'), list = $('#plan-list'), legend = $('#plan-filters'), sums = $('#plan-sums'), sheet = $('#plan-sheet');
++  const svgEl = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
++  const folded = new Set();        // the repositories that the person folded; kept while the page is open
++  let lit = '';                    // the look that alone is lit, or 'blocked'
++  let open = null;                 // what the sheet shows: { key } an issue, { lane, repo } a lane, { keys } a node of several
++  let all = new Map(), waits = new Map(), nodeOf = new Map(), drawn = '', jump = false, trees = [];
++
++  const mark = (look) => el('span', { class: 'pt-node', 'data-look': look, 'aria-hidden': 'true' });
++  const label = (c) => (c.id ? c.id.replace(/^[A-Za-z]+/, '') : String(c.number));
++  const nameOf = (c) => c.id || '#' + c.number;
++  const titleOf = (c) => (c.id && c.title.startsWith(c.id) ? c.title.slice(c.id.length).trim() : c.title);
++  const follow = (k, next) => { const seen = new Set(), todo = [k]; while (todo.length) for (const x of next.get(todo.pop()) || []) if (!seen.has(x) && x !== k) { seen.add(x); todo.push(x); } return seen; };
++  const up = (k) => follow(k, blockersOf), down = (k) => follow(k, waits);
++  const blockersOf = { get: (k) => (all.get(k) || { blockers: [] }).blockers };
++
++  function draw() {
++    const width = list.clientWidth;
++    const repos = p.repos().map((repo) => ({ repo, cards: p.cards(repo), done: p.done(repo), read: p.read(repo) }));
++    const says = JSON.stringify([width, repos.map((r) => [r.repo, r.read, r.done && r.done.length, r.cards.map((c) => [c.key, c.title, c.look, c.word, c.yours, c.blockers, c.ins, c.outs, c.total])])]);
++    if (says !== drawn) {
++      drawn = says;
++      all = new Map(repos.flatMap((r) => r.cards).map((c) => [c.key, c]));
++      waits = new Map();
++      for (const c of all.values()) for (const b of c.blockers) { if (!waits.has(b)) waits.set(b, []); waits.get(b).push(c.key); }
++      nodeOf = new Map();
++      trees = repos.map((r) => ({ ...r, ...grow(r.cards, r.done || []) }));
++      list.replaceChildren(...trees.map((t) => group(t, width)));
++      if (open && open.key && !all.has(open.key)) open = null;
++      drawSheet();
++    }
++    drawLegend(repos);
++    // Marks that need a second row do not follow the scroll: they would take the tree's room.
++    const tall = legend.offsetHeight > 80;
++    legend.classList.toggle('tall', tall);
++    root.style.setProperty('--pt-legend', (tall ? 0 : legend.offsetHeight) + 'px');
++    light();
++    if (jump) toNow();
++  }
++
++  // ---------- The tree ----------
++  function group(t, width) {
++    const box = el('details', { class: 'plan-repo', 'data-plan-repo': t.repo });
++    box.open = !folded.has(t.repo);
++    box.addEventListener('toggle', () => { if (box.open) folded.delete(t.repo); else folded.add(t.repo); light(); });
++    const n = t.cards.length;
++    box.append(el('summary', {}, el('h3', { text: t.repo + ' · ' + (n || t.read ? n + (t.read ? '' : '+') + (n === 1 ? ' issue' : ' issues') : 'not read yet') })));
++    const body = el('div', { class: 'pt-tree' }, svgEl('svg', { class: 'pt-over', 'aria-hidden': 'true' }));
++    if (t.gone.list.length) {
++      const names = [...t.gone.names].sort(O.natural);
++      const b = el('button', { type: 'button', class: 'pt-gone' }, el('span', { text: names.length + (names.length === 1 ? ' branch' : ' branches') + ' done' }));
++      b.addEventListener('click', () => show({ done: t.gone.list, repo: t.repo, name: names.join(' ') }));
++      body.append(b);
++    }
++    for (const s of place(t, width)) body.append(shelf(t, s));
++    if (t.goals.length) body.append(el('div', { class: 'pt-goals' }, ...t.goals.map(goal)));
++    box.append(body);
++    return box;
++  }
++
++  function shelf(t, s) {
++    const heads = el('div', { class: 'pt-heads' }), body = el('div', { class: 'pt-body', style: `height:${s.high}px` });
++    const width = s.left * 2 + s.width * s.cols, svg = svgEl('svg', { class: 'pt-lines', width, height: s.high, 'aria-hidden': 'true' });
++    body.append(svg);
++    for (const x of s.lanes) {
++      const { lane } = x, w = x.cols * s.width, n = lane.nodes.reduce((m, y) => m + y.cards.length, 0), done = lane.done.length;
++      svg.append(svgEl('rect', { class: 'pt-lane', x: x.x + 2, y: 0, width: w - 4, height: s.high - 6, rx: 6 }));
++      const name = t.done ? done + '/' + (done + n) : String(n);
++      const open1 = () => show({ lane: lane.name, repo: t.repo });
++      const h = el('button', { type: 'button', class: 'pt-head', style: `left:${x.x}px;width:${w}px`, 'data-lane': lane.name, 'aria-label': lane.name + ': ' + (t.done ? done + ' of ' + (done + n) + ' done' : n + ' open') }, el('b', { text: lane.name }), el('span', { text: name }));
++      h.addEventListener('click', open1);
++      heads.append(h);
++      if (done) {
++        const d = el('button', { type: 'button', class: 'pt-done', tabindex: '-1', 'aria-hidden': 'true', style: `left:${x.x + 5}px;width:${w - 10}px;height:${x.top - AIR}px;--pip:${x.pip}px` });
++        d.addEventListener('click', open1);
++        body.append(d);
++      }
++    }
++    // What waits for what, behind the nodes.
++    const spots = new Map();
++    for (const [n, at] of s.spots) for (const c of n.cards) spots.set(c.key, { n, ...at });
++    const seen = new Set();
++    for (const [n, at] of s.spots) for (const c of n.cards) for (const b of c.blockers) {
++      const from = spots.get(b), id = from && from.n.cards[0].key + ' ' + n.cards[0].key;
++      if (!from || from.n === n || seen.has(id)) continue;
++      seen.add(id);
++      svg.append(svgEl('path', { class: 'pt-link', d: curve(from, at) }));
++    }
++    for (const [kind, ys] of [['built', s.built], ['designed', s.designed]]) svg.append(svgEl('path', { class: 'pt-front', 'data-front': kind, d: stair(ys, s, kind === 'designed' ? 2 : -1) }));
++    for (const [n, at] of s.spots) body.append(node(n, at, s.width));
++    return el('div', { class: 'pt-shelf' }, heads, body);
++  }
++  // A line of steps through all lanes, with round corners.
++  function stair(ys, s, off) {
++    let d = '', y = null;
++    ys.forEach((to, c) => {
++      const x = s.left + c * s.width;
++      if (y == null) d += `M${x} ${to + off}`;
++      else if (to !== y) { const r = Math.min(7, Math.abs(to - y) / 2) * Math.sign(to - y); d += `H${x - 7}Q${x} ${y + off} ${x} ${y + off + r}V${to + off - r}Q${x} ${to + off} ${x + 7} ${to + off}`; }
++      y = to;
++    });
++    return d + `H${s.left + s.cols * s.width}`;
++  }
++  const HALF = 18;
++  function curve(a, b) {
++    if (a.x === b.x && Math.abs(a.y - b.y) > CELL + 1) { const x = a.x + 19, m = Math.min(16, Math.abs(a.y - b.y) / 6); return `M${x} ${a.y}C${x + m} ${a.y} ${x + m} ${b.y} ${x} ${b.y}`; }
++    if (a.y === b.y) { const s = Math.sign(b.x - a.x), y = a.y + HALF; return `M${a.x} ${y}C${a.x + 8 * s} ${y + 14} ${b.x - 8 * s} ${y + 14} ${b.x} ${y}`; }
++    const s = Math.sign(b.y - a.y), y1 = a.y + HALF * s, y2 = b.y - HALF * s, m = (y1 + y2) / 2;
++    return `M${a.x} ${y1}C${a.x} ${m} ${b.x} ${m} ${b.x} ${y2}`;
++  }
++
++  function node(n, at, w) {
++    const c = n.cards[0], many = n.cards.length > 1;
++    const face = el('span', { class: 'pt-node' + (many ? ' pt-many' : ''), 'data-look': n.look.id });
++    const small = n.lane === OTHERS && !many && c.id;
++    if (small) face.append(el('small', { text: branchOf(c) }));
++    face.append(el('span', { class: 'pt-id', text: many ? '×' + n.cards.length : label(c) }));
++    const b = el('button', { type: 'button', class: 'pt-spot', style: `left:${at.x - w / 2}px;top:${at.y - CELL / 2}px;width:${w}px`, 'data-key': c.key, 'data-keys': n.cards.map((x) => x.key).join(' '),
++      'aria-label': (many ? n.cards.length + ' issues' : nameOf(c) + ' ' + titleOf(c)) + ', ' + c.word }, face);
++    if (c.yours && n.behind > 2) b.append(el('span', { class: 'pt-behind', text: String(n.behind) }));
++    for (const x of n.cards) nodeOf.set(x.key, b);
++    b.addEventListener('click', () => show(many ? { keys: n.cards.map((x) => x.key) } : { key: c.key }));
++    return b;
++  }
++
++  // A goal: an issue that is reached when all that leads to it is done. Its bar has a part for each of them.
++  function goal(c) {
++    const parts = c.blockers.map((k) => all.get(k)).filter(Boolean).map((x) => LOOK[x.look]).sort((a, b) => a.at - b.at), done = Math.max(0, c.total - c.ins);
++    const bar = el('span', { class: 'pt-bar' }, ...(done ? [el('span', { 'data-look': 'done', style: 'flex-grow:' + done })] : []));
++    for (const l of LOOKS) { const n = parts.filter((x) => x === l).length + (l.id === 'none' ? Math.max(0, c.ins - parts.length) : 0); if (n) bar.append(el('span', { 'data-look': l.id, style: 'flex-grow:' + n })); }
++    const b = el('button', { type: 'button', class: 'pt-goal', 'data-key': c.key, 'aria-label': nameOf(c) + ' ' + titleOf(c) + ', ' + done + ' of ' + c.total + ' done' },
++      el('b', { class: 'pt-flag', 'aria-hidden': 'true', text: '⚑' }), el('span', { class: 'pt-goal-title', text: titleOf(c) }), el('span', { class: 'pt-goal-n', text: done + '/' + c.total }), bar);
++    nodeOf.set(c.key, b);
++    b.addEventListener('click', () => show({ key: c.key }));
++    return b;
++  }
++
++  // ---------- The marks: what each says, how many, and only these lit ----------
++  const yoursAbove = (k) => { for (const x of up(k)) if (all.get(x) && all.get(x).yours) return true; return false; };
++  const blocked = () => [...all.keys()].filter(yoursAbove);
++  function drawLegend(repos) {
++    const n = {}, cards = [...all.values()];
++    for (const c of cards) n[c.look] = (n[c.look] || 0) + 1;
++    const doneN = repos.every((r) => r.done) ? repos.reduce((m, r) => m + r.done.length, 0) : 0;
++    const cells = [['done', 'Done', doneN]].concat(LOOKS.map((l) => [l.id, l.name, n[l.id] || 0, l.zone])).filter((x) => x[2]);
++    const yours = cards.filter((c) => c.yours).length, behind = blocked().length, says = JSON.stringify([cells, yours, behind]);
++    if (legend.dataset.says === says) return;
++    legend.dataset.says = says;
++    const button = (id, ...kids) => { const b = el('button', { type: 'button', 'data-lit': id }, ...kids); b.addEventListener('click', () => { lit = lit === id ? '' : id; if (lit && open) { open = null; drawSheet(); } light(); }); return b; };
++    sums.replaceChildren(...(yours ? [button('yours', el('b', { text: String(yours) }), yours === 1 ? ' waits for you' : ' wait for you')] : []), ...(behind ? [button('blocked', el('span', { class: 'pt-behind', text: String(behind) }), ' blocked')] : []));
++    if (!cells.some(([id]) => id === lit) && !(lit === 'yours' ? yours : lit === 'blocked' && behind)) lit = '';
++    let zone = 0;
++    legend.replaceChildren(...cells.flatMap(([id, name, count, z]) => {
++      const b = button(id, el('span', { class: 'pt-count' }, mark(id), String(count)), el('span', { text: name }));
++      const line = [];
++      if (z >= 1 && zone < 1) line.push(el('i', { 'data-front': 'built' }));
++      if (z >= 3 && zone < 3) line.push(el('i', { 'data-front': 'designed' }));
++      if (z != null) zone = z;
++      return [...line, b];
++    }));
++  }
++  // What is lit: the look the person picked, or the picked issue with all it waits for and all that waits for it.
++  function light() {
++    for (const b of root.querySelectorAll('[data-lit]')) if (b.matches('button')) b.setAttribute('aria-pressed', String(b.dataset.lit === lit));
++    let on = null, links = [];
++    const between = (set) => [...set].flatMap((k) => blockersOf.get(k).filter((b) => set.has(b)).map((b) => [b, k]));
++    if (open && (open.key || open.keys)) {
++      const keys = open.keys || [open.key], above = new Set(keys.flatMap((k) => [...up(k)])), below = new Set(keys.flatMap((k) => [...down(k)]));
++      on = new Set([...keys, ...above, ...below]);
++      const a = new Set([...keys, ...above]), z = new Set([...keys, ...below]);
++      links = between(a).map((l) => [...l, 'up']).concat(between(z).map((l) => [...l, 'down']));
++    } else if (open && open.lane) on = null;
++    else if (lit === 'blocked') {
++      on = new Set(blocked());
++      for (const c of all.values()) if (c.yours && c.behind && !yoursAbove(c.key)) on.add(c.key);
++      links = between(new Set([...on].filter((k) => !all.get(k).goal))).map((l) => [...l, 'all']);
++    } else if (lit === 'yours') on = new Set([...all.values()].filter((c) => c.yours).map((c) => c.key));
++    else if (lit) on = new Set([...all.values()].filter((c) => c.look === lit).map((c) => c.key));
++    root.dataset.lit = on ? '1' : '';
++    root.dataset.done = !on || lit === 'done' ? '1' : '';
++    const nodes = new Set(on ? [...on].map((k) => nodeOf.get(k)) : []), me = new Set(open ? (open.keys || [open.key]).map((k) => nodeOf.get(k)) : []);
++    for (const b of new Set(nodeOf.values())) { b.classList.toggle('on', nodes.has(b)); b.classList.toggle('me', me.has(b)); }
++    for (const t of list.querySelectorAll('.pt-tree')) {
++      const over = $('.pt-over', t);
++      over.replaceChildren();
++      if (!links.length || !t.offsetHeight) continue;
++      const r0 = t.getBoundingClientRect(), seen = new Set();
++      for (const [a, b, way] of links) {
++        const [x, y] = [nodeOf.get(a), nodeOf.get(b)];
++        if (!x || !y || x === y || !t.contains(x) || !t.contains(y)) continue;
++        const id = x.dataset.key + ' ' + y.dataset.key;
++        if (seen.has(id)) continue;
++        seen.add(id);
++        const mid = (e) => { const r = e.getBoundingClientRect(); return { x: r.left - r0.left + (e.matches('.pt-goal') ? 22 : r.width / 2), y: r.top - r0.top + r.height / 2 }; };
++        over.append(svgEl('path', { d: curve(mid(x), mid(y)), 'data-way': way }));
++      }
++    }
++  }
++
++  // ---------- The sheet: the picked issue, or a list of issues ----------
++  function show(what) {
++    const same = open && JSON.stringify(open) === JSON.stringify(what);
++    open = same ? null : what;
++    lit = '';
++    drawSheet();
++    light();
++    // The picked node stays in sight above the sheet.
++    const b = open && nodeOf.get(open.key || (open.keys || [])[0]);
++    if (b) { const r = b.getBoundingClientRect(), low = sheet.getBoundingClientRect().top - 12, high = legend.getBoundingClientRect().bottom + 52; if (r.bottom > low) scrollBy({ top: r.bottom - low, behavior: 'smooth' }); else if (r.top < high) scrollBy({ top: r.top - high, behavior: 'smooth' }); }
++  }
++  const chip = (k) => {
++    const c = all.get(k), b = el(c ? 'button' : 'a', c ? { type: 'button', class: 'pt-chip', title: c.title } : { class: 'pt-chip', href: 'https://github.com/' + k.replace('#', '/issues/'), target: '_blank', rel: 'noopener noreferrer' }, ...(c ? [mark(c.look)] : []), c ? nameOf(c) : k);
++    if (c) b.addEventListener('click', () => show({ key: k }));
++    return b;
++  };
++  const row = (c) => {
++    const b = el('button', { type: 'button', class: 'pt-row' }, mark(c.look), el('b', { text: nameOf(c) }), el('span', { text: titleOf(c) }));
++    b.addEventListener('click', () => show({ key: c.key }));
++    return b;
++  };
++  const doneRow = (d) => el('a', { class: 'pt-row', href: 'https://github.com/' + d.repo + '/issues/' + d.number, target: '_blank', rel: 'noopener noreferrer' }, mark('done'), el('b', { text: nameOf(d) }), el('span', { text: titleOf(d) }));
++  const inOrder = (keys) => keys.slice().sort((a, b) => (all.has(a) && all.has(b) ? O.natural(nameOf(all.get(a)), nameOf(all.get(b))) : all.has(a) ? -1 : 1));
++  const MANY = 5;
++  function chips(name, keys, rest) {
++    if (!keys.length && !rest) return '';
++    const box = el('div', { class: 'pt-chips' }, el('span', { class: 'meta', text: name }), ...keys.slice(0, MANY).map(chip));
++    if (keys.length > MANY) { const b = el('button', { type: 'button', class: 'pt-chip', text: '+' + (keys.length - MANY) }); b.addEventListener('click', () => { b.replaceWith(...keys.slice(MANY).map(chip)); }); box.append(b); }
++    if (rest) box.append(el('span', { class: 'meta', text: rest }));
++    return box;
++  }
++  function drawSheet() {
++    sheet.hidden = !open;
++    list.style.paddingBottom = '';
++    if (!open) return;
++    const close = el('button', { type: 'button', class: 'pt-close', 'aria-label': 'Close', text: '×' });
++    close.addEventListener('click', () => { open = null; drawSheet(); light(); });
++    const head = (look, id, title) => el('div', { class: 'pt-sheet-head' }, ...(look ? [mark(look)] : []), el('h3', {}, el('b', { text: id }), title ? ' ' + title : ''), close);
++    const body = el('div', { class: 'pt-sheet-body' });
++    if (open.key) {
++      const c = all.get(open.key), done = c.total - c.ins, far = down(c.key).size, near = waits.get(c.key) || [];
++      body.append(el('p', { class: 'pt-state' }, el('span', { class: 'state', 'data-yours': c.yours ? '1' : '', text: c.word }), p.flow(c.key)),
++        chips(c.ins ? 'Waits for' : 'Waited for', inOrder(c.blockers), [c.ins > c.blockers.length && c.ins - c.blockers.length + ' not read yet', done > 0 && done + ' done'].filter(Boolean).join(' · ')),
++        chips('Holds back', inOrder(near), far > near.length ? far + ' in all' : ''));
++      const text = el('div', { class: 'pt-text', hidden: '' });
++      const acts = p.buttons(c.key).map((x) => { const b = x.href ? el('a', { href: x.href, target: '_blank', rel: 'noopener noreferrer', text: x.text }) : el('button', { type: 'button', text: x.text }); if (x.first) b.classList.add('first'); if (x.run) b.addEventListener('click', x.run); return b; });
++      const read = el('button', { type: 'button', 'aria-expanded': 'false', text: 'Read' });
++      read.addEventListener('click', async () => {
++        text.hidden = !text.hidden;
++        read.setAttribute('aria-expanded', String(!text.hidden));
++        sheet.dataset.tall = text.hidden ? '' : '1';
++        if (!text.hidden && !text.childNodes.length) { text.textContent = 'Reading…'; const t = await p.text(c.key); text.replaceChildren(t); }
++      });
++      acts.splice(-1, 0, read);
++      body.append(el('div', { class: 'pt-acts' }, ...acts), text);
++      sheet.replaceChildren(head(c.look, nameOf(c), titleOf(c)), body);
++    } else if (open.keys) {
++      const cs = open.keys.map((k) => all.get(k)).filter(Boolean);
++      if (!cs.length) { open = null; sheet.hidden = true; return; }
++      body.append(...cs.map(row));
++      sheet.replaceChildren(head(cs[0].look, cs.length + ' issues', '· ' + LOOK[cs[0].look].name.toLowerCase() + (cs[0].yours ? ' · waits for you' : '')), body);
++    } else if (open.lane) {
++      const t = trees.find((x) => x.repo === open.repo), l = t && t.lanes.find((x) => x.name === open.lane);
++      if (!l) { open = null; sheet.hidden = true; return; }
++      const rows = l.nodes.flatMap((n) => n.cards);
++      if (l.done.length) body.append(el('details', { class: 'pt-fold' }, el('summary', {}, mark('done'), l.done.length + ' done'), ...l.done.map(doneRow)));
++      body.append(...rows.map(row));
++      sheet.replaceChildren(head('', l.name, l.done.length ? l.done.length + ' of ' + (l.done.length + rows.length) + ' done' : rows.length + ' open'), body);
++    } else {
++      body.append(...open.done.map(doneRow));
++      sheet.replaceChildren(head('done', open.done.length + ' done', open.name), body);
++    }
++    sheet.dataset.tall = '';
++    // The end of the tree can still be scrolled out from under it.
++    list.style.paddingBottom = sheet.offsetHeight + 'px';
++  }
++
++  // ---------- Where the work stands now: the middle between the two lines ----------
++  function toNow() {
++    const [a, z] = ['built', 'designed'].map((x) => list.querySelector('details[open] .pt-front[data-front="' + x + '"]'));
++    if (!a) return;
++    const r = { top: a.getBoundingClientRect().top, bottom: z.getBoundingClientRect().bottom }, top = $('header').offsetHeight + legend.offsetHeight + HEAD;
++    // All of it in sight from the top: then the top it is.
++    const sees = r.bottom + scrollY <= innerHeight - 8;
++    scrollTo({ top: sees ? 0 : Math.max(0, scrollY + (r.top + r.bottom) / 2 - top - (innerHeight - top) / 2) });
++  }
++  // The person's own scroll wins over it.
++  for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(t, () => { jump = false; }, { passive: true });
++  let wide = 0;
++  new ResizeObserver(() => { if (!root.hidden && list.clientWidth !== wide) { wide = list.clientWidth; draw(); } }).observe(list);
++  return { draw, opened: () => { jump = true; }, settled: () => { jump = false; } };
++}
++
++module.exports = { grow, place, planTree, LOOKS };
+diff --git a/test/page/run.cjs b/test/page/run.cjs
+index 31f9ccd..2438811 100644
+--- a/test/page/run.cjs
++++ b/test/page/run.cjs
+@@ -451,24 +451,37 @@ function seedPlan(fake, offset = 0) {
+   add({ number: 7, title: 'No id here' });
+   add({ number: 8, title: 'AA1 Other iteration', labels: ['se:package', 'se:iter-1'] });
+ }
+-async function planRows(page) { return page.$$eval('#plan [data-plan-item]', (els) => els.filter((e) => !e.hidden).map((e) => Number(e.dataset.planItem))); }
++// The numbers of the issues in the tree of the Plan, and what its sheet says of one.
++async function planRows(page) { return (await page.$$eval('#plan .pt-spot', (els) => els.flatMap((e) => e.dataset.keys.split(' ')))).map((k) => Number(k.split('#')[1])).sort((a, b) => a - b); }
++async function planSheet(page, n, f) {
++  await page.$eval('#plan .pt-spot[data-keys~="acme/proj#' + n + '"]', (x) => x.click());
++  const row = await page.$('#plan-sheet button.pt-row');
++  if (row) await page.evaluate((k) => [...document.querySelectorAll('#plan-sheet button.pt-row')].find((x) => x.textContent.includes(k)).click(), ' ');
++  const got = await f();
++  await page.click('#plan-sheet .pt-close');
++  return got;
++}
+ 
+-test('T16 the plan tab shows every package of the iteration in plan order, with state and filters', async (b, fake) => {
++test('T16 the plan tab is a tree of every open issue, with state, links and a filter', async (b, fake) => {
+   seedPlan(fake);
+   const { page } = await open(b, fake, { poll: 150 });
+   await ready(page);
+   await page.click('#tabs [data-tab="plan"]');
+   await page.waitForSelector('#plan:not([hidden])');
+-  eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'group, then package id; no id last; done is not read');
+-  const st = async (n) => (await page.textContent('#plan [data-plan-item="' + n + '"] .state')).trim();
++  eq(JSON.stringify(await planRows(page)), '[1,2,3,5,6,7,8]', 'every open issue, of each iteration');
++  const st = (n) => planSheet(page, n, () => page.textContent('#plan-sheet .state'));
+   eq(await st(3), 'blocked (2 open)', 'blocked with its count');
+   eq(await st(5), 'building', 'state label');
+   eq(await st(1), 'ready', 'ready');
+-  eq(await page.getAttribute('#plan [data-plan-item="2"] a', 'href'), 'https://github.com/acme/proj/issues/2', 'link');
+-  assert((await page.textContent('#plan [data-plan-item="2"]')).includes('CP1 Cockpit'), 'title');
+-  await page.uncheck('#plan-filters input[value="working"]');
+-  eq(JSON.stringify(await planRows(page)), '[6,2,1,3,7]', 'working filtered out');
+-  await page.check('#plan-filters input[value="working"]');
++  await planSheet(page, 2, async () => {
++    eq(await page.getAttribute('#plan-sheet a', 'href'), 'https://github.com/acme/proj/issues/2', 'link');
++    eq((await page.textContent('#plan-sheet h3')).trim(), 'CP1 Cockpit', 'title');
++    eq(await page.$eval('#plan .pt-spot.me .pt-node', (x) => x.dataset.look), 'result', 'its look');
++  });
++  await until(async () => (await page.$$('#plan .pt-done')).length > 0, 5000, 'the done issue fills its lane');
++  await page.click('#plan-filters [data-lit="building"]');
++  eq(await page.$$eval('#plan .pt-spot.on', (l) => l.map((x) => x.dataset.key).join()), 'acme/proj#5', 'only what is built now is lit');
++  await page.click('#plan-filters [data-lit="building"]');
+   fake.change(1, (i) => { i.labels.push('se:design'); });
+   await until(async () => (await st(1)) === 'designing', 3000, 'plan follows the poll');
+   await until(() => fake.log.slice(-4).every((r) => r.status === 304), 5000, 'only polls are left');
+@@ -476,8 +489,24 @@ test('T16 the plan tab shows every package of the iteration in plan order, with
+   await page.click('#tabs [data-tab="queues"]');
+   await page.click('#tabs [data-tab="plan"]');
+   eq(fake.rateUsed, rate0, 'switching tabs costs no rate');
++  // The done issues are read once for a device; the next start asks for what has changed since.
++  const n0 = fake.log.length;
++  await page.reload();
++  await ready(page);
++  await page.click('#tabs [data-tab="plan"]');
++  await until(async () => (await page.$$('#plan .pt-done')).length > 0, 5000, 'done again');
++  assert(fake.log.slice(n0).filter((r) => r.query.state === 'closed').every((r) => r.query.since), 'only what is new');
++});
++test('built ahead of its bless: a look of its own, never above the line of what is built', async (b, fake) => {
++  fake.add({ number: 1, title: 'AA1 Result', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: OUTPUT_BODY });
++  fake.add({ number: 2, title: 'AA2 Ahead', labels: ['se:package', 'se:iter-2', 'se:wait-output', 'se:provisional'], body: OUTPUT_BODY });
++  const { page } = await open(b, fake, { view: 'plan' });
++  await ready(page);
++  eq(await page.$$eval('#plan .pt-node[data-look]', (l) => l.filter((x) => x.closest('.pt-spot')).map((x) => x.dataset.look).join()), 'result,provisional', 'the looks');
++  const at = (sel) => page.$eval(sel, (x) => { const r = x.getBoundingClientRect(); return [r.top, r.bottom]; });
++  const [top, bottom] = await at('#plan .pt-front[data-front="built"]'), one = await at('#plan .pt-spot[data-key="acme/proj#1"] .pt-node'), two = await at('#plan .pt-spot[data-key="acme/proj#2"] .pt-node');
++  assert(one[1] <= bottom && two[0] >= top - 2, 'the line stands between them: ' + JSON.stringify([one, top, bottom, two]));
+ });
+-
+ test('T16b a card parked for a later iteration does not make that iteration the one shown (20 Dec)', async (b, fake) => {
+   seedPlan(fake);
+   fake.add({ number: 9, title: 'PS2.12 Later', labels: ['se:package', 'se:iter-3', 'se:parked'] });
+@@ -486,7 +515,7 @@ test('T16b a card parked for a later iteration does not make that iteration the
+   assert((await page.textContent('header .conn')).includes('iteration 2'), 'iteration 2 is shown: ' + await page.textContent('header .conn'));
+   await page.click('#tabs [data-tab="plan"]');
+   await page.waitForSelector('#plan:not([hidden])');
+-  eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'the plan of iteration 2');
++  eq(JSON.stringify(await planRows(page)), '[1,2,3,5,6,7,8,9]', 'the plan has every iteration');
+ });
+ 
+ test('T17 help has chapters the person can pick', async (b, fake) => {
+@@ -599,7 +628,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
+   // Plan: one group per repository, in the order of the setting.
+   await page.click('#tabs [data-tab="plan"]');
+   eq(JSON.stringify(await page.$$eval('#plan [data-plan-repo]', (g) => g.map((x) => x.dataset.planRepo))), '["acme/proj","acme/obs","acme/gone","acme/locked"]', 'plan groups');
+-  eq(await page.$$eval('[data-plan-repo="acme/obs"] [data-plan-item]', (r) => r.length), 2, 'obs rows');
++  eq(await page.$$eval('[data-plan-repo="acme/obs"] .pt-spot', (r) => r.flatMap((x) => x.dataset.keys.split(' ')).length), 2, 'obs issues');
+   // Each repository polls with its own ETag; unchanged polls cost nothing.
+   const rate0 = fake.rateUsed; const n0 = fake.log.length;
+   await until(async () => fake.log.slice(n0).filter((r) => isListPoll(r) && r.path.includes('/acme/obs/')).length >= 3, 5000, 'obs polls');
+@@ -856,9 +885,9 @@ test('T31e a draw asks for the iteration once for each repository, not once for
+   await until(async () => /Changed/.test(await page.textContent('[data-item="1"]')), 3000, 'the change is drawn');
+   const asked = await page.evaluate(() => window.asked);
+   assert(asked > 0 && asked < 30, 'asked ' + asked + ' times');
+-  eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 0, 'the hidden plan');
++  eq((await planRows(page)).length, 0, 'the hidden plan');
+   await page.click('[data-tab="plan"]');
+-  eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
++  eq((await planRows(page)).length, 60, 'the plan');
+ });
+ 
+ test('T31f a card that closes while the list is read page by page hides no other card (R5.i)', async (b, fake) => {
+@@ -1079,22 +1108,17 @@ test('T35 what waits on a card: Buffer and Dependencies in its opened row, BUFnn
+   fake.add({ number: 5, title: 'AA5 Cross', labels: ['se:package', 'se:iter-2'], blockedBy: [{ repo: 'acme/other', number: 1 }] });
+   const { page } = await open(b, fake, { poll: 150, storage: { 'se-flow.repos': 'acme/proj\nacme/other' } });
+   await ready(page);
+-  const tags = async (sel) => (await page.textContent(sel + ' .flow')).replace(/\s+/g, ' ').trim();
+   const both = async (q) => (await attr(page, q, 'Buffer')) + ' ' + (await attr(page, q, 'Dependencies'));
+   await until(async () => (await both('1"][data-repo="acme/proj')) === '2 4', 5000, 'the attributes of #1');
+   eq(await both('1"][data-repo="acme/other'), '1 1', 'cross-repository');
+   await page.click('#tabs [data-tab="plan"]');
+-  eq(await tags('#plan [data-key="acme/proj#1"]'), 'BUF02 DEP04', 'plan: #1');
+-  eq(await tags('#plan [data-key="acme/proj#3"]'), 'BUF01 DEP01', 'plan: #3');
+-  eq(await tags('#plan [data-key="acme/proj#2"]'), 'BUF00 DEP02', 'plan: #2');
+-  assert(await page.$eval('#plan [data-key="acme/proj#2"] .buf', (x) => x.classList.contains('zero')), 'zero dimmed');
++  eq(await planSheet(page, 1, () => page.textContent('#plan-sheet .pt-chips')), 'Holds backAA2AA3AA84 in all', 'plan: #1');
+   // The answer of #1 names three of the five that wait.
+   const linkReads = () => (fake.depReads || 0) + (fake.blockingReads || 0);
+   eq(linkReads(), 4, 'links read only as far as they are needed');
+   // A change to one issue re-reads only that issue's dependencies.
+   const r0 = linkReads();
+   fake.change(4, (i) => { i.blockedBy = [3, 2]; });
+-  await until(async () => (await tags('#plan [data-key="acme/proj#2"]')) === 'BUF00 DEP02', 3000, 'still');
+   await until(() => linkReads() > r0, 3000, 'one re-read');
+   await new Promise((r) => setTimeout(r, 600));
+   eq(linkReads() - r0, 1, 'only the changed issue');
+@@ -1579,10 +1603,8 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
+   await page.click('#tabs [data-tab="plan"]');
+   eq(JSON.stringify(await planRows(page)), '[4]', 'the plan shows no done item');
+   assert(/· 1 issue$/.test((await page.textContent('#plan .plan-repo h3')).trim()), 'the plan counts no done item: ' + await page.textContent('#plan .plan-repo h3'));
+-  assert(!/Done/.test(await page.innerText('main')), 'no Done count on the screen');
+ });
+ 
+-const planRow = (n) => '#plan [data-plan-item="' + n + '"]';
+ async function inBacklog(b, fake, o) {
+   fake.add({ number: 1, title: 'Dropped', labels: ['se:package', 'se:iter-2', 'se:backlog'], body: INPUT_BODY });
+   fake.add({ number: 2, title: 'Ready one' });
+@@ -1626,7 +1648,6 @@ test('T51 done is out of sight: no closed issue is read; no Done count', async (
+   assert(lists.every((r) => r.query.state === 'open' || r.query.per_page === '1' || isListPoll(r)), 'only open lists (and the head probe, and what changed): ' + lists.filter((r) => r.query.state !== 'open').map((r) => r.query.state + '/' + r.query.per_page).join(' '));
+   assert(!fake.log.some((r) => /\/issues\/(9|10)\//.test(r.path)), 'nothing read about accepted or closed items');
+   assert(!/Done/.test(await page.textContent('#footer-text')), 'no Done count: ' + await page.textContent('#footer-text'));
+-  eq(await page.$('#plan-filters input[value="done"]'), null, 'no done filter in the plan');
+   fake.change(6, (i) => { i.state = 'closed'; });
+   await until(async () => !(await page.$('[data-item="6"]')), 3000, 'a closed item goes');
+ });
+@@ -3644,7 +3665,7 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
+     eq((await items(page, 'waiting')).slice(-2).sort().join(), '1,3', dir + ': the unknown last');
+   }
+   await page.click('#tabs [data-tab="plan"]');
+-  eq((await page.textContent('#plan [data-item="1"], #plan [data-key="acme/proj#1"] .flow')).replace(/\s+/g, ' ').trim().replace(/^.*(BUF)/, '$1'), 'BUF? DEP?', 'the plan');
++  eq(await planSheet(page, 4, () => page.textContent('#plan-sheet .pt-chips')), 'Waits for2 not read yet', 'the plan');
+   await page.click('#tabs [data-tab="queues"]');
+   fake.failFn = null;
+   await until(async () => (await all()) === '["2 3","0 0","0 1","0 0"]', 15000, 'it fills in: ' + await all());
+diff --git a/test/tree.test.js b/test/tree.test.js
+new file mode 100644
+index 0000000..0502a56
+--- /dev/null
++++ b/test/tree.test.js
+@@ -0,0 +1,37 @@
++// The Plan as a tree (src/page/tree.js): lanes that fill from the top, and two lines across them.
++const test = require('node:test');
++const assert = require('node:assert');
++const { grow, place } = require('../src/page/tree.js');
++
++const card = (n, id, look, more) => ({ key: 'o/r#' + n, repo: 'o/r', number: n, id, title: id + ' x', look, yours: false, word: '', blockers: [], ins: 0, outs: 0, depth: 0, behind: 0, goal: false, total: 0, ...more });
++const done = (n, id) => ({ repo: 'o/r', number: n, id, title: id });
++
++test('a branch is a lane; one with few open issues stands under "others"; one with none is done', () => {
++  const t = grow([card(1, 'AA1', 'design'), card(2, 'AA2', 'result'), card(3, 'AA3', 'none'), card(4, 'BB1', 'none')], [done(9, 'AA9'), done(10, 'BB9'), done(11, 'CC1')]);
++  assert.deepStrictEqual(t.lanes.map((l) => [l.name, l.done.length]), [['AA', 1], ['others', 1]]);
++  assert.deepStrictEqual([...t.gone.names], ['CC']);
++});
++
++test('a lane goes from built to not designed, and what is built ahead of its bless is never above a result', () => {
++  const [l] = grow([card(1, 'AA1', 'none'), card(2, 'AA2', 'design'), card(3, 'AA3', 'provisional'), card(4, 'AA4', 'result'), card(5, 'AA5', 'blessed')], []).lanes;
++  assert.deepStrictEqual(l.nodes.map((n) => n.look.id), ['result', 'provisional', 'blessed', 'design', 'none']);
++});
++
++test('issues of one look with the same links are one node; a link that differs parts them', () => {
++  const root = card(1, 'BB1', 'result', { outs: 3 }), leaf = (n) => card(n, 'AA' + n, 'design', { blockers: ['o/r#1'], ins: 1 });
++  const lane = grow([root, leaf(2), leaf(3), leaf(4), card(5, 'AA5', 'design')], []).lanes.find((l) => l.name === 'AA');
++  assert.deepStrictEqual(lane.nodes.map((n) => n.cards.length), [3, 1]);
++});
++
++test('each lane fits the width of a phone, and each node has room for a thumb', () => {
++  const cards = [];
++  for (let b = 0; b < 20; b++) for (let n = 1; n <= 3 + b; n++) cards.push(card(b * 100 + n, 'B' + String.fromCharCode(65 + b) + n, 'design', { blockers: n > 1 ? ['o/r#' + (b * 100 + n - 1)] : [] }));
++  for (const width of [352, 404, 948]) {
++    const shelves = place(grow(cards, []), width);
++    assert.strictEqual(shelves.reduce((m, s) => m + s.lanes.length, 0), 20);
++    for (const s of shelves) {
++      assert.ok(s.width >= 44, 'a column of ' + s.width);
++      for (const { x } of s.spots.values()) assert.ok(x - 22 >= 0 && x + 22 <= width);
++    }
++  }
++});

@@ -1,0 +1,962 @@
+diff --git a/src/page/cockpit.js b/src/page/cockpit.js
+index ad8bd4d..e767c0f 100644
+--- a/src/page/cockpit.js
++++ b/src/page/cockpit.js
+@@ -4,6 +4,7 @@
+ // (outbox.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+ 'use strict';
+ const SEChecks = require('./page-checks.js');
++const { front: FRONT } = require('../body.js');
+ const ORDER = require('./order.js');
+ const { listTable } = require('./list.js');
+ const LINKS = require('./links.js');
+@@ -15,6 +16,8 @@ const REPLIES = require('./replies.js');
+ const VERSION_ORDER = require('../version-order.js');
+ const FINISHED = require('./done.js');
+ const { fitTable } = require('./table.js');
++const { roadMap } = require('./road.js');
++const PLAN = require('../plan.js');
+ const OUTBOX = require('./outbox.js');
+ const sha256 = require('../sha256.js');
+ const SETTINGS = require('../settings.js');
+@@ -27,11 +30,11 @@ const TRACE = require('./trace.js');
+ const CALLS = require('../calls.js');
+ const { LABEL_COLOR } = require('../parts.js');
+ const VERSION = require('../version.js');
+-const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON } = require('./labels.js');
++const { LABEL, PACKAGE, MILESTONE, PARKED, URGENT, ITER, WITH_PERSON, PROVISIONAL } = require('./labels.js');
+ 
+ function startCockpit() {
+   // ---------- Settings and storage ----------
+-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls' };
++  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', finished: 'se-flow.finished' };
+   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
+   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
+   const OLD_TOKEN = 'se-cockpit.token';
+@@ -506,6 +509,7 @@ function startCockpit() {
+           const old = issues.get(k);
+           if (baseLabels(i).includes(PACKAGE)) FINISHED.see(st.done, k, i);
+           const card = i.state === 'open' && baseLabels(i).includes(PACKAGE);
++          if (i.state === 'closed') keepFinished(repo, [i], false);
+           if (!card) { if (old && (old.issue_dependencies_summary || {}).blocking > 0) st.left = true; if (issues.delete(k)) changed = true; overrides.delete(k); if (old || i.state === 'closed') left(k, i); continue; }
+           if (!old || overrides.has(k) || old.updated_at !== i.updated_at || old.body !== i.body || old.comments !== i.comments || baseLabels(old).join() !== baseLabels(i).join()) { merge(repo, [i]); changed = true; }
+         }
+@@ -986,10 +990,68 @@ function startCockpit() {
+     const blocked = (i.issue_dependencies_summary && i.issue_dependencies_summary.blocked_by) || 0;
+     return blocked > 0 ? ['blocked', 'blocked (' + blocked + ' open)'] : ['ready', 'ready'];
+   }
++  // ---------- The road of the Plan: src/page/road.js ----------
++  const road = roadMap({ el, root: $('#road') });
++  // How far an issue is. Built provisionally is a look of its own, whatever its state: it is never taken for done.
++  function phaseOf(i) {
++    const st = stateOf(i)[0];
++    if (labelsOf(i).includes(PROVISIONAL)) return 'provisional';
++    if (st === LABEL['wait-output']) return 'built';
++    if (st === LABEL['input-blessed'] || st === LABEL['build'] || (st === LABEL['sent-back'] && stepOf(i) === 'design output')) return 'blessed';
++    return st === LABEL['wait-input'] ? 'design' : 'none';
++  }
++  function roadWord(i) {
++    const st = stateOf(i)[0], prov = phaseOf(i) === 'provisional' ? 'provisional' : '';
++    const word = st === LABEL['wait-output'] ? (prov ? 'waits for you' : 'result waits for you') : st === LABEL['wait-input'] ? 'design waits for you' : st === LABEL['input-blessed'] ? 'blessed' : planState(i)[0] === 'blocked' ? 'ready' : planState(i)[1];
++    return [prov, word, labelsOf(i).includes(PARKED) && 'parked'].filter(Boolean).join(' \u00b7 ');
++  }
++  let landed = false;              // the opened Plan stands where the work is now
++  function drawRoad() {
++    const t0 = performance.now();
++    const list = repos(), set = /^\d+$/.test(load(KEY.iter) || '') ? Number(load(KEY.iter)) : null;
++    const shown = [...issues.values()].filter((i) => list.includes(i._repo) && planState(i)[0] !== 'done' && (set == null || labelsOf(i).includes(ITER + set))).sort(planCmp(list));
++    const plan = PLAN.build([...issues.values()].map(cardOf), { repo: list[0] });
++    const named = (i) => { const id = packageId(i), t = i.title || '', [first] = t.split(' '), has = id && first.startsWith(id); return { id, name: has ? first : id || '#' + i.number, title: has ? t.slice(first.length).trim() : t }; };
++    const stops = shown.map((i) => ({ key: i._key, repo: i._repo, number: i.number, url: i.html_url, ...named(i), phase: phaseOf(i), word: roadWord(i),
++      you: [LABEL['wait-input'], LABEL['wait-output']].includes(stateOf(i)[0]), level: Math.min(99, plan.depth(i._key)), held: plan.behind(i._key).length, sure: flowOf(i).dep != null, blockers: plan.openDeps(i._key),
++      total: (i.issue_dependencies_summary || {}).total_blocked_by || 0, goal: FRONT(i.body).fields.kind === 'milestone' }));
++    const kept = loadJson(KEY.finished, {});
++    const done = list.flatMap((repo) => ((kept[repo] || {}).list || []).filter(([n]) => !issues.has(keyOf(repo, n))).map(([n, title]) => { const i = { title, number: n }; return { key: keyOf(repo, n), repo, number: n, url: 'https://github.com/' + repo + '/issues/' + n, ...named(i) }; }));
++    if (road.draw({ repos: list, stops, done, whole: allRead() })) $('#road').dataset.ms = String(Math.round(performance.now() - t0));
++    $('#road-unread').hidden = stops.length > 0 || allRead();
++    if (!landed && allRead()) landed = road.here();
++    if (allRead()) readFinished();
++  }
++  // What is done, for the walked part of each line: number and title of the issues closed as completed, kept on the device. Read
++  // once, when the Plan is first open and drawn; from then on the polls bring each new one.
++  let finishedRun = null;
++  function keepFinished(repo, closed, whole) {
++    const kept = loadJson(KEY.finished, {});
++    if (!whole && !kept[repo]) return;
++    const now = new Map(whole ? [] : kept[repo].list);
++    for (const i of closed) if (!i.pull_request && baseLabels(i).includes(PACKAGE) && !['not_planned', 'duplicate'].includes(i.state_reason)) now.set(i.number, i.title);
++    kept[repo] = { list: [...now] };
++    store(KEY.finished, JSON.stringify(kept));
++  }
++  function readFinished() {
++    const due = repos().filter((r) => !loadJson(KEY.finished, {})[r] && !rs(r).error);
++    if (finishedRun || !due.length) return;
++    finishedRun = (async () => {
++      for (const repo of due) {
++        const list = [];
++        for (let p = repoPath(repo) + '/issues?labels=' + encodeURIComponent(PACKAGE) + '&state=closed&per_page=' + PAGE_SIZE.closed; p;) { const r = await gh(p); list.push(...r.data); p = nextLink(r.link); }
++        keepFinished(repo, list, true);
++        renderSoon();
++      }
++    })().catch((e) => { if (rateLimited(e)) handleError(e); }).finally(() => { setTimeout(() => { finishedRun = null; }, 60000); });
++  }
++
+   // The Plan's repository groups fold (CP1.6). The page keeps the fold only while it is open; it stores nothing.
+   const planFolded = new Set();
+   function renderPlan() {
+     if ($('#plan').hidden) return;
++    drawRoad();
++    if (!$('#plan-all').open) return;
+     const show = new Set([...document.querySelectorAll('#plan-filters input')].filter((x) => x.checked).map((x) => x.value));
+     const list = $('#plan-list');
+     list.textContent = '';
+@@ -2560,6 +2622,7 @@ function startCockpit() {
+   // The views: MVP, the list and Plan.
+   function showView(name) {
+     view = name;
++    landed = false;
+     for (const x of $('#tabs').children) x.setAttribute('aria-selected', String(x.dataset.tab === name));
+     $('#view-queues').hidden = name !== 'queues';
+     $('#swipe').hidden = name !== 'mvp';
+@@ -2786,6 +2849,7 @@ function startCockpit() {
+     if (was && !swipeOn()) fillDetails(false).then(() => { render(); saveSoon(); }, handleError);
+   });
+   $('#plan-filters').addEventListener('change', () => renderPlan());
++  $('#plan-all').addEventListener('toggle', () => renderPlan());
+ 
+   // ---------- The version mark (DEC-U69) ----------
+   // The page shows its version. If cockpit.html in Git has a newer one, the version gets an asterisk; a click downloads
+diff --git a/src/page/index.html b/src/page/index.html
+index a89821c..42570ae 100644
+--- a/src/page/index.html
++++ b/src/page/index.html
+@@ -583,6 +583,113 @@ code { font-size: 14px; overflow-wrap: anywhere; background: var(--panel); paddi
+ .plan-row[data-cat="done"] .state { color: var(--ok); }
+ .plan-row[data-cat="problem"] .state { color: var(--bad); }
+ .repo-error { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--bad); border-radius: 6px; }
++
++#road { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 28px; }
++#road[hidden] { display: none; }
++.rd-left, .rd-panel { min-width: 0; }
++.rd-legend { display: flex; justify-content: center; gap: 2px; margin: 0 0 8px; }
++.rd-legend button { flex: 1 1 0; min-width: 0; max-width: 110px; min-height: 48px; padding: 4px 0; font: inherit; font-size: 14px; letter-spacing: -.2px; line-height: 1.3; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; }
++.rd-legend button[aria-pressed="true"] { border-color: var(--line); background: var(--panel); color: var(--fg); }
++.rd-n { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 16px; color: var(--fg); font-variant-numeric: tabular-nums; }
++.rd-icon { flex: none; display: block; }
++.rd-map { position: relative; }
++.rd-map svg { display: block; max-width: 100%; }
++.rd-lane { position: absolute; top: 0; padding: 0; border: 0; background: none; border-radius: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
++.rd-lane:focus-visible { outline: 2px solid var(--accent); }
++#road svg text { letter-spacing: -.3px; font: 600 14px system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; fill: var(--fg); }
++#road svg .lane-done { font-weight: 400; fill: var(--ok); }
++#road svg .lane-on { fill: var(--panel); stroke: var(--line); }
++#road svg .zones rect { fill: var(--accent); opacity: .13; }
++#road .lines path, #road .links path { fill: none; }
++#road .lines .done { stroke: var(--ok); stroke-width: 3; }
++#road .lines .walked { stroke: var(--ok); stroke-width: 1.5; }
++#road .lines .way { stroke: var(--line); stroke-width: 1.5; }
++#road .bead { fill: var(--bg); stroke: var(--ok); stroke-width: 1.4; }
++#road .l-built { stroke: var(--wait); stroke-width: 3; }
++#road .l-provisional { stroke: var(--wait); stroke-width: 2; stroke-dasharray: 3 2; }
++#road .l-blessed, #road .l-design { stroke: var(--muted); stroke-width: 1.2; }
++#road .l-none { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 1.5 2.5; }
++#road .lines .tail { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 1.5 2.5; }
++#road .lines .join { stroke: var(--line); stroke-width: 1.5; }
++#road .lines .join.wide { stroke: var(--muted); stroke-width: 3; }
++#road .lines .join.on { stroke: var(--fg); }
++#road .lines .stopper { stroke: var(--line); stroke-width: 2; }
++#road .lines .edge { stroke-width: 2; stroke-linejoin: round; }
++#road .e-built { stroke: var(--ok); }
++#road .e-design { stroke: var(--accent); }
++#road svg .edge-word { text-anchor: start; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
++#road svg .w-built { fill: var(--ok); }
++#road svg .w-design { fill: var(--accent); }
++#road .links path { stroke: var(--muted); stroke-width: 1.2; opacity: .55; }
++#road .links .you { stroke: var(--wait); }
++#road .links .on { stroke: var(--fg); opacity: .8; }
++#road .stop > circle, #road .stop > rect { fill: var(--bg); stroke: var(--muted); stroke-width: 1.7; }
++#road .p-built > circle, #road .p-built > rect { fill: var(--wait); stroke: var(--wait); }
++#road .p-provisional > circle, #road .p-provisional > rect, #road .p-design > circle, #road .p-design > rect { stroke: var(--wait); }
++#road .hatch { fill: none; stroke: var(--wait); stroke-width: 1.4; }
++#road .p-blessed > circle, #road .p-blessed > rect { stroke: var(--accent); }
++#road .p-blessed > .core { fill: var(--accent); stroke: none; }
++#road .p-none > circle { stroke-width: 1.4; }
++#road svg .hub text { fill: var(--wait); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
++#road svg .hub.p-built text { fill: var(--bg); stroke: none; }
++#road svg .hub.p-blessed text { fill: var(--accent); }
++#road svg.picked .stop:not(.on), #road svg.picked .bead { opacity: .25; }
++#road svg.picked .lines path:not(.edge):not(.on) { opacity: .35; }
++.rd-goals { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 12px; align-items: start; }
++.rd-goal { display: grid; justify-items: center; gap: 1px; width: 100%; max-width: 300px; margin: 0 auto; min-height: 48px; padding: 6px 10px; font: inherit; font-size: 14px; line-height: 1.35; text-align: center; color: var(--fg); background: var(--bg); border: 2px solid var(--fg); border-radius: 16px; cursor: pointer; }
++.rd-goal[aria-pressed="true"] { background: var(--panel); }
++.rd-goal + .rd-goal { margin-top: 14px; position: relative; }
++.rd-goal + .rd-goal::before { content: ''; position: absolute; left: calc(50% - 1.5px); top: -16px; height: 14px; border-left: 3px solid var(--muted); }
++.rd-goal-name { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 6px; align-items: center; }
++.rd-goal-title { overflow-wrap: anywhere; }
++.rd-goal-left { color: var(--muted); white-space: nowrap; }
++.rd-head { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 48px; }
++.rd-head h3 { margin: 0; font-size: 16px; flex: 1; text-align: center; }
++.rd-head h3 span { font-weight: 400; color: var(--muted); margin-left: 4px; }
++.rd-head button { font: inherit; font-size: 20px; line-height: 1; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); cursor: pointer; }
++.rd-list, .rd-list ul { list-style: none; margin: 0; padding: 0; }
++.rd-item { border-top: 1px solid var(--line); }
++.rd-row { display: flex; gap: 10px; align-items: center; width: 100%; min-height: 52px; padding: 7px 2px; font: inherit; line-height: 1.4; text-align: left; color: var(--fg); background: none; border: 0; cursor: pointer; }
++.rd-mark { flex: none; width: 24px; display: grid; place-items: center; align-self: stretch; }
++.rd-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
++.rd-title { display: block; }
++.rd-sub { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 14px; color: var(--muted); }
++.rd-sub .you { color: var(--wait); }
++.rd-held { flex: none; width: 56px; text-align: center; line-height: 1.15; font-variant-numeric: tabular-nums; }
++.rd-held b { display: block; font-size: 17px; }
++.rd-held small { font-size: 14px; color: var(--muted); }
++.rd-more { padding: 0 2px 12px 36px; }
++.rd-more > a { display: inline-block; padding: 10px 0; color: var(--accent); }
++.rd-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
++.rd-chips > span { color: var(--muted); font-size: 14px; margin-right: 2px; }
++.rd-chips button { display: inline-flex; gap: 5px; align-items: center; font: inherit; font-size: 14px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); color: var(--fg); cursor: pointer; }
++.rd-all { font: inherit; width: 100%; min-height: 48px; border: 0; background: none; color: var(--accent); cursor: pointer; }
++.rd-chips .rd-all { width: auto; min-height: 44px; }
++.rd-list.line .rd-item { border-top: 0; position: relative; }
++.rd-list.line .rd-item::before { content: ''; position: absolute; left: 13px; top: 0; bottom: 0; border-left: 2px solid var(--muted); }
++.rd-list.line .rd-item[data-phase="done"]::before { left: 12px; border-left: 4px solid var(--ok); }
++.rd-list.line .rd-item[data-phase="built"]::before { left: 12px; border-left: 4px solid var(--wait); }
++.rd-list.line .rd-item[data-phase="provisional"]::before { border-left: 3px dashed var(--wait); left: 12.5px; }
++.rd-list.line .rd-item[data-phase="none"]::before { border-left-style: dotted; }
++.rd-list.line .rd-mark, .rd-list.line .rd-all { position: relative; }
++.rd-list.line .rd-rest .rd-all { padding-left: 36px; text-align: left; }
++.rd-border { display: flex; align-items: center; gap: 8px; height: 26px; font-size: 14px; font-weight: 600; }
++.rd-border::before, .rd-border::after { content: ''; flex: 1; border-top: 2px solid currentColor; }
++.rd-border::before { flex: 0 0 26px; }
++.b-built { color: var(--ok); }
++.b-design { color: var(--accent); }
++.rd-done > summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 2px; list-style: none; cursor: pointer; color: var(--ok); }
++.rd-done > summary::-webkit-details-marker { display: none; }
++.rd-done > summary::after { content: '\25BE' / ''; }
++.rd-done li a { display: block; padding: 11px 2px 11px 36px; color: var(--fg); text-decoration: none; overflow-wrap: anywhere; }
++#plan-all { margin-top: 20px; border-top: 1px solid var(--line); }
++#plan-all > summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
++@media (min-width: 900px) {
++  #road { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
++  .rd-left { position: sticky; top: calc(var(--head-h, 60px) + 8px); }
++}
++@media (max-width: 380px) { .rd-legend button { letter-spacing: -.5px; } .rd-legend { margin: 0 -6px 8px; } }
++@media (max-width: 899px) { .rd-goals.small .rd-goal-title { display: none; } }
+ details.plan-repo > summary { cursor: pointer; margin: 16px 0 6px; padding: 0 10px; }
+ details.plan-repo > summary h3 { display: inline; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+ #agents-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--panel); padding: 10px; border-radius: 6px; }
+@@ -795,6 +902,9 @@ button.t-box { cursor: pointer; }
+     <p id="sw-empty" class="meta" hidden></p>
+   </div>
+   <div id="plan" hidden>
++    <p id="road-unread" class="meta unread" hidden></p>
++    <div id="road"></div>
++    <details id="plan-all"><summary>All issues</summary>
+     <div id="plan-filters" role="group" aria-label="Show states">
+       <label><input type="checkbox" value="waiting" checked> waits for you</label>
+       <label><input type="checkbox" value="working" checked> worked on</label>
+@@ -804,6 +914,7 @@ button.t-box { cursor: pointer; }
+       <label><input type="checkbox" value="problem" checked> problem</label>
+     </div>
+     <div class="plan-list" id="plan-list"></div>
++    </details>
+   </div>
+ </main>
+ 
+@@ -956,8 +1067,9 @@ button.t-box { cursor: pointer; }
+           as <b>BUF03</b> and <b>DEP31</b>, always two digits; 99 means 99 or more.</li>
+       <li><b>Time</b> in an opened row: the estimate times the calibration factor, rounded to 5 minutes. The factor comes from
+           the file <code>.se/calibration.yaml</code> in Git, so every device shows the same times.</li>
+-      <li><b>Plan</b> (the tab at the top): every open issue of the iteration that is not done, in plan order, with its state.
+-          Tick the states you want to see.</li>
++      <li><b>Plan</b> (the tab at the top): one line for each branch, from what is done down to its last open issue. A number in a stop:
++          so many issues are blocked by it. Tap a line, a goal or a word at the top for its issues, and an issue for what it waits for
++          and what it holds. "All issues": the open issues of the iteration in plan order; tick the states you want to see.</li>
+     </ul>
+     <p>Each row under "Waiting for you" has four buttons at the end of its line, also when the row is folded.
+        Open the row to read its summary ("For the person") and the link to the full text on GitHub. Then click:</p>
+diff --git a/src/page/labels.js b/src/page/labels.js
+index 80b268c..beea41b 100644
+--- a/src/page/labels.js
++++ b/src/page/labels.js
+@@ -23,6 +23,8 @@ module.exports = {
+   URGENT: card.labelOf('urgent'),
+   // The next phase needs the person while it runs.
+   WITH_PERSON: card.labelOf('with-person'),
++  // Built before the person blessed its design. The name stands here only until flow.json has the mark (SPEC R5.v).
++  PROVISIONAL: (def.marks.provisional || { label: 'se:provisional' }).label,
+   // The iteration: ITER + a number (SE's).
+   ITER: 'se:iter-',
+ };
+diff --git a/src/page/road-model.js b/src/page/road-model.js
+new file mode 100644
+index 0000000..9600878
+--- /dev/null
++++ b/src/page/road-model.js
+@@ -0,0 +1,83 @@
++// The road of the Plan: what it shows and where each thing stands, without a page. Every open issue is a stop on the line of
++// its branch. A line runs down to its end, with what is built first, then what is built provisionally, what is blessed, what is
++// designed, and what has no design yet. So two borders cross the lines: how far it is built, and how far it is designed.
++// Shared: no node built-ins.
++'use strict';
++
++// How far an issue is, in the order of the walk.
++const PHASES = ['built', 'provisional', 'blessed', 'design', 'none'];
++const FEW = 3;                   // a branch with fewer open issues shares the last line
++const GOAL = 10;                 // an issue that this many were put before is a goal, also when its text does not say so
++const HUB = 5;                   // a stop that holds this many shows the number
++
++const by = (...keys) => (a, b) => { for (const k of keys) { const x = k(a), y = k(b); if (x !== y) return x < y ? -1 : 1; } return 0; };
++const prefixOf = (id) => (/^[A-Za-z]+/.exec(id || '') || [''])[0];
++
++// given: the open issues, { key, id, repo, phase, level, held: how many wait behind it, blockers: [keys], total: blockers it ever had, goal: its text says so },
++// in plan order. opts: { repos, width: how many lines fit, done: [{ key, id, repo }] }.
++// Returns { lanes: [{ name, stops, rows: [[stop]], built, end, done }], goals: [[goal]], rows, by }: `built` and `end` count rows from the top of a lane's own
++// rows; `goals` in columns, each a chain of goals that lead into each other.
++function build(given, opts) {
++  const stops = given.map((x) => ({ ...x }));
++  const all = new Map(stops.map((s) => [s.key, s]));
++  const up = upstreamOf(all);
++  const isGoal = (s) => s.goal || (s.total >= GOAL && s.blockers.length > 0);
++  const goals = stops.filter(isGoal).map((s) => Object.assign(s, { isGoal: true, path: up(s.key) }));
++
++  // An issue without an ID stands on the line of its repository.
++  const nameOf = (s) => prefixOf(s.id) || (s.repo === opts.repos[0] ? '#' : s.repo.split('/')[1].split('-').pop().slice(0, 5));
++  const groups = new Map();
++  for (const s of stops) if (!s.isGoal) { const n = nameOf(s); groups.set(n, (groups.get(n) || []).concat(s)); }
++  const big = [...groups].filter(([, l]) => l.length >= FEW).sort((a, b) => b[1].length - a[1].length).slice(0, Math.max(1, opts.width - 1)).map(([n]) => n);
++  const lanes = big.map((name) => laneOf(name, groups.get(name)));
++  const rest = [...groups].filter(([n]) => !big.includes(n)).flatMap(([, l]) => l);
++  if (rest.length) lanes.push(Object.assign(laneOf('rest', rest), { rest: true }));
++  // The longest way to go first: the borders then run down like steps, and the branch that is farthest stands last.
++  lanes.sort(by((l) => l.built - l.rows.length, (l) => -l.stops.length, (l) => l.name));
++  const laneOfName = new Map(lanes.map((l) => [l.name, l]));
++  for (const d of opts.done || []) (laneOfName.get(nameOf(d)) || laneOfName.get('rest') || { done: [] }).done.push(d);
++  for (const l of lanes) for (const s of l.stops) s.lane = l;
++  return { lanes, goals: columns(goals), by: all, up, rows: Math.max(0, ...lanes.map((l) => l.rows.length)) };
++}
++
++function laneOf(name, stops) {
++  const list = stops.slice().sort(by((s) => PHASES.indexOf(s.phase), (s) => s.level, (s) => -s.held));
++  const rows = [];
++  let last = null;
++  for (const s of list) {
++    const row = rows[rows.length - 1];
++    s.hub = s.held >= HUB;
++    if (!row || row.length === 2 || s.hub || row[0].hub || last !== s.phase) rows.push([s]); else row.push(s);
++    last = s.phase;
++  }
++  const upTo = (n) => rows.filter((r) => PHASES.indexOf(r[0].phase) < n).length;
++  return { name, stops: list, rows, built: upTo(1), end: upTo(4), done: [] };
++}
++
++// Every open issue an issue waits for, directly or through others.
++function upstreamOf(all) {
++  const memo = new Map();
++  return (key) => {
++    if (!memo.has(key)) {
++      const seen = new Set([key]);
++      for (const k of seen) for (const b of (all.get(k) || { blockers: [] }).blockers) if (all.has(b)) seen.add(b);
++      seen.delete(key);
++      memo.set(key, seen);
++    }
++    return memo.get(key);
++  };
++}
++
++// Goals in columns: one that leads into another stands above it.
++function columns(goals) {
++  const cols = [];
++  for (const g of goals.slice().sort(by((x) => x.level, (x) => -x.path.size))) {
++    const mine = cols.filter((c) => c.some((x) => g.path.has(x.key)));
++    if (!mine.length) { cols.push([g]); continue; }
++    for (const c of mine.slice(1)) { mine[0].push(...c); cols.splice(cols.indexOf(c), 1); }
++    mine[0].push(g);
++  }
++  return cols;
++}
++
++module.exports = { PHASES, build, prefixOf };
+diff --git a/src/page/road.js b/src/page/road.js
+new file mode 100644
+index 0000000..d476dd5
+--- /dev/null
++++ b/src/page/road.js
+@@ -0,0 +1,349 @@
++// The Plan drawn as a road (src/page/road-model.js says where each thing stands): one line for each branch, filled as far as it is
++// walked, the two borders across the lines, and the goals where the lines join. Under it, the issues of what the person picked.
++'use strict';
++const { build, PHASES } = require('./road-model.js');
++
++const SVG = 'http://www.w3.org/2000/svg';
++const s = (tag, attrs, ...kids) => {
++  const e = document.createElementNS(SVG, tag);
++  for (const k in attrs || {}) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
++  e.append(...kids.filter((x) => x != null));
++  return e;
++};
++const px = (n) => Math.round(n * 10) / 10;
++const WORDS = { built: 'built', provisional: 'provisional', blessed: 'blessed', design: 'designed', none: 'no design' };
++const FIRST = 6, MANY = 8;       // rows shown before "more": of what waits, and of one phase of a line
++
++// el: the page's element maker. root: where it draws. waits(stop): it waits for the person.
++function roadMap({ el, root }) {
++  const legend = el('div', { class: 'rd-legend', role: 'group', 'aria-label': 'Show' });
++  const map = el('div', { class: 'rd-map' }), goalsEl = el('div', { class: 'rd-goals' });
++  const left = el('div', { class: 'rd-left' }, legend, map, goalsEl), panel = el('div', { class: 'rd-panel', 'aria-live': 'polite' });
++  root.append(left, panel);
++
++  let data = null, m = null, sig = '', width = 0;
++  let pick = null;                 // { kind: 'lane' | 'phase' | 'goal', id }: null shows what waits for the person
++  let open = null;                 // the key of the opened row
++  const more = new Set();          // the lists shown in full
++
++  // ---------- The mark of an issue: its look says how far it is, its colour whether the person has it ----------
++  function mark(phase, x, y, r, cls) {
++    const g = s('g', { class: 'stop p-' + phase + (cls || '') });
++    g.append(s('circle', { cx: px(x), cy: px(y), r: px(phase === 'none' ? r * 0.72 : r) }));
++    if (phase === 'provisional') g.append(s('path', { class: 'hatch', d: hatch(x, y, r) }));
++    if (phase === 'blessed') g.append(s('circle', { class: 'core', cx: px(x), cy: px(y), r: px(r * 0.42) }));
++    return g;
++  }
++  // Three strokes across the circle: they show at any size, and without colour.
++  const hatch = (x, y, r) => [-0.52, 0, 0.52].map((o) => {
++    const h = Math.sqrt(1 - o * o) * r * 0.98, c = Math.SQRT1_2, ox = o * r * c, oy = o * r * c;
++    return 'M' + px(x + ox - h * c) + ' ' + px(y + oy + h * c) + 'L' + px(x + ox + h * c) + ' ' + px(y + oy - h * c);
++  }).join('');
++  // The same strokes in a stop that shows a number, on both sides of it.
++  const pillHatch = (x, y, w, h) => [-1, 1].flatMap((side) => [0, 3.6].map((o) => { const a = h / 2 - 2.2, cx = x + side * (w / 2 - 4.4 - o); return 'M' + px(cx - a * 0.6) + ' ' + px(y + a) + 'L' + px(cx + a * 0.6) + ' ' + px(y - a); })).join('');
++  const icon = (phase) => s('svg', { class: 'rd-icon', viewBox: '-9 -9 18 18', width: 18, height: 18, 'aria-hidden': 'true' }, mark(phase, 0, 0, 7));
++
++  // ---------- The map ----------
++  function drawMap() {
++    const W = map.clientWidth;
++    map.textContent = '';
++    if (!W || !m.lanes.length) return;
++    const n = m.lanes.length, lw = Math.min(W / n, 84), x0 = (W - lw * n) / 2;
++    const r = Math.max(5, Math.min(7.5, lw * 0.175)), pitch = 2 * r + 2.6, dx = r + 1.1, GAP = 13, BEAD = 6.6;
++    const tall = (row) => (row[0].hub ? Math.max(pitch, 19) : pitch);   // room for its number
++    const beads = (l) => (l.rest ? 0 : l.done.length);
++    const highOf = (l) => l.rows.reduce((sum, row) => sum + tall(row), 0) + 2 * GAP;
++    const HEAD = 38, top = HEAD + 10;
++    const Y1 = top + Math.max(...m.lanes.map((l) => highOf(l) + beads(l) * BEAD + 8));
++    const JOIN = m.goals.length ? 46 : 14, H = Y1 + JOIN;
++    const root = s('svg', { width: W, height: px(H), viewBox: '0 0 ' + W + ' ' + px(H), 'aria-hidden': 'true' });
++    const [zones, links, lines, stops, words] = ['zones', 'links', 'lines', 'stops', 'words'].map((c) => s('g', { class: c }));
++    root.append(zones, links, lines, stops, words);
++
++    const at = new Map();          // key -> { x, y }
++    m.lanes.forEach((l, i) => {
++      l.x = x0 + lw * (i + 0.5);
++      let y = Y1;
++      l.yEnd = y - GAP / 2;
++      l.ys = new Array(l.rows.length);
++      if (l.end === l.rows.length) y -= GAP;
++      for (let k = l.rows.length - 1; k >= 0; k -= 1) {
++        l.ys[k] = y - tall(l.rows[k]) / 2;
++        y -= tall(l.rows[k]);
++        if (k === l.end) { l.yEnd = y - GAP / 2; y -= GAP; }
++        if (k === l.built) { l.yBuilt = y - GAP / 2; y -= GAP; }
++      }
++      if (l.built === l.rows.length) l.yBuilt = l.yEnd;
++      // Nothing between the borders: they run side by side.
++      if (l.built === l.end && l.end < l.rows.length) l.yBuilt = l.yEnd = Math.min(l.yBuilt, l.yEnd);
++      l.yTop = y;
++      l.rows.forEach((row, k) => row.forEach((st, j) => at.set(st.key, { x: l.x + (row.length === 1 ? 0 : j ? dx : -dx), y: l.ys[k] })));
++    });
++    const lit = litOf();
++    root.classList.toggle('picked', !!lit);
++    const on = (k) => (lit && lit.has(k) ? ' on' : '');
++
++    for (const l of m.lanes) {
++      const a = l.x - lw / 2, half = lw / 2;
++      if (l.yEnd - l.yBuilt > 1) zones.append(s('rect', { x: px(a), y: px(l.yBuilt), width: px(lw + 0.3), height: px(l.yEnd - l.yBuilt) }));
++      if (pick && pick.kind === 'lane' && pick.id === l.name) root.prepend(s('rect', { class: 'lane-on', x: px(a + 1), y: 0, width: px(lw - 2), height: px(Y1), rx: 6 }));
++      words.append(s('text', { class: 'lane-name', x: px(l.x), y: 14 }, l.name));
++      if (l.done.length) words.append(s('text', { class: 'lane-done', x: px(l.x), y: 31 }, String(l.done.length)));
++      // What is done: beads on a full line. Where nothing is done, the line is only the way there.
++      const topY = l.yTop, nd = Math.min(l.done.length, Math.floor((topY - HEAD - 4) / BEAD)), from = nd ? topY - 4 - (nd - 0.5) * BEAD : topY;
++      lines.append(s('path', { class: nd ? 'walked' : 'way', d: 'M' + px(l.x) + ' ' + HEAD + 'V' + px(from) }));
++      lines.append(s('path', { class: nd ? 'done' : 'way', d: 'M' + px(l.x) + ' ' + px(from) + 'V' + px(topY + pitch / 2) }));
++      for (let k = 0; k < nd; k += 1) stops.append(s('circle', { class: 'bead', cx: px(l.x), cy: px(topY - 4 - k * BEAD), r: 2.3 }));
++      // The line splits where two issues stand side by side, and joins again.
++      const ends = (k) => (k < 0 || k >= l.rows.length ? [l.x] : l.rows[k].map((st) => at.get(st.key).x));
++      for (let k = 0; k <= l.rows.length; k += 1) {
++        const up = ends(k - 1), dn = ends(k), y1 = k ? l.ys[k - 1] : topY, y2 = k < l.rows.length ? l.ys[k] : Y1, last = k === l.rows.length;
++        const phase = l.rows[Math.min(k, l.rows.length - 1)][0].phase;
++        const pairs = up.length === dn.length ? up.map((u, j) => [u, dn[j]]) : up.length === 1 ? dn.map((d) => [up[0], d]) : up.map((u) => [u, dn[0]]);
++        for (const [u, d] of pairs) lines.append(s('path', { class: 'l-' + phase + (last ? ' tail' : ''), d: 'M' + px(u) + ' ' + px(y1) + (u === d ? 'V' + px(y2) : 'C' + px(u) + ' ' + px((y1 + y2) / 2) + ' ' + px(d) + ' ' + px((y1 + y2) / 2) + ' ' + px(d) + ' ' + px(y2)) }));
++      }
++      for (const row of l.rows) for (const st of row) {
++        const p = at.get(st.key);
++        if (st.hub) {
++          const w = Math.min(half * 1.9, Math.max(28, 2 * dx + 2 * r)), h = 17;
++          const g = s('g', { class: 'stop hub p-' + st.phase + (st.you ? ' you' : '') + on(st.key) }, s('rect', { x: px(p.x - w / 2), y: px(p.y - h / 2), width: px(w), height: px(h), rx: px(h / 2) }));
++          if (st.phase === 'provisional') g.append(s('path', { class: 'hatch', d: pillHatch(p.x, p.y, w, h) }));
++          g.append(s('text', { x: px(p.x), y: px(p.y + 5) }, String(st.held)));
++          stops.append(g);
++        } else { const g = mark(st.phase, p.x, p.y, r, (st.you ? ' you' : '') + on(st.key)); stops.append(g); }
++      }
++    }
++
++    // The two borders, over all lines.
++    const edge = (key) => m.lanes.map((l, i) => { const a = px(x0 + lw * i), b = px(x0 + lw * (i + 1)), y = px(l[key]); return (i ? 'V' + y : 'M' + a + ' ' + y) + 'H' + b; }).join('');
++    lines.append(s('path', { class: 'edge e-design', d: edge('yEnd') }), s('path', { class: 'edge e-built', d: edge('yBuilt') }));
++    // Each border has its word where nothing stands in its way: over a line with nothing built, under one that is all designed.
++    const wordAt = (free, word, cls, y) => { const l = m.lanes.find(free) || m.lanes[0]; words.append(s('text', { class: 'edge-word ' + cls, x: px(l.x - lw / 2 + 1), y: px(y(l)) }, word)); };
++    wordAt((l) => !l.built, 'built', 'w-built', (l) => l.yBuilt - 6);
++    wordAt((l) => l.end === l.rows.length, 'designed', 'w-design', (l) => l.yEnd + 17);
++
++    // The links: of what is picked; else of the stops that hold the most.
++    const seen = new Set();
++    const link = (a, b, cls) => {
++      const p = at.get(a), q = at.get(b);
++      if (!p || !q || seen.has(a + b)) return;
++      seen.add(a + b);
++      const side = Math.sign(q.x - p.x) || 1, sameLane = m.by.get(a).lane === m.by.get(b).lane, bow = sameLane ? lw * 0.42 : 0;
++      links.append(s('path', { class: cls, d: 'M' + px(p.x) + ' ' + px(p.y) + 'C' + px(p.x + side * (bow || Math.abs(q.x - p.x) * 0.5)) + ' ' + px(p.y) + ' ' + px(q.x - side * (bow ? -bow : Math.abs(q.x - p.x) * 0.5)) + ' ' + px(q.y) + ' ' + px(q.x) + ' ' + px(q.y) }));
++    };
++    const focus = open && at.has(open) ? open : null;
++    if (focus) {
++      for (const b of m.by.get(focus).blockers) link(b, focus, 'on');
++      for (const w of m.by.values()) if (w.blockers.includes(focus)) link(focus, w.key, 'on');
++    } else if (pick && pick.kind !== 'phase') {
++      for (const k of lit) for (const b of m.by.get(k).blockers) if (pick.kind === 'lane' || lit.has(b)) link(b, k, 'on');
++      if (pick.kind === 'lane') for (const w of m.by.values()) for (const b of w.blockers) if (lit.has(b)) link(b, w.key, 'on');
++    } else if (!pick) {
++      for (const h of m.by.values()) if (h.hub) {
++        const lanes = new Set([h.lane]);
++        for (const w of m.lanes.flatMap((l) => l.stops)) if (w.blockers.includes(h.key) && !lanes.has(w.lane)) { lanes.add(w.lane); link(h.key, w.key, h.you ? 'you' : ''); }
++      }
++    }
++
++    // The lines run into the goals they lead to; the others end.
++    const cols = m.goals.length, cw = W / Math.max(1, Math.min(cols, colsFit()));
++    for (const l of m.lanes) {
++      let led = false;
++      m.goals.slice(0, colsFit()).forEach((c, i) => {
++        const k = l.stops.filter((st) => c.some((g) => g.path.has(st.key))).length;
++        if (!k) return;
++        led = true;
++        const gx = cw * (i + 0.5), spread = Math.max(-cw * 0.36, Math.min(cw * 0.36, (l.x - gx) * 0.5));
++        const lead = c.some((g) => pick && pick.kind === 'goal' && pick.id === g.key);
++        lines.append(s('path', { class: 'join' + (k >= 3 ? ' wide' : '') + (lead ? ' on' : ''), d: 'M' + px(l.x) + ' ' + px(Y1 - 1) + 'C' + px(l.x) + ' ' + px(Y1 + JOIN * 0.6) + ' ' + px(gx + spread) + ' ' + px(Y1 + JOIN * 0.4) + ' ' + px(gx + spread) + ' ' + px(H) }));
++      });
++      if (!led) lines.append(s('path', { class: 'stopper', d: 'M' + px(l.x - 6) + ' ' + px(Y1) + 'h12' }));
++    }
++    map.append(root);
++
++    // A line is pressed as a whole: it is as high as the map.
++    m.lanes.forEach((l) => {
++      const b = el('button', { type: 'button', class: 'rd-lane', 'data-lane': l.name, 'aria-pressed': String(!!pick && pick.kind === 'lane' && pick.id === l.name), 'aria-label': l.name + ', ' + l.stops.length + ' open' });
++      b.style.cssText = 'left:' + px(l.x - lw / 2) + 'px;width:' + px(lw) + 'px;height:' + px(Y1) + 'px';
++      // A mouse is exact enough for one stop; a thumb takes the line.
++      const stopAt = (ev) => {
++        const box = map.getBoundingClientRect(), x = ev.clientX - box.left, y = ev.clientY - box.top;
++        return l.stops.find((st) => { const p = at.get(st.key); return Math.hypot(p.x - x, p.y - y) <= (st.hub ? 2 * r : r + 1.5); });
++      };
++      b.addEventListener('mousemove', (ev) => { const st = stopAt(ev); b.title = st ? st.name + ' ' + st.title : ''; });
++      b.addEventListener('click', (ev) => {
++        const hit = ev.pointerType === 'mouse' && stopAt(ev);
++        go({ kind: 'lane', id: l.name }, hit ? hit.key : null, !!hit);
++      });
++      map.append(b);
++    });
++  }
++  const colsFit = () => Math.max(1, Math.floor(goalsEl.clientWidth / 160));
++
++  // While the list still comes in, there are more.
++  const count = (n) => n + (data.whole ? '' : '+');
++
++  // The keys that stand out, or null: all do.
++  function litOf() {
++    if (open && m.by.has(open)) return new Set([open, ...m.by.get(open).blockers, ...[...m.by.values()].filter((w) => w.blockers.includes(open)).map((w) => w.key)]);
++    if (!pick) return null;
++    if (pick.kind === 'phase') return new Set([...m.by.values()].filter((x) => x.phase === pick.id).map((x) => x.key));
++    if (pick.kind === 'goal') return new Set([pick.id, ...m.up(pick.id)]);
++    return new Set((m.lanes.find((l) => l.name === pick.id) || { stops: [] }).stops.map((x) => x.key));
++  }
++
++  function drawGoals() {
++    goalsEl.textContent = '';
++    goalsEl.classList.toggle('small', !!pick && pick.kind !== 'goal');
++    goalsEl.style.setProperty('--cols', Math.min(m.goals.length, colsFit()) || 1);
++    for (const c of m.goals) goalsEl.append(el('div', { class: 'rd-goal-col' }, ...c.map((g) => {
++      const b = el('button', { type: 'button', class: 'rd-goal', 'data-goal': g.key, 'aria-pressed': String(!!pick && pick.kind === 'goal' && pick.id === g.key) },
++        el('span', { class: 'rd-goal-name' }, icon(g.phase), el('b', { text: g.name }), el('span', { class: 'rd-goal-left', text: g.path.size ? g.path.size + ' to go' : 'next' })), el('span', { class: 'rd-goal-title', text: g.title }));
++      b.addEventListener('click', () => go({ kind: 'goal', id: g.key }));
++      return b;
++    })));
++  }
++  function drawLegend() {
++    legend.textContent = '';
++    for (const p of PHASES) {
++      const n = [...m.by.values()].filter((x) => x.phase === p).length;
++      if (!n && p === 'provisional') continue;
++      const b = el('button', { type: 'button', 'data-phase': p, 'aria-pressed': String(!!pick && pick.kind === 'phase' && pick.id === p) }, el('span', { class: 'rd-n' }, icon(p), count(n)), el('span', { text: WORDS[p] }));
++      b.addEventListener('click', () => go({ kind: 'phase', id: p }));
++      legend.append(b);
++    }
++  }
++
++  // ---------- The issues of what is picked ----------
++  const nameOf = (k) => (m.by.has(k) ? m.by.get(k).name : k.split('/').pop());
++  const some = (keys, n) => keys.slice(0, n).map(nameOf).join(', ') + (keys.length > n ? ' +' + (keys.length - n) : '');
++  function row(x, line) {
++    const isOpen = open === x.key;
++    const waits = x.blockers.length ? 'blocked by ' + some(x.blockers, 3) : '';
++    const b = el('button', { type: 'button', class: 'rd-row', 'aria-expanded': String(isOpen) },
++      el('span', { class: 'rd-mark' }, icon(x.phase)),
++      el('span', { class: 'rd-text' }, el('span', { class: 'rd-title' }, el('b', { text: x.name }), ' ' + x.title),
++        el('span', { class: 'rd-sub' }, el('span', { class: x.you ? 'you' : '', text: x.word }), waits && !isOpen ? el('span', { text: waits }) : null)),
++      x.held || !x.sure ? el('span', { class: 'rd-held' }, el('b', { text: x.sure ? String(x.held) : x.held ? x.held + '+' : '?' }), el('small', { text: 'blocked' })) : null);
++    b.addEventListener('click', () => { open = isOpen ? null : x.key; redraw(); });
++    const li = el('li', { class: 'rd-item' + (isOpen ? ' open' : '') + (x.you ? ' you' : ''), 'data-road-item': x.key, 'data-phase': x.phase }, b);
++    if (line) li.classList.add('on-line');
++    if (isOpen) {
++      const next = [...m.by.values()].filter((w) => w.blockers.includes(x.key)).map((w) => w.key);
++      li.append(el('div', { class: 'rd-more' }, chips('blocked by', x.blockers), chips('blocks', next),
++        el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open #' + x.number + ' on GitHub' })));
++    }
++    return li;
++  }
++  function chips(word, keys) {
++    if (!keys.length) return null;
++    const full = more.has(word + open), n = full ? keys.length : Math.min(keys.length, keys.length > 9 ? 8 : 9);
++    const box = el('div', { class: 'rd-chips' }, el('span', { text: word }));
++    for (const k of keys.slice(0, n)) {
++      const x = m.by.get(k), b = el('button', { type: 'button', text: nameOf(k) });
++      if (x) { b.prepend(icon(x.phase)); b.addEventListener('click', () => go(x.isGoal ? { kind: 'goal', id: k } : { kind: 'lane', id: x.lane.name }, k, true)); } else b.disabled = true;
++      box.append(b);
++    }
++    if (n < keys.length) box.append(moreButton(word + open, '+' + (keys.length - n)));
++    return box;
++  }
++  const moreButton = (id, text) => { const b = el('button', { type: 'button', class: 'rd-all', text }); b.addEventListener('click', () => { more.add(id); redraw(); }); return b; };
++  // Of a long run only the first ones, and always the opened one.
++  function rowsOf(id, list, n, line) {
++    const cut = !more.has(id) && list.length > n + 2 ? list.slice(0, n) : list;
++    const out = cut.map((x) => row(x, line));
++    if (cut.length < list.length) out.push(el('li', { class: 'rd-item rd-rest' + (line ? ' on-line' : ''), 'data-phase': list[list.length - 1].phase }, moreButton(id, (list.length - cut.length) + ' more')));
++    return out;
++  }
++  const border = (cls, word) => el('li', { class: 'rd-border ' + cls }, el('span', { text: word }));
++  function drawPanel() {
++    panel.textContent = '';
++    const head = (text, n, side) => {
++      const h = el('div', { class: 'rd-head' }, el('h3', {}, text + ' ', el('span', { text: typeof n === 'number' ? count(n) : n })));
++      if (side) {
++        const names = m.lanes.map((l) => l.name), k = names.indexOf(pick.id);
++        const turn = (d, sign, word) => { const b = el('button', { type: 'button', 'aria-label': word, text: sign }); const to = names[(k + d + names.length) % names.length]; b.addEventListener('click', () => go({ kind: 'lane', id: to }, null, false, true)); return b; };
++        h.prepend(turn(-1, '\u2039', 'The line before'));
++        h.append(turn(1, '\u203a', 'The next line'));
++      }
++      if (pick) { const x = el('button', { type: 'button', class: 'rd-x', 'aria-label': 'Close', text: '\u00d7' }); x.addEventListener('click', () => go(null)); h.append(x); }
++      return h;
++    };
++    const all = [...m.by.values()], ul = el('ul', { class: 'rd-list' });
++    const lane = pick && pick.kind === 'lane' && m.lanes.find((l) => l.name === pick.id);
++    if (lane) {
++      panel.append(head(lane.name, count(lane.stops.length) + ' open', true));
++      ul.classList.add('line');
++      if (lane.done.length) {
++        const d = el('details', { class: 'rd-done' }, el('summary', {}, el('span', { class: 'rd-mark' }), lane.done.length + ' done'), el('ul', {}, ...lane.done.map((x) => el('li', {}, el('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, el('b', { text: x.id || '#' + x.number }), ' ' + x.title)))));
++        ul.append(el('li', { class: 'rd-item on-line', 'data-phase': 'done' }, d));
++      }
++      for (const p of PHASES) {
++        if (p === 'provisional') ul.append(border('b-built', 'built'));
++        if (p === 'none') ul.append(border('b-design', 'designed'));
++        ul.append(...rowsOf('lane ' + lane.name + p, lane.stops.filter((x) => x.phase === p), MANY, true));
++      }
++    } else if (pick && pick.kind === 'goal' && m.by.has(pick.id)) {
++      const g = m.by.get(pick.id), way = all.filter((x) => g.path.has(x.key)).sort((a, b) => a.level - b.level || b.held - a.held || PHASES.indexOf(a.phase) - PHASES.indexOf(b.phase));
++      panel.append(head(g.name, g.path.size + ' to go'));
++      ul.classList.add('line');
++      const levels = [...new Set(way.map((x) => x.level))];
++      for (const v of levels) ul.append(...rowsOf('goal ' + pick.id + v, way.filter((x) => x.level === v), 5, true));
++      ul.append(row(g, true));
++    } else if (pick && pick.kind === 'phase') {
++      const list = all.filter((x) => x.phase === pick.id).sort((a, b) => b.held - a.held || a.level - b.level);
++      panel.append(head(WORDS[pick.id][0].toUpperCase() + WORDS[pick.id].slice(1), list.length));
++      ul.append(...rowsOf('phase ' + pick.id, list, 20));
++    } else {
++      // What the person can free now: nothing of theirs stands before it, and the most stands behind it.
++      const isMine = (k) => (m.by.get(k) || {}).you, list = all.filter((x) => x.you && x.held && ![...m.up(x.key)].some(isMine)).sort((a, b) => b.held - a.held);
++      panel.append(head('Blocked, waiting for you', all.filter((x) => [...m.up(x.key)].some(isMine)).length));
++      ul.append(...rowsOf('waits', list, FIRST));
++    }
++    panel.append(ul);
++  }
++
++  // ---------- What a tap does ----------
++  function go(to, key, show, stay) {
++    const same = to && pick && to.kind === pick.kind && to.id === pick.id && !key && !stay;
++    pick = same ? null : to;
++    open = key || null;
++    if (key && pick && pick.kind === 'lane') { const x = m.by.get(key); if (x) more.add('lane ' + pick.id + x.phase); }
++    const before = panel.getBoundingClientRect().top;
++    redraw();
++    const target = show && key ? panel.querySelector('[data-road-item="' + CSS.escape(key) + '"]') : pick ? panel : null;
++    if (!target) return;
++    // The list comes into view, and the line stays in sight above it as far as there is room.
++    const b = target.getBoundingClientRect(), h = innerHeight;
++    if (stay) scrollBy(0, b.top - before);
++    else if (b.top > h * 0.62 || b.top < 60) scrollBy({ top: b.top - h * (show ? 0.4 : 0.55), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
++  }
++  function redraw() {
++    drawLegend(); drawGoals(); drawMap(); drawPanel();
++  }
++  // Draws only where something it shows has changed: a poll moves nothing under the finger.
++  function draw(next) {
++    const wide = map.clientWidth || 360, lines = Math.max(6, Math.floor(wide / (wide > 450 ? 40 : 33.5)));
++    const now = JSON.stringify([next, lines, map.clientWidth]);
++    if (now === sig) return false;
++    sig = now;
++    data = next;
++    root.hidden = !next.stops.length;
++    if (root.hidden) return false;
++    m = build(next.stops, { repos: next.repos, done: next.done, width: lines });
++    if (pick && !(pick.kind === 'phase' || (pick.kind === 'goal' ? m.by.has(pick.id) : m.lanes.some((l) => l.name === pick.id)))) pick = null;
++    redraw();
++    return true;
++  }
++  new ResizeObserver(() => { if (data && map.clientWidth && map.clientWidth !== width) { width = map.clientWidth; draw(data); } }).observe(left);
++  // Opening the Plan lands where the work stands now: between the two borders. Where all of the map is in sight, nothing moves.
++  function here() {
++    if (!m || !m.lanes.length || !map.clientWidth) return false;
++    const box = map.getBoundingClientRect(), up = Math.min(...m.lanes.map((l) => l.yBuilt)), low = Math.max(...m.lanes.map((l) => l.yEnd));
++    if (box.top + low > innerHeight) scrollBy(0, Math.min(box.top + low + 24 - innerHeight, box.top + (up + low) / 2 - innerHeight / 2));
++    return true;
++  }
++  return { draw, here };
++}
++
++module.exports = { roadMap };
+diff --git a/test/page/run.cjs b/test/page/run.cjs
+index 31f9ccd..476f609 100644
+--- a/test/page/run.cjs
++++ b/test/page/run.cjs
+@@ -451,13 +451,15 @@ function seedPlan(fake, offset = 0) {
+   add({ number: 7, title: 'No id here' });
+   add({ number: 8, title: 'AA1 Other iteration', labels: ['se:package', 'se:iter-1'] });
+ }
++// The Plan with its list of all issues open: the road stands above it.
++async function openPlan(page) { await page.click('#tabs [data-tab="plan"]'); await page.$eval('#plan-all', (d) => { d.open = true; }); await page.waitForTimeout(30); }
+ async function planRows(page) { return page.$$eval('#plan [data-plan-item]', (els) => els.filter((e) => !e.hidden).map((e) => Number(e.dataset.planItem))); }
+ 
+ test('T16 the plan tab shows every package of the iteration in plan order, with state and filters', async (b, fake) => {
+   seedPlan(fake);
+   const { page } = await open(b, fake, { poll: 150 });
+   await ready(page);
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   await page.waitForSelector('#plan:not([hidden])');
+   eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'group, then package id; no id last; done is not read');
+   const st = async (n) => (await page.textContent('#plan [data-plan-item="' + n + '"] .state')).trim();
+@@ -474,7 +476,7 @@ test('T16 the plan tab shows every package of the iteration in plan order, with
+   await until(() => fake.log.slice(-4).every((r) => r.status === 304), 5000, 'only polls are left');
+   const rate0 = fake.rateUsed;
+   await page.click('#tabs [data-tab="queues"]');
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   eq(fake.rateUsed, rate0, 'switching tabs costs no rate');
+ });
+ 
+@@ -484,11 +486,40 @@ test('T16b a card parked for a later iteration does not make that iteration the
+   const { page } = await open(b, fake, { poll: 150 });
+   await ready(page);
+   assert((await page.textContent('header .conn')).includes('iteration 2'), 'iteration 2 is shown: ' + await page.textContent('header .conn'));
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   await page.waitForSelector('#plan:not([hidden])');
+   eq(JSON.stringify(await planRows(page)), '[6,2,1,5,3,7]', 'the plan of iteration 2');
+ });
+ 
++test('the road of the Plan: a line for each branch, the borders, provisional work apart, a tap shows the issues, and a poll moves them', async (b, fake) => {
++  const P = ['se:package', 'se:iter-2'];
++  fake.add({ number: 1, title: 'AB1.1 One', labels: [...P, 'se:wait-output'] });
++  fake.add({ number: 2, title: 'AB1.2 Two', labels: [...P, 'se:wait-output', 'se:provisional'], blockedBy: [1] });
++  fake.add({ number: 3, title: 'AB1.3 Three', labels: [...P, 'se:wait-input'], blockedBy: [1] });
++  fake.add({ number: 4, title: 'AB1 The goal', labels: P, blockedBy: [2, 3], body: '---\nkind: milestone\nestimate_min: 10\n---\n' });
++  fake.add({ number: 5, title: 'AB1.0 Done', labels: [...P, 'se:output-blessed'], state: 'closed', state_reason: 'completed' });
++  fake.add({ number: 6, title: 'AB1.9 Dropped', labels: P, state: 'closed', state_reason: 'not_planned' });
++  const { page, errors } = await open(b, fake, { poll: 150 });
++  await ready(page);
++  await page.click('#tabs [data-tab="plan"]');
++  const n = async (p) => (await page.textContent('.rd-legend [data-phase="' + p + '"] .rd-n')).trim();
++  await until(async () => (await page.$$('.rd-map .bead')).length === 1, 5000, 'one done issue, the dropped one is not among them');
++  eq([await n('built'), await n('provisional'), await n('design')].join(), '1,1,1', 'provisional is not built');
++  await until(async () => /AB1\.1 One.*3blocked/.test(await page.textContent('.rd-panel')), 5000, 'what the person holds up');
++  await page.click('[data-lane="AB"]');
++  const rows = () => page.$$eval('.rd-list > li', (l) => l.map((x) => x.dataset.roadItem || x.textContent));
++  eq(JSON.stringify(await rows()), '["1 doneAB1.0 Done","acme/proj#1","built","acme/proj#2","acme/proj#3","designed"]', 'the line, with its borders');
++  await page.click('[data-road-item="acme/proj#3"] .rd-row');
++  eq(await page.getAttribute('[data-road-item="acme/proj#3"] .rd-more a', 'href'), 'https://github.com/acme/proj/issues/3', 'the way to the issue');
++  await page.click('[data-goal="acme/proj#4"]');
++  assert((await page.textContent('.rd-head')).includes('3 to go'), 'the way to the goal');
++  fake.change(1, (i) => { i.state = 'closed'; i.state_reason = 'completed'; });
++  await until(async () => (await page.$$('.rd-map .bead')).length === 2, 5000, 'a poll brings the new done one');
++  eq(await n('built'), '0', 'and it left the built ones');
++  eq(fake.log.filter((r) => r.query && r.query.state === 'closed').length, 1, 'the done ones are read once');
++  eq(JSON.stringify(errors), '[]', 'no page errors');
++});
++
+ test('T17 help has chapters the person can pick', async (b, fake) => {
+   seedStates(fake);
+   const { page } = await open(b, fake);
+@@ -547,7 +578,7 @@ test('T19 the page reads on a phone 412 px wide', async (b, fake) => {
+   await openItem(page, 7);
+   await phoneCheck(page, 'open output');
+   await phoneCheck(page, 'queues with estimates');
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   await phoneCheck(page, 'plan');
+   await page.click('#menu > summary');
+   await phoneCheck(page, 'menu');
+@@ -597,7 +628,7 @@ test('T21 several repositories: one queue, each row names its repository; a fail
+   const p1 = await polls(page);
+   await until(async () => (await polls(page)) >= p1 + 8, 8000, 'two full rounds of polls');
+   // Plan: one group per repository, in the order of the setting.
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   eq(JSON.stringify(await page.$$eval('#plan [data-plan-repo]', (g) => g.map((x) => x.dataset.planRepo))), '["acme/proj","acme/obs","acme/gone","acme/locked"]', 'plan groups');
+   eq(await page.$$eval('[data-plan-repo="acme/obs"] [data-plan-item]', (r) => r.length), 2, 'obs rows');
+   // Each repository polls with its own ETag; unchanged polls cost nothing.
+@@ -857,7 +888,7 @@ test('T31e a draw asks for the iteration once for each repository, not once for
+   const asked = await page.evaluate(() => window.asked);
+   assert(asked > 0 && asked < 30, 'asked ' + asked + ' times');
+   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 0, 'the hidden plan');
+-  await page.click('[data-tab="plan"]');
++  await openPlan(page);
+   eq(await page.$$eval('#plan-list .plan-row', (l) => l.length), 60, 'the plan');
+ });
+ 
+@@ -1083,7 +1114,7 @@ test('T35 what waits on a card: Buffer and Dependencies in its opened row, BUFnn
+   const both = async (q) => (await attr(page, q, 'Buffer')) + ' ' + (await attr(page, q, 'Dependencies'));
+   await until(async () => (await both('1"][data-repo="acme/proj')) === '2 4', 5000, 'the attributes of #1');
+   eq(await both('1"][data-repo="acme/other'), '1 1', 'cross-repository');
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   eq(await tags('#plan [data-key="acme/proj#1"]'), 'BUF02 DEP04', 'plan: #1');
+   eq(await tags('#plan [data-key="acme/proj#3"]'), 'BUF01 DEP01', 'plan: #3');
+   eq(await tags('#plan [data-key="acme/proj#2"]'), 'BUF00 DEP02', 'plan: #2');
+@@ -1576,7 +1607,7 @@ test('T50 nothing done shows: an accept by the integrator or the person, and a c
+   eq(await count(page, 'waiting'), 0, 'nothing waits');
+   eq(await count(page, 'problem'), 0, 'no problem');
+   assert(!fake.log.some((r) => r.path.endsWith('/issues/comments')), 'no read of comments for accepted items');
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   eq(JSON.stringify(await planRows(page)), '[4]', 'the plan shows no done item');
+   assert(/· 1 issue$/.test((await page.textContent('#plan .plan-repo h3')).trim()), 'the plan counts no done item: ' + await page.textContent('#plan .plan-repo h3'));
+   assert(!/Done/.test(await page.innerText('main')), 'no Done count on the screen');
+@@ -1587,6 +1618,7 @@ async function inBacklog(b, fake, o) {
+   fake.add({ number: 1, title: 'Dropped', labels: ['se:package', 'se:iter-2', 'se:backlog'], body: INPUT_BODY });
+   fake.add({ number: 2, title: 'Ready one' });
+   const r = await open(b, fake, Object.assign({ view: 'plan' }, o));
++  await r.page.$eval('#plan-all', (d) => { d.open = true; });
+   await ready(r.page);
+   return r;
+ }
+@@ -1851,7 +1883,7 @@ test('T62 every header of the list folds and opens on a click (CP1.6)', async (b
+   eq(await page.$eval(g, (d) => d.open), true, 'Enter opens it');
+   assert(await page.isVisible('[data-item="4"]'), 'its rows show again');
+   // The Plan: each repository heading folds too.
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   const pg = '#plan details.plan-repo[data-plan-repo="acme/proj"]';
+   assert(await page.$(pg), 'plan group is a fold');
+   eq(await page.$eval(pg, (d) => d.open), true, 'plan group open');
+@@ -1908,7 +1940,7 @@ test('T64 no "accept" in the cockpit\'s words: page, help, agent help, the comme
+   const { page } = await open(b, fake, { poll: 60000 });
+   await ready(page);
+   await openItem(page, 7);
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   await page.click('#tabs [data-tab="queues"]');
+   const words = await pageWords(page);
+   assert(words.includes('design output'), 'the words of the opened row are there');
+@@ -1984,7 +2016,7 @@ test('T65 the old label se:accepted and the new se:output-blessed show the same;
+   for (const [n] of cases) eq(await page.$('[data-item="' + n + '"]'), null, '#' + n + ' is done: not shown');
+   eq(JSON.stringify(await items(page, 'buffer')), '[8]', 'only the open work');
+   eq(await count(page, 'problem'), 0, 'no problem');
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   eq(JSON.stringify(await planRows(page)), '[8]', 'the plan shows no done item');
+   // check.cjs: the same verdict for each.
+   for (const [n, ls, cs] of cases) {
+@@ -3643,7 +3675,7 @@ test('R5.s: a number that is not read yet shows as "?", never as 0: in the list,
+     await page.click('[data-sort="buffer"]');
+     eq((await items(page, 'waiting')).slice(-2).sort().join(), '1,3', dir + ': the unknown last');
+   }
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   eq((await page.textContent('#plan [data-item="1"], #plan [data-key="acme/proj#1"] .flow')).replace(/\s+/g, ' ').trim().replace(/^.*(BUF)/, '$1'), 'BUF? DEP?', 'the plan');
+   await page.click('#tabs [data-tab="queues"]');
+   fake.failFn = null;
+@@ -3667,11 +3699,11 @@ test('R5.s: GitHub stops the read of the list: each count says that there are mo
+   await menuOpen(page, 'Filter');
+   assert(/^\d+\+$/.test(await page.textContent('[data-field="group"] small')), 'the filter');
+   await menuShut(page);
+-  await page.click('#tabs [data-tab="plan"]');
+-  assert((await page.textContent('#plan h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan h3'));
++  await openPlan(page);
++  assert((await page.textContent('#plan-list h3')).includes('25+ issues'), 'the plan: ' + await page.textContent('#plan-list h3'));
+   eq(await emptyText(page) === 'Nothing waits for you.', false, 'MVP does not say that nothing waits');
+   stop = false;
+-  await until(async () => (await page.textContent('#plan h3')).includes('40 issues'), 15000, 'all of them');
++  await until(async () => (await page.textContent('#plan-list h3')).includes('40 issues'), 15000, 'all of them');
+   eq(await page.textContent('[data-queue="buffer"] .count'), '40', 'and no sign any more');
+ });
+ 
+@@ -5163,7 +5195,7 @@ test('no view of the tool needs a sideways scroll, in the page or in any part of
+   await look(page, 'List with every column');
+   for (const name of ['Filter', 'Group / Sort', 'Properties']) { await menuOpen(page, name); await look(page, 'the options of the list, ' + name); }
+   await menuShut(page);
+-  await page.click('#tabs [data-tab="plan"]');
++  await openPlan(page);
+   await look(page, 'Plan');
+   await page.click('#where > summary');
+   await look(page, 'the list of repositories');
+diff --git a/test/road.test.js b/test/road.test.js
+new file mode 100644
+index 0000000..53ada6e
+--- /dev/null
++++ b/test/road.test.js
+@@ -0,0 +1,38 @@
++// The road of the Plan (SPEC R5.d, UC2): where each open issue stands on the line of its branch, and which issues are goals.
++'use strict';
++const { test } = require('node:test');
++const assert = require('node:assert');
++const { build } = require('../src/page/road-model.js');
++
++const stop = (id, phase, more) => ({ key: 'a/b#' + id, id, repo: 'a/b', phase, level: 0, held: 0, blockers: [], total: 0, goal: false, ...more });
++const road = (stops, more) => build(stops, { repos: ['a/b', 'a/se-flow'], width: 12, done: [], ...more });
++const ids = (l) => l.map((x) => x.id);
++
++test('R5.d: a line goes from built over provisional, blessed and designed to no design, and has a border after the built and the designed ones', () => {
++  const l = road([stop('X1', 'none'), stop('X2', 'design'), stop('X3', 'provisional'), stop('X4', 'built'), stop('X5', 'blessed'), stop('X6', 'built')]).lanes[0];
++  assert.deepStrictEqual(l.rows.map(ids), [['X4', 'X6'], ['X3'], ['X5'], ['X2'], ['X1']]);
++  assert.deepStrictEqual([l.built, l.end], [1, 4]);
++});
++test('R5.d: provisional work never stands before the border of what is built', () => {
++  const l = road([1, 2, 3].map((n) => stop('X' + n, 'provisional'))).lanes[0];
++  assert.deepStrictEqual([l.built, l.end], [0, 2]);
++});
++test('R5.d: a stop that blocks many has a row of its own', () => {
++  const l = road([stop('X1', 'built', { held: 41 }), stop('X2', 'built'), stop('X3', 'built')]).lanes[0];
++  assert.deepStrictEqual(l.rows.map(ids), [['X1'], ['X2', 'X3']]);
++});
++test('R5.d: small branches share one line; an issue without an ID stands on the line of its repository; nothing gets lost', () => {
++  const list = [...'1234'].map((n) => stop('X' + n, 'design')).concat(stop('Y1', 'none'), stop('Z1', 'none'), ...[1, 2, 3].map((n) => stop(null, 'none', { key: 'a/se-flow#' + n, repo: 'a/se-flow' })));
++  const m = road(list, { done: [{ key: 'a/b#90', id: 'X9', repo: 'a/b' }, { key: 'a/b#91', id: 'Q1', repo: 'a/b' }] });
++  assert.deepStrictEqual(m.lanes.map((l) => [l.name, l.stops.length, l.done.length]).sort(), [['X', 4, 1], ['flow', 3, 0], ['rest', 2, 1]]);
++});
++test('R5.d: a milestone is a goal with its whole way; one that leads into another stands above it', () => {
++  const m = road([stop('X1', 'built'), stop('X2', 'design', { blockers: ['a/b#X1'], level: 1 }), stop('M1', 'none', { blockers: ['a/b#X2'], level: 2, total: 12 }),
++    stop('M2', 'none', { blockers: ['a/b#M1'], level: 3, goal: true }), stop('N1', 'none', { goal: true })]);
++  assert.deepStrictEqual(m.goals.map(ids), [['N1'], ['M1', 'M2']]);
++  assert.strictEqual(m.by.get('a/b#M2').path.size, 3);
++});
++test('R5.d: links that go round do not hang the road', () => {
++  const m = road([stop('X1', 'none', { blockers: ['a/b#X2'], goal: true }), stop('X2', 'none', { blockers: ['a/b#X1'] })]);
++  assert.strictEqual(m.goals.length, 1);
++});
