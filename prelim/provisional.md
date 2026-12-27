@@ -39,6 +39,13 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - Not checked: a real chat, a real phone, a real revert of merged work. Claude Code does not document the signs of a typed message; if they change, the tool refuses.
 - The way in: `chat_yes: on` in `flow.yaml` on the default branch, and you take two lines out of `deny` in `.claude/settings.json`. The way out: `chat_yes: off`.
 
+### What became of the agents' work: `provisional/retro-counts`, 5556e42
+- What you see: the retro names each choice of the agents that you sent back or commented, with your words. It says how designs and builds ended, by model and by way of working, and what the paid runs cost.
+- Tried on SE's real issues, by reads alone: 7 choices sent back and 7 commented; 358 hand-ins; 2 of 69 merged builds have a recorded fix.
+- Tests: 1181 module tests, all that the change reaches. 10 of them are new. No page case ran: the page does not use it.
+- It does not stand on `provisional/together`: it meets #58 in four files. If you take both, an agent joins them.
+- The way in: take the commit. The way out: revert it.
+
 ### All of it on one branch: `provisional/together`, 9f330af
 - It holds #47, #48, #56, #57, #58, #59 and the points of the progress map, on main 7791d3b. Each also stands alone.
 - Tests: 1516 module tests, all that the change reaches, and 25 page cases by name. Not run: all page cases together (OP10 of #57).
