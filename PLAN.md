@@ -41,7 +41,10 @@ against a GitHub on this machine. Only GitHub itself shows:
 - that the token of the workflow may merge the pull request with the rights `flow-merge` has;
 - that it takes the push to the card's branch where `main` has brought a changed workflow file since the card began;
 - that the runs GitHub holds for approval, after that push, do not hold up the merge;
-- how long the queue is between a bless and its merge.
+- how long the queue is between a bless and its merge;
+- that the token of `flow-branches` may delete a branch, and may make a tag at a commit whose workflow files differ from
+  those of `main`;
+- how a rule of the repository refuses one branch of a push: for that branch alone, or for the whole push.
 
 ## Limits of today: why no workflow rings a session
 

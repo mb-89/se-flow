@@ -1,5 +1,5 @@
 // `run`: one run of the runner (SPEC R7, UC7). Every workflow setup writes calls `run --job <name>` with its event
-// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, pack, hand-in), sweep, events and merge.
+// (src/node/runner/event.js): runner (with --step: claim, sign-in, ack, work, pack, hand-in), sweep, events, merge and branches.
 // By hand,
 // `run --card <n>` works that card in one process, and `--dry-run` says whether the runner would take it and writes
 // nothing. The stage watchdog is the look at the claims by hand: it ends those whose owner has ended.
@@ -117,7 +117,7 @@ function print(ctx, v, code) {
 // A yes/no input of a workflow comes as a boolean or as its text.
 const ticked = (x) => x === true || x === 'true';
 
-const JOBS = ['runner', 'sweep', 'events', 'merge'];
+const JOBS = ['runner', 'sweep', 'events', 'merge', 'branches'];
 
 // One workflow job: its event, its inputs and the repository's variables, and everything it does.
 async function job(v) {
@@ -133,6 +133,7 @@ async function job(v) {
   v['run-url'] = env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL || 'https://github.com'}/${v.repo}/actions/runs/${env.GITHUB_RUN_ID}` : v['run-url'];
   if (v.job === 'events') return events(v);
   if (v.job === 'merge') return mergeJob(v);
+  if (v.job === 'branches') return branchesJob(v, inputs);
   if (v.job === 'runner' && !SIGNED.includes(v.step)) return runnerPart(v, inputs);
   const signed = await event.signIn(env, v['identity-in'] ? { ask: fs.readFileSync(0, 'utf8').trim().split(' ') } : {});
   try {
@@ -246,6 +247,20 @@ async function mergeJob(v) {
   const { failed, left } = await merge.look({ repo: v.repo, tree, token: ctx.token, gh: ctx.gh, settings: ctx.settings, request, dryRun: ctx.dryRun, say, quiet: say });
   if (process.env.GITHUB_ACTIONS === 'true' && !ctx.dryRun) for (const l of merge.notes(left, tools)) console.log(l);
   return print(ctx, v, failed ? 1 : 0);
+}
+
+// The cleanup of branches (flow-branches): it looks again, and deletes only where the run was told to (src/node/branches.js).
+async function branchesJob(v, inputs) {
+  const ctx = context(v);
+  ctx.path = [];
+  const branches = require('../node/branches.js');
+  const c = { tree: path.resolve(process.env.FLOW_PROJECT || '.'), repo: v.repo, token: ctx.token, settings: ctx.settings, request: require('../node/github-write.js').client({ repo: v.repo }).request };
+  const looked = await branches.look(c, [String(inputs.branches || '')]);
+  const r = ticked(inputs.delete) ? await branches.remove(c, looked) : looked;
+  for (const l of branches.lines(r)) ctx.say(l);
+  if (!ticked(inputs.delete)) ctx.say('Nothing is deleted: the run was not told to.');
+  // A rule of GitHub that holds a branch nobody named is no failure.
+  return print(ctx, v, inputs.branches && r.branches.some((x) => x.refused) ? 1 : 0);
 }
 
 // The events of the repository's issues (the gate's workflow): the gate judges the card. It starts nothing.

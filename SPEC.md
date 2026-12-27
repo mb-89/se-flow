@@ -145,6 +145,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   project's own base branch. A session pushes its commits itself. Its hand-in of a build is refused where the branch
   on GitHub holds no work of it, or not the commit of the checkout, and names the command; or the worker says that
   nothing had to change, and the card says so. (UC4)
+  - An old branch goes without the person. `branches` shows which may go and why each other one stays, and deletes
+    nothing until it is told to. Without names it takes the branches whose work the base holds, but none at the tip of
+    the base or with a commit of the last day. A branch with work of its own goes only when it is named, and only once
+    a tag `archive/<branch>` keeps it; `branches --back` brings it back. A tag that is there never moves.
+  - These stay, named or not: the base, the default branch, `provisional_branch`, both branches of an open pull request,
+    and the branch of an open issue. A branch that moved since the look stays too. The tool cannot see a session at
+    work on a branch: it names each branch with a commit of the last day.
+  - A cloud session may not delete a branch, so the workflow `flow-branches` does it. One branch that GitHub refuses
+    stops no other. The name of a branch is text, and never part of a command of a shell.
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
 - d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
   question with no options is refused. A choice that the person could well want otherwise is a row of its own (`Choices`), with the

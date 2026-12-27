@@ -1740,6 +1740,13 @@
       "json": true
     },
     {
+      "cmd": "branches",
+      "who": "integrator, person",
+      "says": "Which branches may go, and why each other one stays; without names, those whose work the base branch holds. It only shows; --delete deletes them on GitHub. One with work of its own goes only when it is named, and stays as the tag archive/<branch>; --back brings it back.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "setup",
       "who": "person",
       "says": "Puts the flow into a project, step by step, and says what is left. --write writes what it names; --sign-in yes or no says whether the project has a Claude sign-in, where setup cannot read it.",
@@ -1796,6 +1803,7 @@
       "close",
       "words",
       "watch",
+      "branches",
       "settings"
     ],
     "agent": [

@@ -19,6 +19,9 @@ const { filesOf } = require('../../settings.js');
 // it never deletes a file of the project.
 const OLD_WORKFLOWS = ['card-runner.yml', 'card-gate.yml', 'card-sweep.yml'].concat(workflows.RETIRED);
 
+// The cleanups of branches that projects made for themselves.
+const OLD_CLEANUPS = ['branch-cleanup.yml', 'branch-cleanup-on-close.yml', 'clean-branches.yml'];
+
 // The values the workflows are written with: the defaults and the project's section (no repository variable: those
 // count while a job runs).
 const valuesOf = (root) => runnerSettings.load({}, project.load(root).values);
@@ -122,9 +125,11 @@ async function walk({ root, repo, gh, write = false, signedIn = null }) {
   const old = step('old-workflows', 'The old workflows');
   const found = OLD_WORKFLOWS.filter((f) => fs.existsSync(path.join(root, '.github/workflows', f)));
   if (!found.length) old.says.push('No workflow of an old runner is in the project.');
-  else {
+  else old.status = 'todo';
+  for (const f of found) old.says.push(`.github/workflows/${f}: a workflow of the old runner. It must go, or two runners work the same cards: remove it in the same pull request (git rm .github/workflows/${f}). Setup does not delete it.`);
+  for (const f of OLD_CLEANUPS.filter((x) => fs.existsSync(path.join(root, '.github/workflows', x)))) {
     old.status = 'todo';
-    for (const f of found) old.says.push(`.github/workflows/${f}: a workflow of the old runner. It must go, or two runners work the same cards: remove it in the same pull request (git rm .github/workflows/${f}). Setup does not delete it.`);
+    old.says.push(`.github/workflows/${f}: an older cleanup of branches. ${workflows.WORKFLOWS.branches.name} takes its place, and runs only when it is asked to; remove the old one (git rm .github/workflows/${f}). Setup does not delete it.`);
   }
 
   Object.assign(step('check', 'The check of a pull request'), checkStep(root, values.runner_check));

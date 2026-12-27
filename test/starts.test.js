@@ -255,7 +255,7 @@ test('R7.g, R7.d: while the API takes no work one card tries it after api_retry_
 
 test('R7.g: nothing but a round, a person and the gate\'s look at a changed card starts a workflow', () => {
   const on = (text) => /^on:\n([\s\S]*?)\n\n/m.exec(text)[1];
-  assert.deepStrictEqual(Object.keys(workflows.WORKFLOWS), ['runner', 'sweep', 'gate', 'merge']);
+  assert.deepStrictEqual(Object.keys(workflows.WORKFLOWS), ['runner', 'sweep', 'gate', 'merge', 'branches']);
   for (const id of Object.keys(workflows.WORKFLOWS)) {
     const text = workflows[id]();
     const events = on(text).match(/^ {2}\w+/gm).map((x) => x.trim());
