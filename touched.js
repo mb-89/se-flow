@@ -10,14 +10,10 @@
 // The page's tests are one file with hundreds of cases (BY_CASE). There a test is one case: the file is cut into its parts, the
 // statements that start at the left edge, and a case reaches what the parts reach whose names it uses. A part that has no name belongs to
 // every case. A name in a text or a comment counts too: this errs to one case too many.
-//
-// A case of the page's tests has one proof more, its ties (SPEC R10.d): Chromium saw it run a unit of the sources that changed (reached.js).
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { changesOf, isPart, LOOK, LOOKS } = require('./reached.js');
-const { openTies } = require('./ties.js');
 
 const BY_CASE = ['test/page/run.cjs'];
 const BUILT = 'flow.html';
@@ -26,8 +22,6 @@ const isTest = (f) => /^test\/.*\.test\.js$/.test(f) || BY_CASE.includes(f);
 
 const UNTOUCHED = 'the change is not proven to reach them';
 const UNPROVEN = `they run ${BUILT}, and the change is in it, but nothing proves that they use the changed part`;
-const UNTIED = 'they have no ties yet: no green run of them on this machine wrote down what they run';
-const UNRUN = `they run ${BUILT}, but their ties name nothing that changed`;
 const UNASKED = 'the change reaches them, but nobody asked for them';
 
 // ---------- the change ----------
@@ -191,31 +185,6 @@ function casesOf(root, file, changed, before, reach) {
   });
 }
 
-const titled = (title) => new RegExp(`(?:^|: )(?:${title})$`); // the page's tests put `R5.d: ` before a name
-
-// What the change does to the page, by the ties of its cases: { changes (reached.js), tied(title), hits(title): the changed files that reach it,
-// alone: the changed units of the page that no case with ties runs }. A title is a pattern, for a loop gives one title to many cases.
-function tiesFor(root, changed, before) {
-  const text = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
-  const parts = changed.filter(isPart), kept = openTies(root), cases = kept && parts.length ? kept.read() : [];
-  const changes = cases.length ? changesOf({ files: parts, before, now: text, sources: filesUnder(root, 'src'), cases }) : [];
-  const names = (title) => { const is = titled(title); return cases.map((c) => c.name).filter((n) => is.test(n)); };
-  const onPage = new Set(cases.flatMap((c) => Object.keys(c.files)));
-  return {
-    changes,
-    size: cases.length,
-    tied: (title) => names(title).length > 0,
-    hits: (title) => { const mine = names(title); return changes.filter((c) => mine.some((n) => c.cases.has(n))).flatMap((c) => (c.file === LOOK ? LOOKS : [c.file])).filter((f) => changed.includes(f)); },
-    alone: changes.filter((c) => !c.cases.size && (onPage.has(c.file) || c.file.startsWith('src/page/'))),
-  };
-}
-
-// The cases with no ties whose name holds the text: [{ file, cases }].
-function untied(root, text) {
-  const kept = openTies(root), names = kept ? kept.read().map((c) => c.name) : [];
-  return BY_CASE.map((file) => ({ file, cases: casesOf(root, file, [], () => null, graph(root, [])).map((c) => c.name).filter((t) => t.replace(/\\(.)/g, '$1').includes(text) && !names.some((n) => titled(t).test(n))) })).filter((t) => t.cases.length);
-}
-
 function filesUnder(root, dir) {
   if (!fs.existsSync(path.join(root, dir))) return [];
   return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(root, `${dir}/${e.name}`) : [`${dir}/${e.name}`]));
@@ -223,33 +192,23 @@ function filesUnder(root, dir) {
 
 // The tests that run: what the caller asks for AND the change reaches. ask: files or folders, or none for all.
 // Gives { run: [{ file, cases }], left: [{ reason, tests: [{ file, cases }] }], loose }. cases: the names of the cases, or null for a whole
-// file. loose: the changed files that no test is proven to reach. ties: what tiesFor gives, where the page's tests are asked for.
+// file. loose: the changed files that no test is proven to reach.
 function select(root, { files: changed, before = () => null }, ask = []) {
   const tests = filesUnder(root, 'test').filter(isTest).sort();
   const names = ask.map((a) => path.relative(root, path.resolve(root, a)).split(path.sep).join('/'));
   const wants = (f) => !names.length || names.some((n) => f === n || f.startsWith(`${n}/`));
   names.forEach((n, i) => { if (!tests.some((t) => t === n || t.startsWith(`${n}/`))) throw new Error(`tests: ${ask[i]} is no test; expected a test file or a folder of them, like ${tests[0] || 'test/x.test.js'}; remedy: name one, or none for all that the change reaches`); });
   const reach = graph(root, changed);
-  const run = [], left = new Map([UNTOUCHED, UNRUN, UNPROVEN, UNTIED, UNASKED].map((r) => [r, []])), met = new Set();
-  let ties = null;
+  const run = [], left = new Map([UNTOUCHED, UNPROVEN, UNASKED].map((r) => [r, []])), met = new Set();
   const why = (built) => (built && changed.some(isSource) ? UNPROVEN : UNTOUCHED);
   for (const file of tests) {
     if (BY_CASE.includes(file)) {
       const cases = casesOf(root, file, changed, before, reach);
-      const by = tiesFor(root, changed, before);
-      if (wants(file)) ties = by;
-      const inPage = changed.some(isPart), whole = changed.some((f) => isSource(f) && !isPart(f));
-      for (const c of cases) {
-        const more = by.hits(c.name);
-        c.hits.push(...more);
-        c.hit = c.hit || more.length > 0;
-        c.why = !c.built || !changed.some(isSource) ? UNTOUCHED : inPage && !by.tied(c.name) ? UNTIED : whole ? UNPROVEN : UNRUN;
-      }
       const hit = cases.filter((c) => c.hit);
       for (const c of hit) for (const h of [file, ...c.hits]) met.add(h);
       if (hit.length) { if (wants(file)) run.push({ file, cases: hit.map((c) => c.name), of: cases.length }); else left.get(UNASKED).push({ file, cases: hit.map((c) => c.name), of: cases.length }); }
-      for (const r of [UNTOUCHED, UNRUN, UNPROVEN, UNTIED]) {
-        const out = cases.filter((c) => !c.hit && c.why === r);
+      for (const r of [UNTOUCHED, UNPROVEN]) {
+        const out = cases.filter((c) => !c.hit && why(c.built) === r);
         if (out.length) left.get(r).push({ file, cases: out.map((c) => c.name), of: cases.length });
       }
       continue;
@@ -260,7 +219,7 @@ function select(root, { files: changed, before = () => null }, ask = []) {
     else if (wants(file)) run.push({ file, cases: null });
     else left.get(UNASKED).push({ file, cases: null });
   }
-  return { run, left: [...left].filter(([, t]) => t.length).map(([reason, t]) => ({ reason, tests: t })), loose: changed.filter((c) => !met.has(c)), ties };
+  return { run, left: [...left].filter(([, t]) => t.length).map(([reason, t]) => ({ reason, tests: t })), loose: changed.filter((c) => !met.has(c)) };
 }
 
-module.exports = { changeOf, releaseOf, select, untied, partsOf, refsOf, UNTOUCHED, UNRUN, UNPROVEN, UNTIED, UNASKED };
+module.exports = { changeOf, releaseOf, select, partsOf, refsOf, UNTOUCHED, UNPROVEN, UNASKED };

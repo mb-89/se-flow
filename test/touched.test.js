@@ -6,11 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { tmp } = require('./tmp.js');
-const { refsOf, UNTOUCHED, UNRUN, UNPROVEN, UNTIED, UNASKED } = require('../touched.js');
-const { outlines, sha } = require('../outline.js');
-const { openTies } = require('../ties.js');
-
-delete process.env.FLOW_TESTS_TIES; // each made-up project keeps its ties in its own .git
+const { refsOf, UNTOUCHED, UNPROVEN, UNASKED } = require('../touched.js');
 
 const TOOL = path.join(__dirname, '..');
 const sh = (root, ...args) => { const r = spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { encoding: 'utf8' }); assert.strictEqual(r.status, 0, r.stderr); return r.stdout.trim(); };
@@ -55,7 +51,8 @@ function project(files = {}) {
   const root = tmp();
   sh(root, 'init', '-q', '-b', 'main');
   // The runner takes the folder it stands in, so the project holds a copy.
-  for (const f of ['run-tests.js', 'touched.js', 'reached.js', 'ties.js', 'outline.js']) fs.copyFileSync(path.join(TOOL, f), path.join(root, f));
+  fs.copyFileSync(path.join(TOOL, 'run-tests.js'), path.join(root, 'run-tests.js'));
+  fs.copyFileSync(path.join(TOOL, 'touched.js'), path.join(root, 'touched.js'));
   fs.mkdirSync(path.join(root, 'test'));
   fs.copyFileSync(path.join(TOOL, 'test', 'built.js'), path.join(root, 'test', 'built.js'));
   write(root, { ...FILES, ...files });
@@ -144,8 +141,7 @@ test('R10.a, R10.c: of the page\'s tests the cases run that the change reaches; 
   write(root, { 'src/page/p.js': '\n' });
   const p = start(root);
   assert.deepStrictEqual([p.code, p.ran], [0, []], p.said);
-  says(p, `1 not run: ${UNPROVEN}\n  test/run.test.js\n`);
-  says(p, `1 not run: ${UNTIED}\n  test/page/run.cjs (2 of 3 cases)\n`);
+  says(p, `2 not run: ${UNPROVEN}\n  test/page/run.cjs (2 of 3 cases), test/run.test.js\n`);
   says(p, '1 changed file that no test is proven to reach: src/page/p.js\n');
   write(root, { 'src/b.js': 'module.exports = 5;\n' });
   assert.deepStrictEqual(start(root).ran, ['b', 'two'], 'a case that uses what the changed file gives');
@@ -202,52 +198,4 @@ test('R10.a: the change is what differs from the merge base with main, or with t
   const r = start(root, [], { FLOW_TESTS_BASE: '0000000000000000000000000000000000000000' });
   assert.deepStrictEqual([r.code, r.ran], [1, []]);
   assert.match(r.said, /no common commit of HEAD and 0{40}; expected .*; remedy: /);
-});
-
-// The ties of the page's cases (R10.d), over a page of two functions, a text and a look. `one` runs tap, `two` runs idle.
-const P = "const WORD = 'hi';\nfunction tap() { return WORD; }\nfunction idle() { return 2; }\nfunction never() { return 3; }\nmodule.exports = { tap, idle, never };\n";
-const TIED = { 'test/page/run.cjs': PAGE, 'src/page/p.js': P, 'src/page/look.css': '.a { top: 0; }\n.b { top: 0; }\n' };
-// Writes down, as a green run does, that the case ran these units of a file, in the text that the project has now.
-function tie(root, name, ran) {
-  openTies(root).keep(name, Object.fromEntries(Object.entries(ran).map(([f, names]) => {
-    const text = fs.readFileSync(path.join(root, f), 'utf8'), units = outlines({ [f]: text })[f];
-    return [f, { text: sha(text.trim()), units, ran: names.map((n) => units.findIndex((u) => u.name === n)) }];
-  })));
-}
-const tied = () => { const root = project(TIED); tie(root, "R5.d: one: opens, it's (all)", { 'src/page/p.js': ['', 'tap'] }); tie(root, 'R5.d: two: counts', { 'src/page/p.js': ['', 'idle'] }); return root; };
-
-test('R10.d, R10.c: a changed function runs the cases that Chromium saw run it, and no other; the log names it, and how many cases run it', () => {
-  const root = tied();
-  write(root, { 'src/page/p.js': P.replace('return WORD', 'return WORD + 1') });
-  const r = start(root);
-  assert.deepStrictEqual([r.code, r.ran], [0, ['one']], r.said);
-  says(r, '2 page cases have ties. What changed in the page, and how many of them run it:\n  src/page/p.js: tap (changed): 1 case\n');
-  says(r, `: ${UNRUN}\n  test/page/run.cjs (1 of 3 cases)\n`);
-  assert.ok(!/untested|proven to reach: src/.test(r.said), r.said);
-  assert.deepStrictEqual(start(root, ['test/a.test.js']).ran, [], 'only where it is asked for');
-  write(root, { 'src/page/p.js': P.replace('return 2', 'return 4') });
-  assert.deepStrictEqual(start(root).ran, ['two'], 'the other function');
-});
-
-test('R10.d, R10.c: a changed function that no case with ties runs selects none, and is named as untested', () => {
-  const root = tied();
-  write(root, { 'src/page/p.js': P.replace('return 3', 'return 4') });
-  const r = start(root);
-  assert.deepStrictEqual([r.code, r.ran], [0, []], r.said);
-  says(r, '1 changed unit of the page is untested, for no case with ties runs it:\n  src/page/p.js: never (changed)\n');
-  says(r, '1 changed file that no test is proven to reach: src/page/p.js\n');
-});
-
-test('R10.d, R10.c: a case with no ties yet does not run, and the log says so; --tie runs those that are named', () => {
-  const root = project(TIED);
-  tie(root, "R5.d: one: opens, it's (all)", { 'src/page/p.js': ['', 'tap'] });
-  write(root, { 'src/page/p.js': P.replace('return WORD', 'return WORD + 1').replace('return 2', 'return 4') });
-  const r = start(root);
-  assert.deepStrictEqual(r.ran, ['one'], r.said);
-  says(r, `1 not run: ${UNTIED}\n  test/page/run.cjs (1 of 3 cases)\n`);
-  assert.deepStrictEqual(start(root, ['--tie', 'goes']).ran, ['three', 'three'], 'each one of a loop');
-  assert.deepStrictEqual(start(root, ['--tie', "it's"]).ran, [], 'one with ties');
-  const all = start(root, ['--tie']);
-  assert.deepStrictEqual([all.code, all.ran], [1, []]);
-  assert.match(all.said, /--tie names no case; expected .*; remedy: /);
 });

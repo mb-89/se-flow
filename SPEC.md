@@ -617,13 +617,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 **R10 Tests of se-flow.** The runner of se-flow's own tests, `npm test`, shall:
 - a. run a test only where it is asked for and the change is proven to reach it. In doubt it does not run. The ask for all
   is the ask for what the change reaches. Proof is that the test file changed, that it loads the changed file, or that it
-  names that file or its folder. A run of `flow.html` alone is no proof: every source is in it.
+  names that file or its folder. A run of `flow.html` is no proof: every source is in it.
 - b. run every test only in a release: on the branch `release`, or on the tag of a release. Elsewhere it refuses the ask.
 - c. name each test that did not run, with its reason, and each changed file that no test is proven to reach.
-- d. tie each case of the page's tests to what Chromium saw it run in its last green run: functions, files, and rules of the look. Such a tie is proof
-  for a. A change reaches a case that ran a changed, renamed or deleted function or rule, or a file whose code outside its functions changed,
-  or a function that uses the name of a changed or new value or function. A comment is no change. Each green run of a case renews its ties. A case with
-  no ties yet does not run by them, and a changed function that no case with ties runs is named as untested. Ties are not in Git.
 
 ## 4. Out of scope for the first version
 
