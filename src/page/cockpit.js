@@ -2815,12 +2815,60 @@ function startCockpit() {
     now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
     over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
   });
-  // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
-  // for a page from the disk, or a tab that the phone has stopped holds the lock, it goes on without: the read before each
-  // write still holds.
+  // The tabs of a browser share the answers on their way, and one of them sends at a time. It holds a lock, and it writes a claim into
+  // the browser's database: { tab, at: its last sign of life }. While it works it gives a sign every BEAT_MS, so a slow tab keeps its
+  // claim. A tab that is closed loses its lock at once. One that the phone has stopped keeps the lock, but gives no sign: after
+  // CLAIM_MS another tab takes the claim, and the lock with it. That is 90 seconds: a browser lets the clock of a tab out of sight
+  // run once a minute only, and a call to GitHub ends after 20 seconds. With no locks, as for a page from the disk, the claim alone
+  // counts, also for a tab that is closed. Whoever finds its claim taken writes nothing more. Without a database nobody can tell:
+  // then the read before each write still holds, and nobody waits longer than CLAIM_MS.
+  const CLAIM = 'sending', TAB = Math.random().toString(36).slice(2);
+  const CLAIM_MS = pollFloorMs < 2000 && hash.has('claim') ? Number(hash.get('claim')) : 90000, BEAT_MS = CLAIM_MS / 6;
+  // Gives this tab the claim, or a new sign of it, where may(the claim that stands) says so: in one transaction, so no other tab
+  // comes between. Whether it did; undefined where the browser has no database.
+  async function claim(may) {
+    let got = false;
+    try { await stateDo('readwrite', (st) => { const g = st.get(CLAIM); g.onsuccess = () => { got = may(g.result); if (got) st.put({ tab: TAB, at: Date.now() }, CLAIM); }; return g; }); return got; } catch (e) { return undefined; }
+  }
+  const isMine = (c) => !!c && c.tab === TAB;
+  // Whether another tab may have taken over: then this one leaves the answer to it.
+  const lostClaim = async () => (await claim(isMine)) === false;
   async function oneTab(f) {
-    let on = false;
-    try { return await within(30000, (signal) => navigator.locks.request(KEY.outbox, { signal }, () => { on = true; return f(); })); } catch (e) { if (on) throw e; return f(); }
+    let work = null, waits = true;
+    const from = Date.now(), old = (at) => Math.abs(Date.now() - at) >= CLAIM_MS;
+    const begin = () => { waits = false; work = (async () => {
+      await claim(() => true);
+      const beat = setInterval(() => claim(isMine), BEAT_MS);
+      try { return await f(); } finally {
+        clearInterval(beat);
+        try { await stateDo('readwrite', (st) => { const g = st.get(CLAIM); g.onsuccess = () => { if (isMine(g.result)) st.delete(CLAIM); }; return g; }); } catch (e) { /* no database, no claim */ }
+      }
+    })(); return work; };
+    // Waits until the claim is free; true: this tab has it. `locked`: another tab holds the lock, so no claim at all is no sign either.
+    const free = async (locked) => {
+      while (waits) {
+        const got = await claim((c) => waits && (isMine(c) || (c ? old(c.at) : !locked || old(from))));
+        if (got || (got === undefined && (!locked || old(from)))) return waits;
+        await new Promise((ok) => setTimeout(ok, Math.min(1000, BEAT_MS)));
+      }
+      return false;
+    };
+    // A lock that another tab takes away ends the wait for it, and not the work.
+    const lock = (o) => navigator.locks.request(KEY.outbox, o, begin).catch((e) => { if (work) return work; throw e; });
+    if (navigator.locks) {
+      const c = new AbortController();
+      try {
+        const mine = lock({ signal: c.signal });
+        free(true).then((got) => { if (got) c.abort(); });
+        return await mine;
+      } catch (e) {
+        if (work) throw e;
+        if (c.signal.aborted) try { return await lock({ steal: true }); } catch (x) { if (work) throw x; return begin(); }
+        // The browser has locks, and refuses them here.
+      }
+    }
+    await free(false);
+    return begin();
   }
   // What became of the answers, for every tab, also one that opens later: a list in the browser's database, where a tab reads
   // what another one has just written. A hiding counts only while its answer waits in the outbox or stands here as written.
@@ -2911,9 +2959,10 @@ function startCockpit() {
     const back = (note, more) => Object.assign({ ok: false, note }, more);
     try {
       const read = await gh(path, { media: 'application/vnd.github.full+json', short: true });
+      if (await lostClaim()) return { wait: true };
       const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
       // GitHub may have taken the record, and then the card has one comment more.
-      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, e.words)) outbox.note(e, { sent: true });
+      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, (c) => sameWords(c, e.words))) outbox.note(e, { sent: true });
       const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
       const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
       // Where the card was put back to the person since, with the same text, that is another question. Only a card that has changed is asked.
@@ -2930,17 +2979,22 @@ function startCockpit() {
       if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
       if (p.act === 'send back' && card.state === 'wait-output' && !e.sent) p.opts.waiting = await TRAVEL.waiting(ask, card);
       const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
+      // The card has changed since the person answered: another tab may have written this very record, without a word to this one.
+      const said = steps.find(isRecord);
+      if (said && !e.sent && e.given && now.updated_at !== e.given && await isWritten(path, e.given, (c) => sameWords(c, said.body.body) && (!me || c.user.login === me))) outbox.note(e, { sent: true });
       // The fixes for later issues go first: a refusal stops the bless with nothing written.
       if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);
       for (const s of steps) {
-        const record = s.path.endsWith('/comments');
+        const record = isRecord(s);
         if (record && e.sent) continue;
+        if (await lostClaim()) return { wait: true };
         outbox.note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
         await ACTS.perform([s], ask);
       }
       mayWrite(e.repo, true);
       return done();
     } catch (x) {
+      if (await lostClaim()) return { wait: true };
       if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
       if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return stays({ wait: true }); }
@@ -2964,12 +3018,13 @@ function startCockpit() {
       return { ok: true };
     }
   }
-  // Whether a comment with these words stands on the card since `seen`, GitHub's own time of the last change before the first
-  // try: an earlier yes with the same words is another one.
-  async function isWritten(path, seen, words) {
+  const isRecord = (s) => s.path.endsWith('/comments'), sameWords = (c, words) => String(c.body).trim() === words.trim();
+  // Whether a comment that `is` the record stands on the card since `seen`, GitHub's own time of the last change before the first
+  // try, or before the answer: an earlier yes with the same words is another one.
+  async function isWritten(path, seen, is) {
     for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
       const r = await gh(p, { short: true });
-      if (r.data.some((c) => c.created_at > seen && String(c.body).trim() === words.trim())) return true;
+      if (r.data.some((c) => c.created_at > seen && is(c))) return true;
       p = nextLink(r.link);
     }
     return false;
