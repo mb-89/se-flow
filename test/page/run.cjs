@@ -9160,6 +9160,34 @@ test('R5.d: each tab can be read in light and dark: the contrast of each word is
   }
 });
 
+test('R5.o: judgement on: one folded line on top of the list says what went in without the person since yesterday; with it off nothing is asked', async (b, fake) => {
+  const bless = require('../../src/template/bless.js');
+  const passed = (min, more, text) => ({ user: { login: 'github-actions[bot]', type: 'Bot' }, author_association: 'NONE', created_at: minAgo(min), updated_at: minAgo(min), body: bless.record({ tab: 'output', act: 'bless', by: 'tool', body: 'x', text, ...more }) });
+  const shut = { state: 'closed', state_reason: 'completed', closed_at: minAgo(100) };
+  fake.add({ number: 1, title: 'AA1 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-output'] });
+  fake.add({ number: 2, title: 'AA2 Read', ...shut, comments: [passed(200, { reader: 'session:r' }, 'Accepted without the person: read.\n\nThe list has the blessed column. More of it.')] });
+  fake.add({ number: 3, title: 'AA3 Old', ...shut, comments: [passed(60 * 30, { reader: 'session:r' }, 'x\n\nLong ago.')] });
+  fake.add({ number: 4, title: 'AA4 Theirs', ...shut, comments: [passed(200, { stands: 5 }, 'Your yes stands: nothing by hand.')] });
+  const asks = () => fake.log.filter((r) => r.path === '/repos/acme/proj/issues/comments' && new URLSearchParams(r.query).get('sort') === 'created').length;
+  const show = async (width) => { const o = await open(b, fake, { viewport: { width, height: 800 } }); await ready(o.page); await o.page.click('#tabs [data-tab="queues"]'); return o; };
+  const off = await show(1280);
+  await off.page.waitForTimeout(600);
+  eq([await off.page.$eval('#without-you', (x) => x.hidden), asks()].join(), 'true,0', 'off: no line and no request');
+  await off.ctx.close();
+  fake.files.set('acme/proj@:flow.yaml', 'judgement: "on"\n');
+  for (const width of [360, 1280]) {
+    const { page, ctx } = await show(width);
+    await page.waitForSelector('#without-you summary');
+    eq(await page.$eval('#without-you summary', (x) => x.textContent), '1 went in without you since yesterday');
+    eq(await page.$eval('#without-you details', (x) => x.open), false, 'folded');
+    await page.click('#without-you summary');
+    assert(/^#2.*: The list has the blessed column\.$/.test(await page.$eval('#without-you li', (x) => x.textContent)), 'its number and one sentence');
+    eq(await page.evaluate(() => document.querySelector('#without-you').getBoundingClientRect().bottom <= document.querySelector('#queues').getBoundingClientRect().top), true, 'on top of the list');
+    eq(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'nothing scrolls to the side');
+    await ctx.close();
+  }
+});
+
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
 // One browser serves them all, one after the other; each test gets a fresh fake GitHub.
 const nodeTest = require('node:test');

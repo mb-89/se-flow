@@ -16,6 +16,8 @@ const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
 const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
+const { withoutYou } = require('./without-you.js');
+const { judging } = require('../merge.js');
 const { fitTable } = require('./table.js');
 const { firstWords } = require('../template/versions.js');
 const READER = require('../template/reader.js');
@@ -922,11 +924,15 @@ function startCockpit() {
     if (!loading && !partial) document.body.dataset.ready = '1';
     drawSwipe();
     drawDone();
+    if (view === 'queues') without.draw(list);
     info();
     if (view === 'statistics') stats.listed();
   }
   // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
   // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
+  // What went in without the person since yesterday (SPEC R5.o), on top of the list, where a project has the setting judgement on.
+  const without = withoutYou({ el, gh, repoPath, nextLink, box: $('#without-you'), every: LIST_MS, on: (repo) => { const { values } = traces.get(repo) || {}; return !!values && judging(values); },
+    title: (repo, n) => (issues.get(keyOf(repo, n)) || (finished.of(repo) || []).find((d) => d.number === n) || {}).title || '', failed: (e) => { if (rateLimited(e)) handleError(e); } });
   const DONE_TITLE = 'Issues with a design or a result that an agent handed in, or closed as completed, in the last 60 minutes';
   function drawDone() {
     const head = $('#queues [data-queue="buffer"] > summary');
@@ -2141,7 +2147,7 @@ function startCockpit() {
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
-    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values) renderSoon();
+    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values || judging(old.values) !== judging(now.values || old.values)) renderSoon();
     if (now.records !== old.records) drawRecords(repo);
     if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
@@ -3157,6 +3163,7 @@ function startCockpit() {
     $('#plan').hidden = name !== 'plan';
     $('#statistics').hidden = name !== 'statistics';
     if (name === 'statistics') stats.show();
+    if (name === 'queues') without.draw(repos());
     document.body.dataset.swipe = swipeOn() ? '1' : '';
     if (swipeOn()) { swDrawn = ''; swReadFor = ''; swShown = null; drawSwipe(); }
     road.opened();
