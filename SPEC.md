@@ -292,8 +292,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows. Every other
     step waits for the person.
   - The tool's own yes to a result counts only where the bot of GitHub wrote it, for the rule runs in a workflow. In a
-    session the tool may only say that an earlier yes stands (`stands`), and that one must count by itself. Any other
+    session the tool may only say that an earlier yes stands (`stands`): that one must count by itself, and nothing may be
+    handed in since. Any other
     comment that says it is the tool's lets nothing in: the result waits for the person.
+  - The commit that a yes is for is the one of the hand-in before it, or the one that the bot of GitHub named since. A mark
+    of a commit in any other comment counts for nothing, and neither does one in a hand-in that was changed later.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
   - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the

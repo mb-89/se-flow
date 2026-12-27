@@ -65,6 +65,7 @@ Bottom line: one more question before a merge, asked of the tool's own word.
 
 ### For the builder
 
+- The commit under a yes: a mark of a commit counted in any comment, so a session could put unseen work under a press. Now it counts in a hand-in that nobody changed, and in a comment of GitHub's bot, which names where the branch is when it asks once more. Without the bot's, the person could never bless a branch that moved. A yes that a session writes as the tool is for the commit of the yes that it names. On all comments of SE the old and the new way name the same commit in each of 203 places.
 - What a session writes as the tool and must go on: the round passes designs, and `words` settles a yes with changes. The first is a yes to a design, which this does not ask. The second names the yes that it settles.
 - Read on 27 December, 5403 comments of SE: none would have been refused. But SE has no yes of the tool yet, only 10 send backs, all from the bot. So the real records prove little, and the rehearsals with real Git carry it.
 - The workflows write with the token of the job, so their comments are the bot's. A project that gives the merge a token of a person would have each result of the rule wait for them. No workflow of the tool does that.
