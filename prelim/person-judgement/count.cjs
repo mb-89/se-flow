@@ -57,6 +57,8 @@ function result(card, b) {
   const yes = said.filter((r) => !r.bad && r.tab === 'input').pop();
   if (!isBlessed(yes)) return [OPEN, 'E7 no yes to its design: it is judged as a design first'];
   if (!bless.standsFor(card.body, yes)) return [OPEN, 'E8 its design has changed since the yes: an agent says what changed'];
+  // A session let the design start, with no word of the person about this issue: they may have seen neither the design nor the result.
+  if (yes.by === 'session' && !answers.heard({ ...yes, tab: 'output' }, card.number)) return [PERSON, 'E11 a session said yes to its design, without a word of theirs about this issue: the result is the first they see'];
   const own = lines.filter((l) => l.shape === 'deviations' || (l.shape === 'choices' && String(l.text).startsWith(GAP)));
   if (own.length) return [OPEN, 'E9 green, the design blessed, and the worker departed from it or closed a gap: does that change what they said yes to?'];
   return [NOT, 'E10 built as the blessed design says, and green: a second agent reads it, and says where taste counts'];

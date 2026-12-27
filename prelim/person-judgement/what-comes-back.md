@@ -64,6 +64,7 @@ Bottom line: you get choices to make, and no results to confirm.
 
 - "Would still come" is the most it can be. Some of those questions may be answered already.
 - SE: #3030 #2985 #2717 #2712 #2627 #2618 #2541 come. #2564 goes to a worker first, and asks you something too. Parked are #2512 #2503 #2490 #2475.
+- That count is older than one rule: where a session said yes to the design without your word, the result comes to you. So #2914 and #2543 come too, which makes 9 at least; #2918 and #2904 are to be looked at.
 - The 13 of SE: six designs that ask nothing (#3029 #2906 #2834 #2634 #2622 #2559). Three with the mark "with a person" and no question (#2903 #2610 #2560). Four green results whose worker did something in another way than the design (#2918 #2914 #2904 #2543).
 - se-flow: #47 and #48.
 
@@ -95,6 +96,7 @@ The tool decides what it can prove. A second agent reads the rest. "Reader" belo
 - 112, you sent it back before. **You.** It answers your word.
 - 113, it is a step whose result you bless. **You, as the step says.**
 - 116, nobody let its design start. **It is judged as a design (C).**
+- 120, a session said yes to its design, with no word of yours about this issue. **You.** You may have seen neither the design nor the result. See "A yes that you never gave".
 - 117, its design changed since the yes. **Reader, as line 284.**
 - 119, an open point asks you. **You.** A text that is no row goes to a worker.
 - 121, the setting `by_rule`. **You.**
@@ -106,7 +108,7 @@ The tool decides what it can prove. A second agent reads the rest. "Reader" belo
 
 - It asks you to choose: you. First the reader takes out each question that a decision, the code or a sound default answers. The worker writes the answer as a row of Choices.
 - It asks nothing, and a word of yours asks for it: it starts. Such a word is your issue, a decision, or a requirement that says just this. The reader quotes it.
-- It asks nothing, you would notice it, and no word of yours asks for it: you.
+- It asks nothing, and you would notice something that no word of yours asks for: you, with that point.
 - It serves nothing, is red, or has a gap: worker.
 - You marked it, or you sent it or one of its group back: you.
 
@@ -117,6 +119,25 @@ The tool decides what it can prove. A second agent reads the rest. "Reader" belo
 - 326, 327, 346, 360, the hand-in does not fit its branch, or has no pull request: worker, then reader.
 - 294, 297 to 300, a yes that does not count: it is judged as one with no yes.
 - 358, 363, 377, GitHub or a setting does not let the tool merge: only your hand can do it. That is no judgement, so it is no issue in your list. The dispatcher tells you once for the project, not once for each issue.
+
+### A yes that you never gave
+
+On 23 December you asked whether agents could start issues that are not controversial without you. A session then entered a yes on some designs. Its comment says that you have not read the design, and promises: "The owner sees the result before it is taken."
+
+- So "blessed" does not always mean that you saw it. #2914 and #2543 of SE are two of these.
+- The promise holds. Such a result comes to you, whatever a reader says. Only you can take the promise back.
+- The record says `by: session`. A yes with your own words about this very issue counts as yours.
+- Today the tool breaks the promise where nobody sees the change: `judge()` accepts such a result by the rule (`src/merge.js`, line 120, and a test in `test/merge.test.js`). That must change too.
+
+### The measure tried on three issues of SE
+
+The integrator gave me these in short; I have not read them whole.
+
+- **#2543, completion in the editor.** Four small choices, four small departures, and a crash repaired. Nothing to judge. It comes to you once all the same, for the promise.
+- **#2914, the text that each agent reads.** Another heading and other words: nothing to judge. But DV3 adds to a rule that all your agents follow. Your design did not say it, so it comes to you, with this one point and not with all five.
+- **#2622, a project names its SE version.** It asks nothing, and names your decision DEC-4e. At first look it could start. But I read DEC-4e in SE (`ch5/i2/records.md`): a project "keeps an answers file". The design takes the answers from the documents, not from a stored file (CH1). So it leaves your decision, and comes to you with that point. The rest follows DEC-4e, but for a draft that is made where an answer is missing.
+
+What follows for the reader: a design that names your decision does not always keep it. The reader opens the decision, quotes your word, and names each thing that you would notice and that the word does not cover. One such thing is enough, and the issue comes to you with that point alone.
 
 ### Who says "it needs judgement"
 
@@ -145,6 +166,7 @@ Taste is yours. It counts, so it comes to you, where one of these holds:
 - A page looks different, and the design showed no picture, or the result does not look like it.
 - A text speaks in your name or to strangers: README, stories, principles, the title of a release.
 - A worker changed words or a page that you wrote or corrected yourself. Your edit was a decision.
+- A rule changes that your agents follow, or what they may do. The design did not say it.
 - A name is new that you will use each day: a command, a button, a tab. The design did not have it.
 
 It does not count where the result looks like the blessed picture, a message says the same in other words, or a text only follows the code. The reader adds a picture of the page, before and after, in each case.
@@ -187,7 +209,7 @@ It does not count where the result looks like the blessed picture, a message say
 
 | ID | Point | Problem | Needs | Why not you | Proposal | Disposition |
 | --- | --- | --- | --- | --- | --- | --- |
-| OP1 | Does a result that you can see go in without you, when it is built as you blessed it? | You would see it only afterwards. | decision | `A: yes, each one` or `B: yes, but for the four cases of taste` or `C: no, as today` | B: you keep what only you can judge. |  |
+| OP1 | Does a result that you can see go in without you, when it is built as you blessed it? | You would see it only afterwards. | decision | `A: yes, each one` or `B: yes, but for the cases of taste` or `C: no, as today` | B: you keep what only you can judge. |  |
 | OP2 | Does a design start without you, when it asks nothing and you would notice it? | Then nobody asks you once, not before and not after. | decision | `A: no, each such design comes to you once` or `B: yes, where a word of yours asks for it` | B: your word was the decision. No such word: it comes. |  |
 | OP3 | Where do you find what went in without you? | A list that nobody opens is no check. The cockpit is your design. | decision | `A: in the report of the dispatcher and in the retro` or `B: also in the cockpit, as one folded line on top of the list` | B: one line, such as "5 went in without you since yesterday". |  |
 | OP4 | How does it begin? | A wrong measure for designs costs more than one for results. | decision | `A: results first, designs after the next retro` or `B: both at once` | A: until then each thing that you notice had your yes once, as a design. |  |
