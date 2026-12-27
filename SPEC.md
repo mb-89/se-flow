@@ -444,9 +444,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   finds F37.b. The issue gets an open point (or an entry of `inherited` where it has no Design yet). An issue in work
   or sent back gets a comment, which its next hand-in keeps or answers (R4.d). A changed requirement does not bring a
   blessed issue back. Its state, its text and its bless stay, and it gets the same comment. The one who builds it
-  decides, and a row of Choices says so in the result, where the person reads it. With `--wording` only words changed:
-  a row in Versions, and the bless stands. With no option it lists the issues. The same change said again adds
-  nothing. A result that goes back names the open issues that wait for it; they keep their state. (UC5, UC6)
+  decides, and a row of Choices says so in the result, where the person reads it. So does each one who works on an
+  issue. They ask the person only where the change takes away something that the person said yes to. With `--wording`
+  only words changed: a row in Versions, and the bless stands. With no option it lists the issues. The same change
+  said again adds nothing. A result that goes back names the open issues that wait for it; they keep their state.
+  (UC5, UC6)
 - af. The person is answered on the issue itself, for they may read no session.
   - A comment of theirs on a waiting issue, or a note with their yes, is work: the round starts a session, which
     answers with `reply`. The answer changes no design and says that Send back does. A note that asks for something

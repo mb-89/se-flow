@@ -250,3 +250,36 @@ test('R5.ae: a result that goes back names the open issues that wait for it; a d
   const [say] = acts.steps({ ...acts.cardOf(issue(5, [L('wait-output')], { body: LONG })) }, 'merge fails', { text: 'It did not merge.', waiting: ['#12'] }).steps;
   assert.match(say.body.body, /It did not merge\.\n\nBuilt on it, and waiting: #12\./);
 });
+
+test('R5.ae: the note lets its worker decide: a row of Choices, and a question only for what the person said yes to', async () => {
+  for (const state of ['design', 'input-blessed', 'build', 'sent-back']) {
+    const w = world({ 5: { state } });
+    await w.tell({ what: WHAT });
+    const note = w.notes[5][0].body;
+    // The note as a chapter of the text, so that the check of a hand-in reads its row.
+    const row = note.split('\n').find((l) => /^\| OP\d+ \| Align with/.test(l));
+    const keeps = (r) => DESIGN.replace(/^(\| OP1 .*\n)/m, (l) => `${l}${r}\n`);
+    const p = points(keeps(row)).pop();
+    assert.strictEqual(p.needs, 'design', state);
+    assert.ok(!C.isQuestion(p), 'it does not ask the person');
+    assert.doesNotMatch(note, /only you can say|your yes/);
+    assert.match(p.proposal, /decide.*row of Choices.*Only where.*the person said yes to.*`decision`/);
+    // Kept as it is, or turned into a question to the person: both pass.
+    for (const r of [row, row.replace('| design |', '| decision |').replace(/It is yours[^|]*/, 'Ten rows or all rows ')]) {
+      assert.deepStrictEqual(template.gaps(keeps(r), 'wait-input'), [], state);
+      assert.deepStrictEqual(kept.gaps(acts.cardOf(w.store[5]), keeps(r), { comments: w.notes[5] }), [], state);
+    }
+  }
+});
+
+test('R5.ae: said again once the result waits, a change that its builder answered adds nothing', async () => {
+  const w = world({ 5: { state: 'build', body: LONG } });
+  await w.tell({ what: WHAT });
+  w.notes[5].push(owner(answers.marked('Handed in (wait-output).')));
+  for (const state of ['wait-output', 'wait-input']) {
+    w.store[5].labels = [{ name: 'se:package' }, { name: L(state) }];
+    const before = JSON.stringify([w.store, w.notes]);
+    assert.strictEqual((await w.tell({ what: WHAT }))[0].did, 'says it already', state);
+    assert.strictEqual(JSON.stringify([w.store, w.notes]), before);
+  }
+});
