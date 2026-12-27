@@ -103,7 +103,7 @@ ${needs}
 - A fault you find outside your card is lost if you only mention it. It fits an open card you know? \`node flow.html new
   --attach <number> <file>\` puts it there. Else write a card: \`node flow.html new work-item <file>\`. It is trivial, as the
   template means it? Write \`design_trivial: true\` and \`implementation_trivial: true\`, with the reason in row O3: it is ready at
-  once. Any other card waits in the backlog until the person plans it.
+  once, and a round may start it. Any other card is ready too, and its design starts once the person asks for it.
 - A bug of your own work you fix. It is neither a deviation nor an open point.
 - A deviation is a change from the Design you made and stand behind, with its why.
 - D2, D4 and D5 state facts: yes or no. D4 and D5 agree with the flags \`implementation_trivial\` and

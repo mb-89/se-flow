@@ -11,6 +11,8 @@ const ORDER = require('./order.js');
 const R = require('./ref.js');
 const { trusted } = require('./answers.js');
 const provisional = require('./provisional.js');
+const trivial = require('./template/trivial.js');
+const versions = require('./template/versions.js');
 
 // What the person's queue allows now (SPEC R6.b, R6.d): the one place that reads its two marks and the depth. The person
 // has the only slow step, so what workers make waits there. `waiting`: the cards that wait for the person, the
@@ -86,6 +88,10 @@ const filters = {
     const why = move.rework ? '' : broken(c);
     return why ? `its form is broken: ${why}; remedy: whoever wrote it repairs the text (node flow.html check <file>)` : null;
   },
+  // What an agent wrote is ready, and costs nothing until somebody asks for it (SPEC R2.b): a round starts its design where the person knows
+  // of it. They link it or mark it urgent; and a session that they send to it claims it by its number.
+  own_find: (c, ctx, move) => (move.from !== 'ready' || ctx.role === 'person' || ctx.lift || !newDesign(c, ctx, move) || !byAgent(c) || trivial.isTrivial(c.body) || ctx.planLinked || c.blocking.length || c.milestone != null ? null
+    : 'an agent wrote it, and no word of the person asks for it yet; remedy: the person links it into a plan, marks it urgent, or says that it starts: then a session claims it by its number'),
   // A step only: a card that a run stopped on has the mark too, and a session must take that one.
   with_person: (c, ctx) => (steps.isStep(c.body) && (c.marks.withPerson || steps.withYou(c.body, ctx.settings)) ? 'it is a step that is done with the person: the session they talk to claims it by its number' : null),
   review_ceiling: (c, ctx, move) => {
@@ -94,6 +100,9 @@ const filters = {
     return l.waiting + l.underWay + l.starting <= l.ceiling ? null : aboveCeiling(l);
   },
 };
+
+// Whether an agent wrote the card: its first version names the session or the run (src/acts.js create).
+const byAgent = (c) => { const t = versions.parse(c.body), first = t && t.rows.find((r) => r.v === 1); return !!first && t.by >= 0 && /^(session|run):/.test(String(first.cells[t.by] || '').trim()); };
 
 // Why the runner leaves the phase `to` (design or build) of a card to a session, or null.
 function forSession(c, to, settings) {
@@ -281,7 +290,8 @@ function order(opts) {
     return !why;
   });
   const back = out.filter((x) => x.held.id === 'review_ceiling');
-  const review = { waiting: l.waiting, underWay: l.underWay, held: back.length, why: back.length ? back[back.length - 1].held.why : '' };
+  const finds = out.filter((x) => x.held.id === 'own_find').map((x) => x.card.ref);
+  const review = { waiting: l.waiting, underWay: l.underWay, finds, held: back.length, why: back.length ? back[back.length - 1].held.why : '' };
   out.sort((a, b) => byRef(keyOf(a.card, ctx), keyOf(b.card, ctx)));
   return { role: ctx.role, queue: ctx.queue, order: go, held: out, broken: bad, review };
 }

@@ -58,7 +58,7 @@ function rules(t) {
     ...(flags.length ? [`${flags.join(', ')}: true or false.`] : []),
     ...(t.trivial ? [`Trivial means: ${t.trivial}. A card that is trivial says why in row O3.`] : []),
     'A list stands in its line: ["a", "b"].',
-    ...(keys.includes('blocked_by') ? ['blocked_by holds issues alone: "#12" or "owner/name#12".'] : []),
+    ...(keys.includes('blocked_by') ? ['blocked_by holds issues: "#12" or "owner/name#12"; or the word backlog, for a card that nobody starts now.'] : []),
     ...(keys.includes('where') ? ['where names files and folders that are there; one that the work makes says so: "src/x.js (new)".'] : []),
     ...((t.other || []).includes('Versions') ? [`Versions: each update adds a row; What changed has at most ${WORDS} words; By stays empty.`] : []),
     ...(t.chapters.length ? [`${first.length ? `A new card has the chapter ${first.join(', ')}` : 'A new card may have no chapter yet'}. Leave out each chapter whose work is not done: one with empty rows is refused.`,

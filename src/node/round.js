@@ -323,7 +323,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     await github.pool(closed, github.POOL, (c) => github.comments(repo, src.api, c));
     const fresh = (c) => noted(c).filter((x) => x.at > now() - HEARD_DAYS * 24 * 60 * MIN);
     const out = waiting.concat(closed).filter((c) => unanswered(c) || fresh(c).length).sort((a, b) => a.number - b.number);
-    for (const c of out) if (!had.includes(c.number) && fresh(c).length) did.push(`#${c.number} is blessed, with ${fresh(c).length} note${fresh(c).length > 1 ? 's' : ''}: ${fresh(c).map((x) => `${x.id} "${x.note.slice(0, 160)}"`).join('; ')}. A session answers: a note that asks for something becomes an issue in the backlog.`);
+    for (const c of out) if (!had.includes(c.number) && fresh(c).length) did.push(`#${c.number} is blessed, with ${fresh(c).length} note${fresh(c).length > 1 ? 's' : ''}: ${fresh(c).map((x) => `${x.id} "${x.note.slice(0, 160)}"`).join('; ')}. A session answers: a note that asks for something becomes an issue of its own.`);
     st.heard.cards = out.map((c) => c.number);
     st.heard.open = cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => c.number);
     return out;
@@ -517,6 +517,7 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     !noWork && shut && !(wrote && !wrote.sign_in && /sign-in/.test(shut)) ? `No run starts now, and sessions take the issues: ${shut}.` : '',
     apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
+    proposal.review.finds.length ? `${proposal.review.finds.length} issue(s) of agents are ready, and no round starts their design before the person asks for it: ${proposal.review.finds.slice(0, 10).map((r) => src.plan.short(r)).join(', ')}${proposal.review.finds.length > 10 ? ' and more' : ''}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
     unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
     ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST && !designs.gaps.has(c.number)).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word']), ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),

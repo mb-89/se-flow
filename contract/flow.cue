@@ -154,8 +154,8 @@ package flow
 }
 
 // The person's queue: the cards that wait, those a worker has now, how many designs the high mark (review_ceiling) holds
-// back, and why; no text where it holds none.
-#Review: {waiting: int, underWay: int, held: int, why: string}
+// back, and why; no text where it holds none. `finds`: the ready cards of agents whose design starts once the person asks for it.
+#Review: {waiting: int, underWay: int, finds?: [...#Ref], held: int, why: string}
 
 // The file <owner>__<name>.waiting.json, in lower case, beside the saved copy (src/node/cache.js): the cards that wait for the
 // person, as `waiting` counts them, at the time `read`. A program that shows their number reads it, and asks nobody.

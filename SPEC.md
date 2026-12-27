@@ -26,7 +26,7 @@ their cards.
 
 | Id | Use case | Who | Main steps |
 |---|---|---|---|
-| UC1 | Put work in | person, agent | Get the template; fill it in the page or with `new`; the tool checks it; it lands in the backlog or in a plan |
+| UC1 | Put work in | person, agent | Get the template; fill it in the page or with `new`; the tool checks it; it is ready, or in the backlog where its text says so |
 | UC2 | Plan | person | Link a card into a plan or a milestone; mark urgent; backlog a card; see the border of what is done |
 | UC3 | Pull work | agent, runner, person | `pull --as <role>`; get one card and the chapters to deliver; the claim names its owner |
 | UC4 | Push work | agent, runner, person | `push`; the tool checks the chapters of the target state; Git: branch, pull request |
@@ -57,10 +57,12 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   hand-in keeps `blocked_by` as it is, for it makes no link. In a checkout of the repository `new` also refuses a file
   or a folder in `where` that is not there, with the name that comes close; one that the work makes says `(new)`.
   (UC1)
-- b. A card with no plan link goes to the backlog. Only a person plans it out of the backlog. One case needs no plan:
-  an agent writes a card for what it found, and marks it trivial by the template's rule (`design_trivial` and
-  `implementation_trivial`), with the reason in row O3. That card is ready at once. The tool refuses the mark where it
-  can see that it does not hold. The person still blesses its design, and its output where they see the change. (UC1,
+- b. A new card is ready. It goes to the backlog only where its text says so: `blocked_by` has the word `backlog`. Only
+  a person takes a card out of the backlog. A card that an agent wrote names its session in its first version. No round
+  starts the design of such a card before the person knows of it: they link it into a plan, mark it urgent, or send a
+  session to it. One case needs no word of theirs: the agent marks it trivial by the template's rule (`design_trivial`
+  and `implementation_trivial`), with the reason in row O3. The tool refuses the mark where it can see that it does not
+  hold. The person still blesses its design, and its output where they see the change. (UC1,
   UC2)
 - c. A milestone is a card with no content of its own: it is met when everything it depends on is met. An
   iteration is one milestone. (UC2)
@@ -462,7 +464,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - af. The person is answered on the issue itself, for they may read no session.
   - A comment of theirs on a waiting issue, or a note with their yes, is work: the round starts a session, which
     answers with `reply`. The answer changes no design and says that Send back does. A note that asks for something
-    becomes an issue in the backlog. That issue quotes the note, and the answer names each line with its issue. A look
+    becomes an issue of its own. That issue quotes the note, and the answer names each line with its issue. A look
     for work (`waiting`) counts such a comment, but no issue that a worker gave back with a question.
   - A yes that has no effect yet says so once on its issue, and names what it waits for. A yes to work that was taken out
     of the base comes back to them.

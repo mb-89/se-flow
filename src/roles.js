@@ -34,10 +34,9 @@ const steps = {
     milestone: () => `an issue labelled ${def.github.milestone}; its dependencies are what it waits for`,
     fits_open: () => 'an open card of its subject, which a worker will still start; the person\'s new work goes on with the template',
     attach: (v, role) => (STOPS[role] ? `${tool('new')} with attach` : `${flow} new --attach <card> <file>`),
-    linked: () => 'a milestone or a card depends on it',
-    trivial: () => 'design_trivial and implementation_trivial are true, and row O3 says why; the person\'s own card is none',
+    says: () => 'its blocked_by has the word backlog: only where the person said so',
     backlog: () => `label ${def.states.find((s) => s.id === 'backlog').labels[0]}; only a person plans it out`,
-    ready: () => `label ${def.github.card}, no state label`,
+    ready: () => `label ${def.github.card}, no state label. A round starts the design of an agent's own find only where it is trivial, linked into a plan or urgent; the person may ask for it by its number`,
   },
   dispatcher: {
     started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${above}`,
@@ -98,7 +97,7 @@ Call ${tool('how')} with role agent, then claim nothing, change nothing, and sta
 1. ${tool('reply')} with the card gives you their words and the card. Look in the repository for what the answer rests on.
 2. ${tool('reply')} with the card and text: the answer first, in one sentence of simple English, then at most five more. They read it on a phone.
 Would their wish change the design or the result? Say in the text what would change, and that Send back with one word of theirs has it made: nobody makes it by your answer.
-Has the card "notes", which they wrote on lines of an output that they blessed? Their yes stands, and nobody else reads these. For each note: does it ask for something, a change or a rule for the future? Then ${tool('new')} puts it in as an issue of its own, for the backlog, which quotes the note and names the card and the line. Does it ask why? Then answer it. Your text names each line, with the number of its issue or with the answer.
+Has the card "notes", which they wrote on lines of an output that they blessed? Their yes stands, and nobody else reads these. For each note: does it ask for something, a change or a rule for the future? Then ${tool('new')} puts it in as an issue of its own, which quotes the note and names the card and the line. Does it ask why? Then answer it. Your text names each line, with the number of its issue or with the answer.
 Do you not know it? Say so, and what would settle it. Then send one line to the integrator's session, ${me}, and end.`,
   worker: (repo, { card, phase, me }) => `You are the worker agent (.claude/agents/worker.md) for ${repo}#${card}, phase ${phase}. The integrator's session is
 ${me}: report to it.`,

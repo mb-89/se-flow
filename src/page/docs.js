@@ -90,7 +90,7 @@ const MARKUP = `
 <p class="note">Each arrow is one transition: the act, who may do it, and its guard. An issue that fails its checks is never skipped: the tool sends it back for rework, so the pool only holds issues that pass. Only an issue that waits for a person can be parked, and only by a person.</p>
 
 <h2>3. Putting work in</h2>
-<div class="panel"><figure><svg id="f-put" role="img" aria-label="How a new issue or milestone is checked against its template and lands in the backlog or in a plan"></svg></figure></div>
+<div class="panel"><figure><svg id="f-put" role="img" aria-label="How a new issue or milestone is checked against its template and is ready, or lands in the backlog"></svg></figure></div>
 <p class="note">The template comes first, so neither a person nor an agent works by trial and error. A milestone is met when everything it depends on is met; an iteration is one milestone.</p>
 
 <h2>4. Pulling work out</h2>

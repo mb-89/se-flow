@@ -6,15 +6,18 @@ const B = require('./body.js');
 const R = require('./ref.js');
 
 const NONE = /^(none|n\/a|[-–])$/i;
+// The one word among them that is no issue: who writes it says that the new card goes to the backlog. It counts at the birth of the card; after that its label does.
+const BACKLOG = /^backlog$/i;
 // An id of a card, like ER1.4 or UL6.1b.
 const ID = /^[A-Z][A-Z0-9]*\d(?:[.-][A-Za-z0-9]+)*$/;
-// { refs, ids, loose }: the issues it names, each once, as refs; the ids of cards; and each other text, whole: a sentence is no
+// { refs, ids, loose, backlog }: whether it says backlog, and the issues it names, each once, as refs; the ids of cards; and each other text, whole: a sentence is no
 // list of blockers. A list has its commas, or its spaces where it holds nothing but refs and ids.
 function named(body, home) {
   const v = B.front(body).fields.blocked_by;
+  const all = [].concat(v == null ? [] : v).flatMap((y) => String(y).split(',')).map((y) => y.trim()).filter((y) => y && !NONE.test(y));
   const out = { refs: [], ids: [], loose: [] };
   const isRef = (x) => { try { return R.ref(x, home); } catch (e) { return ''; } };
-  for (const part of [].concat(v == null ? [] : v).flatMap((y) => String(y).split(',')).map((y) => y.trim()).filter((y) => y && !NONE.test(y))) {
+  for (const part of all.filter((y) => !BACKLOG.test(y))) {
     const words = part.split(/\s+/);
     const known = words.filter((w) => isRef(w) && (/#/.test(w) || words.length === 1));
     out.refs.push(...known.map(isRef));
@@ -23,7 +26,7 @@ function named(body, home) {
     else out.loose.push(part);
   }
   for (const k of Object.keys(out)) out[k] = [...new Set(out[k])];
-  return out;
+  return { ...out, backlog: all.some((y) => BACKLOG.test(y)) };
 }
 
 // The blockers of a card's text that hold it by no link: { open: what `linked` (refs) lacks and `isOpen(ref)` says is open,
