@@ -1,7 +1,7 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (outbox.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (outbox.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
@@ -11,6 +11,7 @@ const { reviewLines } = require('./lines.js');
 const BLESS = require('./act-bless.js');
 const SEND_BACK = require('./act-send-back.js');
 const { PARK, UNPARK } = require('./act-park.js');
+const { makeAnswer, noSummary } = require('./answer.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
@@ -2227,7 +2228,7 @@ function startCockpit() {
     const cc = ccache.get(k);
     const sum = wi ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments);
     const replies = repliesEl(k);
-    if (!wi && !box) sum.prepend(el('p', { class: 'none summary', text: 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.' }));
+    if (!wi && !box) sum.prepend(el('p', { class: 'none summary', text: noSummary(tab) }));
     // Without a summary there is nothing to bless: the row keeps Send back, Park and Comment.
     d.dataset.noSummary = wi || box ? '' : '1';
     p.dataset.loaded = '1';
@@ -2277,7 +2278,7 @@ function startCockpit() {
         if (a === BLESS && wait) { b.setAttribute('aria-disabled', 'true'); b.title = wait; }
         b.addEventListener('click', () => {
           if (b.getAttribute('aria-disabled') === 'true') { msg.textContent = b.title; return; }
-          return a.record ? answer(k, a.id, ta, msg, bar) : parkItem(k, a, msg, bar);
+          return a.record ? answer(k, a, ta, msg, bar) : parkItem(k, a, msg, bar);
         });
       }
       bar.append(b);
@@ -2358,6 +2359,8 @@ function startCockpit() {
     const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s || ''));
     return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
   }
+  // What the person gave, as a refusal, a question or an entry of the outbox: answer.js. What the screen does with it stands here.
+  const gave = makeAnswer({ review, tabOf, hasSummary: (issue, tab) => !!extractSummary(issue.body_html, tab), builtOn: (k) => builtOn(k) || [] });
   // ui (Swipe, CP1.13): { ask(text), refused(waits), back(note) } take the place of the row's bubble, fold and move.
   const reading = new Set();       // the cards whose answer waits for the read before it: a second tap is the same answer
   async function answer(k, act, ta, msg, buttons, ui) {
@@ -2371,42 +2374,24 @@ function startCockpit() {
     const panel = d0 && d0.open && $('.panel', d0);
     const shown = ui ? swNow.o : panel && panel.dataset.loaded === '1' && drawn.get(panel);
     if (shown) opened.set(k, shown);
-    // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
-    const seen = (opened.get(k) || { issue: issues.get(k) }).issue || {};
-    const ls = review.linesOf(k, seen);
-    const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
-    // A decision that names no other option is changed by the words of the person alone.
-    const mute = review.mute(k, seen);
-    const lineSent = Object.keys(ls.ans).some((id) => ls.ans[id] === 'send-back' && !mute.includes(id));
-    let changes = text;
-    if (act === 'bless') try { changes = FORWARD.split(text).text; } catch (e) { msg.textContent = e.message; return; }
-    if (act === 'bless' && (changes || notes.length)) act = 'bless-with-changes';
-    // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
-    if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
+    const asked = gave.asks(act, k, (opened.get(k) || { issue: issues.get(k) }).issue || {}, text, !!ui);
+    if (asked && asked.refusal) { msg.textContent = asked.refusal; return; }
+    // The bubble opens with the cursor in it. Nothing is written.
+    if (asked) {
       msg.textContent = '';
-      const no = mute.filter((id) => ls.ans[id] === 'send-back');
-      const why = no.length ? no.join(', ') + ' names no other option: say what you want in its place, then Send back again.' : '';
-      if (ui) ui.ask(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
-      else if (d0) openBubble(d0, why || 'Type the reason for the send back, then press Send back again.');
+      if (ui) ui.ask(asked.question);
+      else if (d0) openBubble(d0, asked.question);
       return;
     }
     let o;
     reading.add(k);
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; } finally { reading.delete(k); }
     if (!o) return;
-    const n = o.issue.number;
-    const tab = tabOf(o.issue);
-    const wi = SEChecks.isWorkItem(o.issue.body);
-    const la = review.lineOpts(k, o.issue, act);
-    if (la.waits.length) {
-      if (ui) ui.refused(la.waits, o.issue);
-      else if (d0) { d0.open = true; drawActs(d0, true); }
-      msg.textContent = review.waitText(k, o.issue, la.waits);
-      return;
-    }
-    if (!wi && (act === 'bless' || act === 'bless-with-changes') && !extractSummary(o.issue.body_html, tab)) {
-      if (d0) { d0.dataset.noSummary = '1'; drawActs(d0, true); }
-      msg.textContent = 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.';
+    const { entry, waits, refusal } = gave.entry(act, k, o, text);
+    if (refusal) {
+      if (waits && ui) ui.refused(waits, o.issue);
+      else if (d0) { if (waits) d0.open = true; else d0.dataset.noSummary = '1'; drawActs(d0, true); }
+      msg.textContent = refusal;
       return;
     }
     // Read before the buttons go off: a browser may take the focus from a button that goes off.
@@ -2422,7 +2407,7 @@ function startCockpit() {
     const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
-    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) || [] : [], tab, sha: sha256(o.issue.body), given: o.issue.updated_at }, o.issue.title);
+    const going = enqueue(entry, o.issue.title);
     msg.textContent = '';
     ta.value = '';
     if (swTop === k) swGo(null);
@@ -2459,7 +2444,7 @@ function startCockpit() {
     let going;
     inPlace(() => {
       if (d0) { d0.open = false; closeBubble(d0, false); }
-      going = enqueue({ k, repo: i._repo, number: i.number, act: act.entry, tab: tabOf(i), sha: sha256(i.body), given: i.updated_at }, i.title);
+      going = enqueue(gave.mark(act, k, i._repo, i), i.title);
       if (on && swTop === k) swGo(null);
       render();
     });
@@ -2657,7 +2642,7 @@ function startCockpit() {
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); drawSwipe(); return; }
       return parkItem(k, PARK, swEl.msg, swEl.acts, swUi);
     }
-    return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
+    return answer(k, ROW_ACTS.find((a) => a.id === act), swEl.text, swEl.msg, swEl.acts, swUi);
   }
   swEl.acts.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b) swAct(b.dataset.act); });
   // A line answered on the card changes what Bless waits for.
