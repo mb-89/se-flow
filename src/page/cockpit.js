@@ -1,7 +1,7 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (outbox.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (outbox.js, entries.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
@@ -12,6 +12,7 @@ const BLESS = require('./act-bless.js');
 const SEND_BACK = require('./act-send-back.js');
 const { PARK, UNPARK } = require('./act-park.js');
 const { makeAnswer, noSummary } = require('./answer.js');
+const { makeEntries } = require('./entries.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
@@ -2659,30 +2660,18 @@ function startCockpit() {
     if (a) { e.preventDefault(); swAct(a.id); }
   });
   // ---------- The answers on their way: the outbox (src/page/outbox.js, SPEC R5.l) ----------
-  const waitState = (tab) => (tab === 'output' ? 'wait-output' : 'wait-input'), waitLabel = (tab) => LABEL[waitState(tab)];
-  // What an entry writes, and the labels it moves the card by.
-  const actOf = (e) => ROW_ACTS.find((a) => a.entry === e.act);
-  function planOf(e) { const from = waitLabel(e.tab); return Object.assign({ from }, actOf(e).plan(e, from)); }
+  // What an entry is, what it writes, and how the browser keeps the list of them: entries.js.
+  const { planOf, hasRecord, waitState, ...entries } = makeEntries({ acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text) });
   function move(e) {
     overrides.set(e.k, Object.assign(planOf(e).ov, { id: e.id }));
-    if (actOf(e).record) proof.set(e.k, ownProof());
+    if (hasRecord(e.act)) proof.set(e.k, ownProof());
   }
   // The proof of an answer that the page itself gave: its record is not read yet.
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
-  // The acts that write a label and no record, by their names in the outbox.
-  const NO_RECORD = ROW_ACTS.filter((a) => !a.record).map((a) => a.entry);
   // An answer that met a fault of GitHub: the top of the page says so until it is over.
   function overLate(e) { if (banner.dataset.kind === 'late' && !outbox.list().some((x) => x.late && x.id !== e.id)) setBanner(''); }
   const outbox = OUTBOX.makeOutbox({
-    // An earlier page wrote acts that this one has no more.
-    read: () => loadJson(KEY.outbox, []).filter(actOf).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
-    // With no room for all, those that it holds already stay, and one that is over goes.
-    write: (l) => {
-      if (store(KEY.outbox, JSON.stringify(l))) return true;
-      const had = new Set(loadJson(KEY.outbox, []).map((e) => e.id));
-      store(KEY.outbox, JSON.stringify(l.filter((e) => had.has(e.id))));
-      return false;
-    },
+    read: entries.read, write: entries.write,
     now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
     over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
   });
@@ -2733,7 +2722,7 @@ function startCockpit() {
       if (results.has(r.id)) continue;
       results.set(r.id, r);
       const mine = outbox.mine(r.id), hidden = (overrides.get(r.k) || {}).id === r.id;
-      if (r.ok && mine) { if (!NO_RECORD.includes(r.act)) review.forget(r.k); opened.delete(r.k); }
+      if (r.ok && mine) { if (hasRecord(r.act)) review.forget(r.k); opened.delete(r.k); }
       if (!r.ok && (mine || hidden || !r.seen)) { comeBack(r); if (!r.seen) said.push(r.id); }
       outbox.hear(r.id, fromOther(r));
     }
@@ -2798,7 +2787,7 @@ function startCockpit() {
       if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
       // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
       if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return stays({ wait: true }); }
-      if (e.sent && !NO_RECORD.includes(e.act)) {
+      if (e.sent && hasRecord(e.act)) {
         setBanner(e.title + ': your answer is written, but the label change failed: ' + x.message + '. The page tries again.', 'error');
         return stays({ later: true });
       }
@@ -2812,7 +2801,7 @@ function startCockpit() {
       return back('Not written: ' + x.message + '.');
     }
     function done() {
-      if (!NO_RECORD.includes(e.act)) review.forget(k);
+      if (hasRecord(e.act)) review.forget(k);
       opened.delete(k);
       saveSoon();
       return { ok: true };
@@ -2834,11 +2823,11 @@ function startCockpit() {
   async function askedAgain(path, e) {
     let events = [];
     for (let p = path + '/events?per_page=100'; p;) { const r = await gh(p, { short: true }); events = events.concat(r.data); p = nextLink(r.link); }
-    const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
+    const sets = setsOf(events, waitState(e)), at = e.given || e.seen;
     return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
   }
   function enqueue(x, title) {
-    const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
+    const e = entries.make(x, title, Date.now());
     move(e);
     renderSoon();
     return outbox.add(e);
