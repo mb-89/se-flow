@@ -1,5 +1,5 @@
-# A release of se-flow (PLAN.md "Versions"): a tag vX.Y.Z builds flow.html, checks it like every pull request
-# and against the contract, refuses a tag whose version step is smaller than the contract's change asks
+# A release of se-flow (PLAN.md "Versions"), in two steps. A push to the branch `release` runs every test (battery.yml, SPEC R10.b), before there is
+# a tag. Then a tag vX.Y.Z on that commit builds flow.html, runs every test once more, checks it against the contract, refuses a tag whose version step is smaller than the contract's change asks
 # (contract/step.js), and attaches flow.html to the release. Then Pages hosts it under release/.
 name: release
 on:
@@ -31,8 +31,8 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           curl -fsSL https://github.com/cue-lang/cue/releases/download/v0.11.1/cue_v0.11.1_linux_amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" cue
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Build and test
-        run: npm test
+      - name: Build, and run every test
+        run: npm test -- --every
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
           FLOW_PAGE_TESTS: required

@@ -1,5 +1,5 @@
 # The full battery of se-flow: every test, the contract and the start on Windows. It runs for a release only: on a push to the
-# branch release (the person, 27 December 2026). release.yml refuses a tag whose commit has no green battery.
+# branch release, where run-tests.js takes the ask for every test (SPEC R10.b; the person, 27 December 2026). release.yml refuses a tag whose commit has no green battery.
 name: battery
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
         run: |
           starts() { node -e "require('playwright').chromium.launch().then(async (b) => { await b.newPage(); await b.close(); })"; }
           starts || { "$NODE_PATH/.bin/playwright" install-deps chromium && starts; }
-      - run: node build.js && node run-tests.js test/page/run.cjs
+      - run: node build.js && node run-tests.js --every test/page/run.cjs
         env:
           # Without Playwright the page tests fail here instead of skipping.
           FLOW_PAGE_TESTS: required
@@ -58,7 +58,7 @@ jobs:
         run: |
           curl -fsSL https://github.com/cue-lang/cue/releases/download/v0.11.1/cue_v0.11.1_linux_amd64.tar.gz | tar -xz -C "$RUNNER_TEMP" cue
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - run: npm test
+      - run: npm test -- --every
         env:
           FLOW_CUE: required
       # The contract (PLAN.md "Contracts between repositories"): its examples against the build, each answer vetted.

@@ -1,16 +1,21 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (outbox.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (sending.js, with outbox.js, entries.js, claim.js, send.js and results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const { listTable } = require('./list.js');
 const LINKS = require('./links.js');
+const { reviewLines } = require('./lines.js');
+const BLESS = require('./act-bless.js');
+const SEND_BACK = require('./act-send-back.js');
+const { PARK, UNPARK } = require('./act-park.js');
+const { makeAnswer, noSummary } = require('./answer.js');
+const { makeSending, KEPT } = require('./sending.js');
+const { CHANGED } = require('./send.js');
+const { inFront } = require('./results.js');
 const { guardTaps } = require('./aim.js');
-const ACTS = require('../acts.js');
-const FORWARD = require('../forward.js');
-const TRAVEL = require('../travel.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
 const REPLIES = require('./replies.js');
@@ -27,12 +32,10 @@ const { planDone } = require('./plan-done.js');
 const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
-const OUTBOX = require('./outbox.js');
-const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
-const { forHuman, reviewOf, setsOf } = require('../card.js');
-const { firstOf, NOT_SAID } = require('../provisional.js');
+const { forHuman, reviewOf } = require('../card.js');
+const { firstOf } = require('../provisional.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
@@ -112,8 +115,11 @@ function startCockpit() {
   // Each repository is asked every 10 s by default; with several, the asks are spread evenly over that time.
   const DEFAULT_POLL_S = 10;
   const { STATES, ANSWERED } = SEChecks;
-  const AFTER = { input: { 'bless': LABEL['input-blessed'], 'bless-with-changes': LABEL['input-blessed'], 'send-back': LABEL['sent-back'] },
-                  output: { 'bless': LABEL['done'], 'bless-with-changes': LABEL['done'], 'send-back': LABEL['sent-back'] } };
+  // The acts of a row, in their order. Bless and Send back answer a line too.
+  const ROW_ACTS = [BLESS, SEND_BACK, PARK, UNPARK], LINE_ACTS = [BLESS, SEND_BACK];
+  const SAID = Object.assign({}, ...ROW_ACTS.map((a) => a.said));
+  // How the record of a person's answer reads, or ''.
+  const saidOf = (a) => (['input', 'output'].includes(a.tab) && SAID[a.act]) || '';
 
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   // #repos=: what the link names; null without one.
@@ -697,13 +703,11 @@ function startCockpit() {
   }
   // While GitHub cannot be asked: what becomes of the answers that the person gives. Where the browser cannot keep them, always.
   function sayKept() {
-    const n = ['paused', 'offline'].includes(banner.dataset.kind) ? outbox.list().length : 0, was = $('.kept', banner);
-    const loose = outbox.unkept(), text = loose ? ' This browser has no room to keep your ' + (loose === 1 ? 'answer' : 'answers') + ': leave the page open until ' + (loose === 1 ? 'it is' : 'they are') + ' sent.' : n ? (n === 1 ? ' ' + KEPT : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
+    const kept = outbox.kept(['paused', 'offline'].includes(banner.dataset.kind)), text = kept && ' ' + kept, was = $('.kept', banner);
     if (was && was.textContent === text) return;
     if (was) was.remove();
     if (text) banner.append(el('span', { class: 'kept', text }));
   }
-  const KEPT = 'Your answer is kept, and goes out by itself.';
   // The row of a card whose answer did not go out at the first try says the same, until it is out.
   function signKept(d, kept) {
     const m = $('.msg', d);
@@ -868,7 +872,7 @@ function startCockpit() {
     placed.clear();
     ranked.forEach(([i, c], n) => placed.set(i._key, { rank: n + 1, c }));
     nextKey = (ranked.find(([i, c]) => c.q === 'buffer' && turn.has(i._key)) || [{}])[0]._key;
-    const shown = new Set(), kept = new Set(outbox.list().filter((e) => e.held).map((e) => e.k));
+    const shown = new Set(), kept = outbox.held();
     // A number that is not whole yet says so: 25+.
     const lacking = !allRead() || unjudged > 0;
     for (const g of table.groups(ranked.map(([i]) => i), lacking || pending > 0)) {
@@ -1067,7 +1071,7 @@ function startCockpit() {
         now.says = says;
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + (saidOf(a) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
           a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
@@ -1391,9 +1395,9 @@ function startCockpit() {
         }
       }
     }
-    const mine = personAnswers(comments).filter((a) => HUMAN[a.tab] && HUMAN[a.tab][a.act]);
+    const mine = personAnswers(comments).filter(saidOf);
     const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
-      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text, who: whose(r, 'Your action'), note: r.by === 'session' ? 'What the session wrote' : 'Your note' }));
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: saidOf(r), by: '', what: r.text, who: whose(r, 'Your action'), note: r.by === 'session' ? 'What the session wrote' : 'Your note' }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
@@ -1477,41 +1481,11 @@ function startCockpit() {
   // A work item opens on the Bottom line chapter the page generates from the body: the status bar, one table of the
   // lines to answer, then each chapter's bottom line. The four chapters follow, folded. The rows come from the raw
   // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
-  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
-  // note are for the text the person read: with another text of the line, they are gone.
-  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
+  // The lines, and the person's answers to them: lines.js.
+  const review = reviewLines({ labelsOf, isProvisional, recordsOf: (repo) => recordsOf(repo), repoOf: (k) => repoOfKey(k) });
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
-  const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
-  function linesOf(k, issue) {
-    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), body: null, says: {} });
-    const ls = lineState.get(k);
-    if (ls.body !== issue.body) {
-      const says = SEChecks.sayings(issue.body);
-      for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
-      Object.assign(ls, { body: issue.body, says, asked: false });
-    }
-    return ls;
-  }
-  // The lines of an issue's review and the lines that keep Bless greyed out.
-  function reviewed(repo, issue) {
-    const review = reviewOf(labelsOf(issue));
-    return SEChecks.bottomLine(SEChecks.workItem(issue.body), review, review === 'implementation' ? [] : RECORDS.missing(issue, issue.body, recordsOf(repo)));
-  }
-  const wiLines = (k, issue) => reviewed(repoOfKey(k), issue).lines;
-  // A decision of a provisional build is kept, or changed to its other option, with one tap. Where it names no other, the person says what they want.
-  const isDecision = (l, issue) => l.shape === 'choices' && isProvisional(issue);
-  const otherOf = (l) => (l.instead && l.instead.trim() !== NOT_SAID ? l.instead : '');
-  // Why Bless waits: for lines that have no answer, and for those that the person sent back.
-  function waitText(k, issue, waits) {
-    const { ans } = linesOf(k, issue);
-    const sent = waits.filter((id) => ans[id] === 'send-back'), none = waits.filter((id) => !sent.includes(id));
-    const own = wiLines(k, issue).filter((l) => isDecision(l, issue)).map((l) => l.id);
-    const [bless, back] = waits.every((id) => own.includes(id)) ? ['keep', 'change'] : ['bless', 'send back'];
-    return [none.length ? 'Waits for ' + none.join(', ') + ': ' + bless + ' or ' + back + ' each line first.' : '',
-      sent.length ? 'You ' + (back === 'change' ? 'change ' : 'send back ') + sent.join(', ') + ': press Send back for the whole issue, or ' + bless + ' ' + (sent.length > 1 ? 'them' : 'it') + '.' : ''].filter(Boolean).join(' ');
-  }
-  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(k, issue), linesOf(k, issue).ans); }
+  const lineSaid = (act) => (LINE_ACTS.some((a) => a.id === act) ? SAID[act] : act);
   // A decision record as the project wrote it: its heading, then its bullets.
   function recordText(r) {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
@@ -1562,7 +1536,7 @@ function startCockpit() {
     return box;
   }
   function lineRow(k, d, l, last, issue, plain) {
-    const st = linesOf(k, issue);
+    const st = review.linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
@@ -1571,13 +1545,13 @@ function startCockpit() {
       el('span', { class: 'ltext', text: l.kind !== 'point' ? l.question : l.fate ? l.text + ': ' + l.fate : l.text }));
     const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the issue.' });
     ta.value = st.notes[l.id] || '';
-    ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
+    ta.addEventListener('input', () => review.write(st, l.id, ta.value));
     const bubble = el('div', { class: 'bubble', role: 'group', 'aria-label': 'Comment on ' + l.id },
       el('label', { class: 'bubble-head', for: 'ln-text-' + id, text: 'Your comment on ' + l.id }), ta, el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
     bubble.hidden = !(l.id in st.notes);
     const acts = el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer on ' + l.id });
-    const own = isDecision(l, issue);
-    for (const [act, label] of [['bless', own ? 'Keep' : 'Bless'], ['send-back', own ? 'Change' : 'Send back'], ['comment', 'Comment']]) {
+    const own = review.isDecision(l, issue);
+    for (const [act, label] of [...LINE_ACTS.map((a) => [a.id, own ? a.own : a.name]), ['comment', 'Comment']]) {
       const b = el('button', { type: 'button', 'data-act': act, text: label });
       if (act === 'comment') b.setAttribute('aria-expanded', String(!bubble.hidden));
       else b.setAttribute('aria-pressed', String(st.ans[l.id] === act));
@@ -1586,18 +1560,17 @@ function startCockpit() {
     const showBubble = (on, focus) => {
       bubble.hidden = !on;
       $('[data-act="comment"]', acts).setAttribute('aria-expanded', String(on));
-      if (on) { if (!(l.id in st.notes)) st.notes[l.id] = ''; if (focus) ta.focus(); }
-      else if (!st.notes[l.id]) delete st.notes[l.id];
+      review.box(st, l.id, on);
+      if (on && focus) ta.focus();
     };
     acts.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       if (b.dataset.act === 'comment') { showBubble(bubble.hidden, true); if (bubble.hidden) b.focus(); return; }
       // The page may hold a newer text by now: the answer is for the one this row shows.
-      linesOf(k, issue);
-      // A second click on a pressed answer takes it back.
-      if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
-      if (own && !otherOf(l) && st.ans[l.id] === 'send-back') showBubble(true, true);
+      review.linesOf(k, issue);
+      review.press(st, l.id, b.dataset.act);
+      if (own && !review.otherOf(l) && st.ans[l.id] === 'send-back') showBubble(true, true);
       for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
       drawActs(d, true);
     });
@@ -1607,13 +1580,13 @@ function startCockpit() {
       if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); showBubble(false); $('[data-act="comment"]', acts).focus(); }
     });
     const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, acts, bubble);
-    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: whose(last, 'Your last answer') + ': ' + (LINE_ACT[last.act] || last.act) + (last.note ? ' — ' + last.note : '') }), acts);
+    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: whose(last, 'Your last answer') + ': ' + lineSaid(last.act) + (last.note ? ' — ' + last.note : '') }), acts);
     sm.addEventListener('click', (e) => {
       if (e.target === sm && !bubble.contains(document.activeElement)) return;
       e.preventDefault();
       if (e.target.closest('.fold-btn')) ln.open = !ln.open;
     });
-    ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); if (ln.open) st.open.add(l.id); else st.open.delete(l.id); });
+    ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); review.fold(st, l.id, ln.open); });
     const det = lineDetail(l, d.dataset.repo, plain);
     det.id = 'ln-' + id;
     ln.append(sm, det);
@@ -1635,8 +1608,8 @@ function startCockpit() {
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
     const tab = tabOf(issue);
-    const review = reviewOf(labelsOf(issue));
-    const b = reviewed(d.dataset.repo, issue);
+    const kind = reviewOf(labelsOf(issue));
+    const b = review.reviewed(d.dataset.repo, issue);
     const doc = new DOMParser().parseFromString('<div id="r">' + (issue.body_html || '') + '</div>', 'text/html');
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
     // The list brings the text as it is written, and GitHub draws it only for the card itself: then a chapter shows it as written.
@@ -1644,7 +1617,7 @@ function startCockpit() {
     const whole = el('div', { class: 'ticket work-item' });
     // Where the text opens for the person (src/template/reader.js), only that, the questions and the choices stand open; all the rest waits behind one line.
     // A result that only points to its Overview shows that first: a warning there must stand beside Bless.
-    const chapters = review === 'design' ? ['Overview'] : READER.pointsAway(READER.openOf(issue.body, 'Implementation')) ? ['Overview', 'Implementation'] : ['Implementation'];
+    const chapters = kind === 'design' ? ['Overview'] : READER.pointsAway(READER.openOf(issue.body, 'Implementation')) ? ['Overview', 'Implementation'] : ['Implementation'];
     const opening = w.template.opening ? chapters.flatMap((name) => openingOf(all, issue, name)) : [];
     const folded = opening.length ? el('details', { class: 'fold for-builder', 'data-section': 'For the builder' }, el('summary', { text: 'For the builder: design, checks, versions' })) : null;
     const ticket = folded || whole;
@@ -1669,7 +1642,7 @@ function startCockpit() {
     const s = b.shares;
     const bar = el('div', { class: 'sbar', role: 'img', 'aria-label': s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' });
     for (const c of ['g', 'y', 'r']) { const x = el('span', { class: c }); x.style.width = s[c] + '%'; bar.append(x); }
-    top.append(el('p', { class: 'meta', text: (w.template.name === 'step' ? 'Result' : { both: 'Design and implementation', implementation: 'Implementation', design: 'Design' })[review] + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
+    top.append(el('p', { class: 'meta', text: (w.template.name === 'step' ? 'Result' : { both: 'Design and implementation', implementation: 'Implementation', design: 'Design' })[kind] + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
@@ -1680,9 +1653,7 @@ function startCockpit() {
     const beside = openRows(b.loose.filter((x) => OPEN_HEAD.test(x.list.toLowerCase())).map((x) => document.createTextNode(x.text.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))));
     if (folded && mine.length + beside.length) {
       // A question stands open once, for its options are part of what they read.
-      const st = linesOf(k, issue);
-      if (!st.asked) for (const l of mine) if (SEChecks.isQuestion(l)) st.open.add(l.id);
-      st.asked = true;
+      review.unfoldOnce(k, issue, mine.filter(SEChecks.isQuestion).map((l) => l.id));
       whole.append(el('div', { class: 'lines' }, ...mine.map((l) => lineRow(k, d, l, last[l.id], issue, true)), ...beside.splice(0)));
     }
     if (shown.length || beside.length) {
@@ -1766,28 +1737,9 @@ function startCockpit() {
   const SHAPE = 3;
   const STATE_DB = 'se-flow-state';
   const OLD_KEY = 'se-flow.cache';
-  const { stateDo } = STORE.open(STATE_DB);
-  // A browser may leave a question to its database without an answer for good, as Safari has done after a page came back from the
-  // background. Whatever an answer, a poll or the start of the page waits for ends after `ms`, and counts as refused: nobody can tell.
-  // Three seconds: a healthy database answers in some ms. While it is silent each question is still asked, but nobody waits for
-  // it; one that is answered in time ends the silence. act(store, late): late() says that nobody waits any more.
-  const DB_MS = pollFloorMs < 2000 && hash.has('db') ? Number(hash.get('db')) : 3000;
-  let dbSilent = false;
-  async function askDb(mode, act, ms = DB_MS) {
-    let from = Date.now(), late = dbSilent, t;
-    const asked = stateDo(mode, (st) => act(st, () => late)), heard = () => { dbSilent = late && Date.now() - from >= ms; };
-    asked.then(heard, heard);
-    const end = new Promise((ok, no) => {
-      const stop = () => {
-        // The browser had stopped the tab, and not the database: it has its time from now on.
-        if (!late && Date.now() - from > 2 * ms) { from = Date.now(); t = setTimeout(stop, ms); return; }
-        late = dbSilent = true;
-        no(new Error('the database of the browser does not answer'));
-      };
-      if (late) stop(); else t = setTimeout(stop, ms);
-    });
-    try { return await Promise.race([asked, end]); } finally { clearTimeout(t); }
-  }
+  // Only a test asks for a shorter time.
+  const DB_MS = pollFloorMs < 2000 && hash.has('db') ? Number(hash.get('db')) : STORE.MOST;
+  const { stateDo, askDb } = STORE.open(STATE_DB, DB_MS);
   const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
   // key -> the parts of its record as saved, compared by identity, and the mark of the save that wrote it. The page's own record
   // names the mark of each card: so a page sees which cards another tab has written since.
@@ -2019,7 +1971,7 @@ function startCockpit() {
     if ((st !== LABEL['wait-input'] && st !== LABEL['wait-output']) || !SEChecks.isWorkItem(i.body)) return null;
     const w = SEChecks.workItem(i.body);
     if (!w.order.length) return null;
-    i._shares = reviewed(i._repo, i).shares;
+    i._shares = review.reviewed(i._repo, i).shares;
     return i._shares;
   }
   const flowOf = (i) => links.flow(i._key);
@@ -2326,7 +2278,7 @@ function startCockpit() {
     const cc = ccache.get(k);
     const sum = wi ? buildWorkItem(k, d, o.issue, cc && cc.comments) : buildTicket(o.issue.body_html, tab, cc && cc.comments);
     const replies = repliesEl(k);
-    if (!wi && !box) sum.prepend(el('p', { class: 'none summary', text: 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.' }));
+    if (!wi && !box) sum.prepend(el('p', { class: 'none summary', text: noSummary(tab) }));
     // Without a summary there is nothing to bless: the row keeps Send back, Park and Comment.
     d.dataset.noSummary = wi || box ? '' : '1';
     p.dataset.loaded = '1';
@@ -2334,7 +2286,7 @@ function startCockpit() {
     drawActs(d, true);
     p.append(replies || '', newerEl(k), sum);
     const msg = $('.msg', d);
-    if (msg.textContent === UNSEEN) msg.textContent = '';
+    if (msg.textContent === BLESS.UNSEEN) msg.textContent = '';
     const block = writeBlock();
     if (block) msg.textContent = block;
     if (note) msg.textContent = note;
@@ -2343,8 +2295,6 @@ function startCockpit() {
   // ---------- The answer buttons and the comment bubble (CP1.5) ----------
   // Four buttons at the end of each row under "Waiting for you": Bless, Send back, Park (Unpark), Comment.
   // They are drawn again only when what they show changes, so a poll never takes the focus away.
-  // Bless waits until the text of the card is there (SPEC R5.m): on MVP, and in an opened row. A folded row shows no text by design.
-  const UNSEEN = 'Its text is not here yet: bless it once you see it.';
   function drawActs(d, show) {
     const bar = $('.row-acts', d);
     if (!show) {
@@ -2356,35 +2306,29 @@ function startCockpit() {
     const o = opened.get(k);
     const tab = tabOf(o ? o.issue : i || {});
     const parked = d.dataset.part === 'parked';
-    const noSum = d.dataset.noSummary === '1';
+    const noSummary = d.dataset.noSummary === '1';
     const block = writeBlock();
-    // A work item read in full: the lines that keep Bless greyed out (PS2.10 D2).
-    const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(k, o.issue) : [];
-    const unseen = d.open && $('.panel', d).dataset.loaded !== '1';
-    const wait = unseen ? UNSEEN : waits.length ? waitText(k, o.issue, waits) : '';
-    const sig = [tab, parked, noSum, !!block, wait].join('|');
+    const wait = BLESS.waits(review, k, o && o.issue, d.open && $('.panel', d).dataset.loaded !== '1');
+    const sig = [tab, parked, noSummary, !!block, wait].join('|');
     if (bar.dataset.sig === sig) return;
     const had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
     bar.dataset.sig = sig;
     bar.textContent = '';
     const ta = $('.answer-text', d);
     const msg = $('.msg', d);
-    const acts = [];
-    if (!noSum) acts.push(['bless', 'Bless']);
-    acts.push(['send-back', 'Send back'], parked ? ['unpark', 'Unpark'] : ['park', 'Park'], ['comment', 'Comment']);
-    for (const [act, label] of acts) {
-      const b = el('button', { type: 'button', 'data-act': act, text: label });
-      if (act === 'comment') {
+    for (const a of ROW_ACTS.filter((x) => x.shows({ parked, noSummary })).concat({ id: 'comment', name: 'Comment' })) {
+      const b = el('button', { type: 'button', 'data-act': a.id, text: a.name });
+      if (a.id === 'comment') {
         b.setAttribute('aria-expanded', String(!$('.bubble', d).hidden));
         b.setAttribute('aria-controls', $('.bubble', d).id);
         b.addEventListener('click', () => ($('.bubble', d).hidden ? openBubble(d) : closeBubble(d, true)));
       } else {
         if (block) b.disabled = true;
         // A greyed-out Bless keeps its tooltip: aria-disabled, not disabled, so the person reads which lines wait.
-        if (act === 'bless' && wait) { b.setAttribute('aria-disabled', 'true'); b.title = wait; }
+        if (a === BLESS && wait) { b.setAttribute('aria-disabled', 'true'); b.title = wait; }
         b.addEventListener('click', () => {
           if (b.getAttribute('aria-disabled') === 'true') { msg.textContent = b.title; return; }
-          return act === 'park' || act === 'unpark' ? parkItem(k, act === 'park', msg, bar) : answer(k, act, ta, msg, bar);
+          return a.record ? answer(k, a, ta, msg, bar) : parkItem(k, a, msg, bar);
         });
       }
       bar.append(b);
@@ -2465,24 +2409,8 @@ function startCockpit() {
     const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s || ''));
     return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
   }
-  const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
-                  output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
-  // The person's answers per line, for the record of an answer. A work item: Bless only when no line waits; the answer
-  // names each line (D2, D3). waits: the lines that keep a bless back.
-  function lineOpts(k, issue, act) {
-    if (!SEChecks.isWorkItem(issue.body)) return { waits: [] };
-    const all = wiLines(k, issue);
-    const ls = linesOf(k, issue);
-    if (act !== 'send-back') { const waits = SEChecks.blockers(all, ls.ans); if (waits.length) return { waits }; }
-    const lines = {}, notes = {};
-    for (const l of all) {
-      if (act !== 'send-back' || ls.ans[l.id]) lines[l.id] = ls.ans[l.id] || 'bless';
-      const other = isDecision(l, issue) && ls.ans[l.id] === 'send-back' && otherOf(l) ? 'Take the other option: ' + l.instead : '';
-      const note = (ls.notes[l.id] || '').trim() || other;
-      if (note) notes[l.id] = note;
-    }
-    return { waits: [], lines, notes };
-  }
+  // What the person gave, as a refusal, a question or an entry of the outbox: answer.js. What the screen does with it stands here.
+  const gave = makeAnswer({ review, tabOf, hasSummary: (issue, tab) => !!extractSummary(issue.body_html, tab), builtOn: (k) => builtOn(k) || [] });
   // ---------- Spoken words (SPEC R5.l): the last ones come a moment after the person stops ----------
   // They belong to the issue that they were spoken for. Where its box takes them no more, they are kept as its comment on MVP, and
   // the top of the page says so, with the words.
@@ -2492,12 +2420,12 @@ function startCockpit() {
     const box = f.closest('.ln'), id = box && box.dataset.line, mvp = f === swEl.text;
     const k = mvp ? swTop : (f.closest('[data-key]') || { dataset: {} }).dataset.key;
     if (!k) return null;
-    const waits = () => swDeck.some((i) => i._key === k), says = () => ((lineState.get(k) || {}).says || {})[id], was = says();
+    const waits = () => swDeck.some((i) => i._key === k), was = id ? review.says(k, id) : null;
     return { key: k, here: () => (mvp ? swTop === k : f.isConnected && waits()), late(words) {
       // The line was drawn anew meanwhile, and says the same: its note takes them.
-      if (id && was != null && waits() && says() === was) {
-        const ls = lineState.get(k), text = ls.notes[id] = plus(ls.notes[id], words);
-        for (const ta of document.querySelectorAll('[data-key="' + CSS.escape(k) + '"] .ln[data-line="' + CSS.escape(id) + '"] .answer-text')) ta.value = text;
+      const note = waits() ? review.add(k, id, was, words) : null;
+      if (note != null) {
+        for (const ta of document.querySelectorAll('[data-key="' + CSS.escape(k) + '"] .ln[data-line="' + CSS.escape(id) + '"] .answer-text')) ta.value = note;
         return;
       }
       const text = (id ? id + ': ' : '') + words;
@@ -2516,10 +2444,8 @@ function startCockpit() {
     const d0 = itemEls.get(k);
     // MVP has one box for all its issues: once another one is on screen, the words of this one are kept beside it.
     const away = () => !!ui && swTop !== k, words = () => (away() ? swTexts.get(k) || '' : ta.value);
-    const given = () => { const l = lineState.get(k) || { ans: {}, notes: {} }; return JSON.stringify([words(), l.ans, l.notes]); };
-    const box = !ui && ta.closest('.bubble'), shut = box && box.hidden;
-    let was = given();
-    const wentOn = () => given() !== was || (shut && !box.hidden), label = act === 'send-back' ? 'Send back' : 'Bless';
+    const sofar = () => gave.at(k, words(), !!ui || !ta.closest('.bubble').hidden);
+    let before = sofar();
     const tell = (note) => {
       const { title } = issues.get(k) || (opened.get(k) || { issue: {} }).issue;
       if (away()) { ui.back(k, title, note); return; }
@@ -2537,55 +2463,36 @@ function startCockpit() {
       const missing = await spoken;
       reading.delete(k);
       if (msg.textContent.startsWith('Waiting for your last')) msg.textContent = '';
-      if (missing || wentOn()) { tell('Nothing was sent: your last ' + (missing ? 'spoken words have not come yet: “' + missing + '”. Wait for them or type them' : 'words came after the tap. Read them') + ', then press ' + label + ' again.'); return; }
+      if (missing || gave.wentOn(act, before, sofar())) { tell('Nothing was sent: your last ' + (missing ? 'spoken words have not come yet: “' + missing + '”. Wait for them or type them' : 'words came after the tap. Read them') + ', then press ' + act.name + ' again.'); return; }
     }
     const text = words().trim();
     if (shown) opened.set(k, shown);
-    // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
-    const seen = (opened.get(k) || { issue: issues.get(k) }).issue || {};
-    const ls = linesOf(k, seen);
-    const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
-    // A decision that names no other option is changed by the words of the person alone.
-    const mute = SEChecks.isWorkItem(seen.body) ? wiLines(k, seen).filter((l) => isDecision(l, seen) && !otherOf(l) && !notes.includes(l.id)).map((l) => l.id) : [];
-    const lineSent = Object.keys(ls.ans).some((id) => ls.ans[id] === 'send-back' && !mute.includes(id));
-    let changes = text;
-    if (act === 'bless') try { changes = FORWARD.split(text).text; } catch (e) { msg.textContent = e.message; return; }
-    if (act === 'bless' && (changes || notes.length)) act = 'bless-with-changes';
-    // Send back needs a reason: the bubble opens with the cursor in it. Nothing is written.
-    if (act !== 'bless' && act !== 'bless-with-changes' && !text && !lineSent) {
+    const asked = gave.asks(act, k, (opened.get(k) || { issue: issues.get(k) }).issue || {}, text, !!ui);
+    if (asked && asked.refusal) { msg.textContent = asked.refusal; return; }
+    // The bubble opens with the cursor in it. Nothing is written.
+    if (asked) {
       msg.textContent = '';
-      const no = mute.filter((id) => ls.ans[id] === 'send-back');
-      const why = no.length ? no.join(', ') + ' names no other option: say what you want in its place, then Send back again.' : '';
-      if (away()) tell(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
-      else if (ui) ui.ask(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
-      else if (d0) openBubble(d0, why || 'Type the reason for the send back, then press Send back again.');
+      if (away()) tell(asked.question);
+      else if (ui) ui.ask(asked.question);
+      else if (d0) openBubble(d0, asked.question);
       return;
     }
     // A note for a text that the line has no more is gone by now: that is no word of the person.
-    was = given();
+    before = sofar();
     let o;
     reading.add(k);
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; } finally { reading.delete(k); }
     if (!o) return;
-    // The person went on with the answer while the issue was read, or opened the box for a word: nobody knows whether they are done.
-    // Nothing goes out, the words stay where they are, and the next tap sends all of them.
-    if (wentOn()) {
-      tell('Nothing was sent: you went on with your answer while the issue was read. Press ' + label + ' again when it is done.');
+    const more = gave.wentOn(act, before, sofar());
+    if (more) {
+      tell(more.refusal);
       return;
     }
-    const n = o.issue.number;
-    const tab = tabOf(o.issue);
-    const wi = SEChecks.isWorkItem(o.issue.body);
-    const la = lineOpts(k, o.issue, act);
-    if (la.waits.length) {
-      if (ui) ui.refused(la.waits, o.issue);
-      else if (d0) { d0.open = true; drawActs(d0, true); }
-      msg.textContent = waitText(k, o.issue, la.waits);
-      return;
-    }
-    if (!wi && (act === 'bless' || act === 'bless-with-changes') && !extractSummary(o.issue.body_html, tab)) {
-      if (d0) { d0.dataset.noSummary = '1'; drawActs(d0, true); }
-      msg.textContent = 'No summary: this ' + (tab === 'output' ? 'design output' : 'design input') + ' has no "For the person" section. Send it back.';
+    const { entry, waits, refusal } = gave.entry(act, k, o, text);
+    if (refusal) {
+      if (waits && ui) ui.refused(waits, o.issue);
+      else if (d0) { if (waits) d0.open = true; else d0.dataset.noSummary = '1'; drawActs(d0, true); }
+      msg.textContent = refusal;
       return;
     }
     // Read before the buttons go off: a browser may take the focus from a button that goes off.
@@ -2601,7 +2508,7 @@ function startCockpit() {
     const next = d0 && !d0.hidden ? rows[rows.indexOf(d0) + 1] : null;
     if (d0) { d0.open = false; closeBubble(d0, false); }
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
-    const going = enqueue({ k, repo: o.repo, number: n, act: act === 'send-back' ? act : 'bless', text, lines: la.lines, notes: la.notes, built: act === 'send-back' && tab === 'output' ? builtOn(k) || [] : [], tab, sha: sha256(o.issue.body), given: o.issue.updated_at }, o.issue.title);
+    const going = enqueue(entry, o.issue.title);
     msg.textContent = '';
     if (away()) swTexts.delete(k); else ta.value = '';
     if (swTop === k) swGo(null);
@@ -2626,7 +2533,8 @@ function startCockpit() {
   function sayAtTop(title, note) { if (note === CHANGED) sayLost({ title }); else setBanner(title + ': ' + note, 'error'); }
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
   // The row moves at once; a failed write puts it back with the reason.
-  async function parkItem(k, on, msg, buttons, ui) {
+  async function parkItem(k, act, msg, buttons, ui) {
+    const on = act === PARK;
     const i = issues.get(k) || (opened.get(k) || {}).issue;
     const d0 = itemEls.get(k);
     if (!i || reading.has(k)) return;
@@ -2638,7 +2546,7 @@ function startCockpit() {
     let going;
     inPlace(() => {
       if (d0) { d0.open = false; closeBubble(d0, false); }
-      going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body), given: i.updated_at }, i.title);
+      going = enqueue(gave.mark(act, k, i._repo, i), i.title);
       if (on && swTop === k) swGo(null);
       render();
     });
@@ -2756,11 +2664,11 @@ function startCockpit() {
   // Bless is greyed out while a line waits, as the row's Bless is (PS2.10), and until the text of the card is there.
   function swActs() {
     const o = swTop && swNow.o;
-    const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
+    const wait = BLESS.waits(review, swTop, o && o.issue, !o);
     const b = $('[data-act="bless"]', swEl.acts);
-    if (!o || waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = o ? waitText(swTop, o.issue, waits) : UNSEEN; }
-    else { b.removeAttribute('aria-disabled'); b.title = ''; }
-    if (o && swEl.msg.textContent === UNSEEN) swEl.msg.textContent = '';
+    if (wait) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    b.title = wait;
+    if (o && swEl.msg.textContent === BLESS.UNSEEN) swEl.msg.textContent = '';
     for (const x of swEl.acts.children) x.disabled = !!writeBlock();
   }
   // The card on screen and the next one: the issue once (for its HTML and the ETag the answer checks), and its comments
@@ -2778,7 +2686,7 @@ function startCockpit() {
           if (r.status !== 304) {
             opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
             // The list, out of sight now, may still show the text of before in an open row: a yes to a line there would look given to the new one.
-            if (itemEls.has(k) && itemEls.get(k).open && Object.keys((lineState.get(k) || { ans: {} }).ans).length) openPanel(k);
+            if (itemEls.has(k) && itemEls.get(k).open && review.given(k)) openPanel(k);
             saveSoon();
           }
         }
@@ -2796,7 +2704,7 @@ function startCockpit() {
   const swUi = {
     ask(text) { swComment(true); swEl.msg.textContent = text; swEl.text.focus(); },
     refused(waits, issue) {
-      swEl.msg.textContent = waitText(swTop, issue, waits);
+      swEl.msg.textContent = review.waitText(swTop, issue, waits);
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
     // The next card is on screen and stays: the top of the page says it, and the card has the words and the reason.
@@ -2825,8 +2733,8 @@ function startCockpit() {
     swEl.msg.textContent = '';
     if (act === 'bless') {
       const b = $('[data-act="bless"]', swEl.acts);
-      if (!o) { swEl.msg.textContent = UNSEEN; return; }
-      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(wiBlockers(k, o.issue), o.issue); return; }
+      if (!o) { swEl.msg.textContent = BLESS.UNSEEN; return; }
+      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(review.waits(k, o.issue), o.issue); return; }
     }
     if (act === 'comment') {
       swComment(swEl.reason.hidden);
@@ -2837,9 +2745,9 @@ function startCockpit() {
       if (reading.has(k)) return;
       swGo(null);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); drawSwipe(); return; }
-      return parkItem(k, true, swEl.msg, swEl.acts, swUi);
+      return parkItem(k, PARK, swEl.msg, swEl.acts, swUi);
     }
-    return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
+    return answer(k, ROW_ACTS.find((a) => a.id === act), swEl.text, swEl.msg, swEl.acts, swUi);
   }
   swEl.acts.addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (b) swAct(b.dataset.act); });
   // A line answered on the card changes what Bless waits for.
@@ -2851,173 +2759,50 @@ function startCockpit() {
     if (!swipeOn() || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     if (e.target.closest && e.target.closest('textarea, input, select')) return;
     // Up and down stay the page's scroll keys; Park is its button.
-    const a = { ArrowRight: 'bless', ArrowLeft: 'send-back' }[e.key];
-    if (a) { e.preventDefault(); swAct(a); }
+    // A browser that fills in a form sends events without a key.
+    const a = ROW_ACTS.find((x) => x.key && x.key === e.key);
+    if (a) { e.preventDefault(); swAct(a.id); }
   });
-  // ---------- The answers on their way: the outbox (src/page/outbox.js, SPEC R5.l) ----------
-  const waitState = (tab) => (tab === 'output' ? 'wait-output' : 'wait-input'), waitLabel = (tab) => LABEL[waitState(tab)];
-  // What an entry writes, and the labels it moves the card by.
-  function planOf(e) {
-    const opts = { text: e.text, lines: e.lines, notes: e.notes, built: e.built }, wait = waitLabel(e.tab);
-    const answered = (to) => ({ remove: [wait, PARKED].concat(to === LABEL.done ? [PROVISIONAL] : []), add: [to] });
-    return {
-      bless: () => ({ act: 'bless', opts, from: wait, ov: answered(AFTER[e.tab].bless) }),
-      'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),
-      later: () => ({ act: 'park', opts: {}, from: wait, ov: { remove: [], add: [PARKED] } }),
-      unpark: () => ({ act: 'park', opts: { off: true }, from: wait, ov: { remove: [PARKED], add: [] } }),
-    }[e.act]();
-  }
+  // ---------- The answers on their way (src/page/sending.js, SPEC R5.l) ----------
   function move(e) {
-    overrides.set(e.k, Object.assign(planOf(e).ov, { id: e.id }));
-    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, ownProof());
+    overrides.set(e.k, Object.assign(outbox.planOf(e).ov, { id: e.id }));
+    if (outbox.hasRecord(e.act)) proof.set(e.k, ownProof());
   }
   // The proof of an answer that the page itself gave: its record is not read yet.
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
-  // The acts that write a label and no record.
-  const NO_RECORD = ['later', 'unpark'];
-  // An answer that met a fault of GitHub: the top of the page says so until it is over.
-  function overLate(e) { if (banner.dataset.kind === 'late' && !outbox.list().some((x) => x.late && x.id !== e.id)) setBanner(''); }
-  const outbox = OUTBOX.makeOutbox({
-    // An earlier page wrote acts that this one has no more.
-    read: () => loadJson(KEY.outbox, []).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
-    // With no room for all, those that it holds already stay, and one that is over goes.
-    write: (l) => {
-      if (store(KEY.outbox, JSON.stringify(l))) return true;
-      const had = new Set(loadJson(KEY.outbox, []).map((e) => e.id));
-      store(KEY.outbox, JSON.stringify(l.filter((e) => had.has(e.id))));
-      return false;
+  const outbox = makeSending({
+    acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text), db: askDb,
+    lock: navigator.locks ? (how, f) => navigator.locks.request(KEY.outbox, how, f) : null, me: () => me, now: () => Date.now(), pausedUntil: () => pausedUntil,
+    // Only a test asks for a shorter time.
+    claimMs: pollFloorMs < 2000 && hash.has('claim') ? Number(hash.get('claim')) : undefined,
+    gh, repoPath, nextLink, rateLimited, inSight: () => document.visibilityState === 'visible',
+    // What the page does with an answer on its way, and with what became of it.
+    page: {
+      move, changed: () => { sayKept(); renderSoon(); },
+      hides: (k, id) => (overrides.get(k) || {}).id === id,
+      unmove(k, id) { if ((overrides.get(k) || {}).id === id) { overrides.delete(k); proof.delete(k); } },
+      unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
+      moved(k, repo, issue) { overrides.delete(k); merge(repo, [issue]); },
+      answered(k, record) { if (record) review.forget(k); opened.delete(k); },
+      noted: review.notesOf, words: keepWords,
+      lost: sayLost, sayAtTop, mayWrite, failed: handleError, save: saveSoon,
+      said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
+      draw: render, drawSoon: renderSoon,
     },
-    now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
-    over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
   });
-  // The tabs of a browser share the answers on their way, and one of them sends at a time. It holds a lock, and it writes a claim into
-  // the browser's database: { tab, at: its last sign of life }. While it works it gives a sign every BEAT_MS, so a slow tab keeps its
-  // claim. A tab that is closed loses its lock at once. One that the phone has stopped keeps the lock, but gives no sign: after
-  // CLAIM_MS another tab takes the claim, and the lock with it. That is 90 seconds: a browser lets the clock of a tab out of sight
-  // run once a minute only, and a call to GitHub ends after 20 seconds. With no locks, as for a page from the disk, the claim alone
-  // counts, also for a tab that is closed. Whoever finds its claim taken writes nothing more. Without a database nobody can tell:
-  // then the read before each write still holds, and nobody waits longer than CLAIM_MS.
-  const CLAIM = 'sending', TAB = Math.random().toString(36).slice(2);
-  const CLAIM_MS = pollFloorMs < 2000 && hash.has('claim') ? Number(hash.get('claim')) : 90000, BEAT_MS = CLAIM_MS / 6;
-  // Gives this tab the claim, or a new sign of it, where may(the claim that stands) says so: in one transaction, so no other tab
-  // comes between. Whether it did; undefined where the browser has no database, or one that does not answer: a claim that comes late is none.
-  async function claim(may) {
-    let got = false;
-    try { await askDb('readwrite', (st, late) => { const g = st.get(CLAIM); g.onsuccess = () => { got = !late() && may(g.result); if (got) st.put({ tab: TAB, at: Date.now() }, CLAIM); }; return g; }); return got; } catch (e) { return undefined; }
-  }
-  const isMine = (c) => !!c && c.tab === TAB;
-  // Whether another tab may have taken over: then this one leaves the answer to it. Where the database was silent when this tab
-  // began, no claim at all does not say so, and it takes the claim now.
-  let claimed = false;
-  const lostClaim = async () => { const got = await claim((c) => isMine(c) || (!c && !claimed)); claimed = claimed || !!got; return got === false; };
-  async function oneTab(f) {
-    let work = null, waits = true;
-    const from = Date.now(), old = (at) => Math.abs(Date.now() - at) >= CLAIM_MS;
-    const begin = () => { waits = false; work = (async () => {
-      claimed = !!(await claim(() => true));
-      const beat = setInterval(() => claim(isMine), BEAT_MS);
-      try { return await f(); } finally {
-        clearInterval(beat);
-        try { await askDb('readwrite', (st, late) => { const g = st.get(CLAIM); g.onsuccess = () => { if (!late() && isMine(g.result)) st.delete(CLAIM); }; return g; }); } catch (e) { /* no database, no claim */ }
-      }
-    })(); return work; };
-    // Waits until the claim is free; true: this tab has it. `locked`: another tab holds the lock, so no claim at all is no sign either.
-    const free = async (locked) => {
-      while (waits) {
-        const got = await claim((c) => waits && (isMine(c) || (c ? old(c.at) : !locked || old(from))));
-        if (got || (got === undefined && (!locked || old(from)))) return waits;
-        await new Promise((ok) => setTimeout(ok, Math.min(1000, BEAT_MS)));
-      }
-      return false;
-    };
-    // A lock that another tab takes away ends the wait for it, and not the work.
-    const lock = (o) => navigator.locks.request(KEY.outbox, o, begin).catch((e) => { if (work) return work; throw e; });
-    if (navigator.locks) {
-      const c = new AbortController();
-      try {
-        const mine = lock({ signal: c.signal });
-        free(true).then((got) => { if (got) c.abort(); });
-        return await mine;
-      } catch (e) {
-        if (work) throw e;
-        if (c.signal.aborted) try { return await lock({ steal: true }); } catch (x) { if (work) throw x; return begin(); }
-        // The browser has locks, and refuses them here.
-      }
-    }
-    await free(false);
-    return begin();
-  }
-  // What became of the answers, for every tab, also one that opens later: a list in the browser's database, where a tab reads
-  // what another one has just written. A hiding counts only while its answer waits in the outbox or stands here as written.
-  const RESULTS = 'answers';
-  const results = new Map();       // id -> { id, k, title, act, text, ok, gone, note, seen: whether a page in sight has said it }
-  const isOut = (id) => (results.get(id) || {}).ok === true;
-  const inSightNow = () => document.visibilityState === 'visible';
-  // The list; undefined where the browser keeps none.
-  const readResults = async () => { try { return (await askDb('readonly', (st) => st.get(RESULTS))) || []; } catch (e) { return undefined; } };
-  // Changed in one transaction, so no other tab comes between.
-  const changeResults = async (f) => { try { await askDb('readwrite', (st) => { const g = st.get(RESULTS); g.onsuccess = () => st.put(f(g.result || []).slice(-200), RESULTS); return g; }); } catch (e) { /* no database: this tab alone knows */ } };
-  const fromOther = (r) => Object.assign({ other: true }, r);
-  // This tab has sent an answer, and it is over.
-  async function tellAll(e, r) {
-    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', notes: e.notes || {}, ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
-    results.set(x.id, x);
-    if (!x.ok) comeBack(x);
-    // What the top of the page said of an earlier try is over.
-    else if (banner.dataset.kind === 'error' && banner.textContent.startsWith(e.title + ': ')) setBanner('');
-    await changeResults((l) => l.concat(x));
-  }
-  // The words of an answer that this page was not given go into the comment of the issue on MVP, before what the person has typed
-  // there: into the box where the issue is on screen, else beside it. They are saved before the answer leaves the outbox.
-  function keepWords(r) {
-    const { k } = r, had = (lineState.get(k) || {}).notes || {};
-    const words = [r.text].concat(Object.keys(r.notes || {}).filter((id) => (had[id] || '').trim() !== r.notes[id]).map((id) => id + ': ' + r.notes[id])).filter(Boolean).join(' ');
-    if (!words) return false;
-    const box = swTop === k, has = box ? swEl.text.value : swTexts.get(k) || '';
-    // The page that has read them from the store has them already.
-    if (has.trim() !== words && !has.startsWith(words + ' ')) {
-      // The cursor stays where the person types.
-      if (box) swEl.text.setRangeText(words + (has.trim() ? ' ' : ''), 0, 0, 'preserve');
-      else swTexts.set(k, plus(words, has));
-    }
-    if (box) { swComment(true); swEl.msg.textContent = r.note; } else swNotes.set(k, r.note);
+  const { add: enqueue, hear: hearOthers, isOut } = outbox;
+  // The words of an answer that this page was not given stand before what the person has typed on MVP: in the box where the issue is on
+  // screen, else beside it. They are saved before the answer leaves the outbox.
+  function keepWords(k, words, note) {
+    const box = swTop === k, has = box ? swEl.text.value : swTexts.get(k) || '', front = inFront(words, has);
+    // The cursor stays where the person types.
+    if (front && box) swEl.text.setRangeText(front, 0, 0, 'preserve');
+    else if (front) swTexts.set(k, plus(words, has));
+    if (box) { swComment(true); swEl.msg.textContent = note; } else swNotes.set(k, note);
     keepTyped();
-    return true;
-  }
-  // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
-  // answer, at the top, and the card keeps the words.
-  function comeBack(r) {
-    const mine = outbox.mine(r.id);
-    if ((overrides.get(r.k) || {}).id === r.id) { overrides.delete(r.k); proof.delete(r.k); }
-    if (r.gone) sayLost(r);
-    else if (!mine) {
-      const words = keepWords(r);
-      sayAtTop(r.title, r.note + (words && r.note !== CHANGED ? ' Your words are kept in the comment of this issue on MVP.' : ''));
-    }
-    render();
-  }
-  // What other tabs have sent: at the start of the page, when the outbox changes, before each answer goes out and with each poll.
-  // Whether the browser could tell.
-  async function hearOthers() {
-    const all = await readResults(), said = [];
-    for (const r of all || []) {
-      if (results.has(r.id)) continue;
-      results.set(r.id, r);
-      const mine = outbox.mine(r.id), hidden = (overrides.get(r.k) || {}).id === r.id;
-      if (r.ok && mine) { if (!NO_RECORD.includes(r.act)) lineState.delete(r.k); opened.delete(r.k); }
-      if (!r.ok && (mine || hidden || !r.seen)) { comeBack(r); if (!r.seen) said.push(r.id); }
-      outbox.hear(r.id, fromOther(r));
-    }
-    if (said.length && inSightNow()) await changeResults((l) => l.map((r) => (said.includes(r.id) ? Object.assign(r, { seen: true }) : r)));
-    let back = false;
-    const waits = new Set(outbox.list().map((e) => e.id));
-    for (const [k, ov] of [...overrides]) if (!waits.has(ov.id) && !isOut(ov.id)) { overrides.delete(k); proof.delete(k); back = true; }
-    if (back) renderSoon();
-    return !!all;
   }
   window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
-  // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
-  const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
+  // An answer that is thrown away (CHANGED): it stands in the card; where the card is gone, at the top of the page.
   function sayLost(e) {
     $('#lost').hidden = false;
     $('#lost > ul').append(el('li', {}, el('b', { text: e.title }), ' ' + CHANGED));
@@ -3025,102 +2810,6 @@ function startCockpit() {
   $('#lost > button').addEventListener('click', () => location.reload());
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
-  // One answer. Right before it writes, it reads the card: with another state or text than the answer was given on, nothing
-  // is written, and no label is ever put back. `sent` on the entry: its record stands, and only labels may be left. `given`: GitHub's
-  // own time of the last change of the card that the person answered.
-  async function sendAnswer(e) {
-    const p = planOf(e), k = e.k, path = repoPath(e.repo) + '/issues/' + e.number;
-    // It stays, and its card says so.
-    const stays = (r) => { if (!e.held) { outbox.note(e, { held: true }); renderSoon(); } return r; };
-    if (Date.now() < pausedUntil) return stays({ wait: true });
-    const back = (note, more) => Object.assign({ ok: false, note }, more);
-    try {
-      const read = await gh(path, { media: 'application/vnd.github.full+json', short: true });
-      if (await lostClaim()) return { wait: true };
-      const now = read.data, canon = (l) => SEChecks.canon([l.name])[0];
-      // GitHub may have taken the record, and then the card has one comment more.
-      if (e.words && !e.sent && now.comments > e.had && await isWritten(path, e.seen, (c) => sameWords(c, e.words))) outbox.note(e, { sent: true });
-      const st = now.labels.map(canon).filter((l) => STATES.includes(l)), to = p.ov.add.find((l) => STATES.includes(l));
-      const here = now.state === 'open' && st.includes(p.from) && st.every((l) => l === p.from || (e.sent && l === to));
-      // Where the card was put back to the person since, with the same text, that is another question. Only a card that has changed is asked.
-      const over = here && e.act !== 'unpark' && now.updated_at !== e.given && await askedAgain(path, e);
-      if (!here || over || (e.act !== 'unpark' && sha256(now.body) !== e.sha)) {
-        overrides.delete(k);
-        merge(e.repo, [now]);
-        if (e.sent) return done();
-        return back(here ? CHANGED : '', { gone: !here, fresh: { etag: read.etag, issue: now, repo: e.repo } });
-      }
-      const issue = Object.assign({}, now, { labels: now.labels.filter((l) => canon(l) !== to) });
-      const ask = async (method, to, body) => (await gh(to.startsWith('/') ? to : repoPath(e.repo) + '/' + to, { method, body, short: true })).data;
-      const card = ACTS.cardOf(issue), fix = p.act === 'bless' ? FORWARD.split(p.opts.text) : { lines: [] };
-      if (fix.lines.length) Object.assign(p.opts, { text: fix.text, forwards: fix.lines });
-      if (p.act === 'send back' && card.state === 'wait-output' && !e.sent) p.opts.waiting = await TRAVEL.waiting(ask, card);
-      const steps = ACTS.steps(card, p.act, Object.assign({ role: 'person' }, p.opts)).steps;
-      // The card has changed since the person answered: another tab may have written this very record, without a word to this one.
-      const said = steps.find(isRecord);
-      if (said && !e.sent && e.given && now.updated_at !== e.given && await isWritten(path, e.given, (c) => sameWords(c, said.body.body) && (!me || c.user.login === me))) outbox.note(e, { sent: true });
-      // The fixes for later issues go first: a refusal stops the bless with nothing written.
-      if (fix.lines.length && !e.sent) await FORWARD.forward(ask, card, fix.lines);
-      for (const s of steps) {
-        const record = isRecord(s);
-        if (record && e.sent) continue;
-        if (await lostClaim()) return { wait: true };
-        outbox.note(e, record ? { had: now.comments, seen: now.updated_at, words: s.body.body } : { sent: true });
-        await ACTS.perform([s], ask);
-      }
-      mayWrite(e.repo, true);
-      return done();
-    } catch (x) {
-      if (await lostClaim()) return { wait: true };
-      if (x.status === 403 && !rateLimited(x)) mayWrite(e.repo, false);
-      // No network, a token that has run out, or a wait that GitHub asks for: the answer stays, and goes out later.
-      if (x.status === -1 || x.status === 401 || rateLimited(x)) { handleError(x); return stays({ wait: true }); }
-      if (e.sent && !NO_RECORD.includes(e.act)) {
-        setBanner(e.title + ': your answer is written, but the label change failed: ' + x.message + '. The page tries again.', 'error');
-        return stays({ later: true });
-      }
-      // A fault of GitHub: the next try looks first whether the record stands already.
-      if (x.status >= 500) {
-        outbox.note(e, { late: true });
-        setBanner(e.title + ': GitHub answered ' + x.status + ', so your answer is kept, and goes out by itself.', 'late');
-        return stays({ later: true });
-      }
-      handleError(x);
-      return back('Not written: ' + x.message + '.');
-    }
-    function done() {
-      if (!NO_RECORD.includes(e.act)) lineState.delete(k);
-      opened.delete(k);
-      saveSoon();
-      return { ok: true };
-    }
-  }
-  const isRecord = (s) => s.path.endsWith('/comments'), sameWords = (c, words) => String(c.body).trim() === words.trim();
-  // Whether a comment that `is` the record stands on the card since `seen`, GitHub's own time of the last change before the first
-  // try, or before the answer: an earlier yes with the same words is another one.
-  async function isWritten(path, seen, is) {
-    for (let p = path + '/comments?per_page=100&since=' + encodeURIComponent(seen); p;) {
-      const r = await gh(p, { short: true });
-      if (r.data.some((c) => c.created_at > seen && is(c))) return true;
-      p = nextLink(r.link);
-    }
-    return false;
-  }
-  // Whether the label by which the card waits was set once more since the person answered. An answer that an earlier page kept has
-  // no such time: the time before its first try stands for it. With none at all it counts as asked again where the label was
-  // set more than once, and the person answers once more.
-  async function askedAgain(path, e) {
-    let events = [];
-    for (let p = path + '/events?per_page=100'; p;) { const r = await gh(p, { short: true }); events = events.concat(r.data); p = nextLink(r.link); }
-    const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
-    return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
-  }
-  function enqueue(x, title) {
-    const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
-    move(e);
-    renderSoon();
-    return outbox.add(e);
-  }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
   window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (running || document.body.dataset.ready) lookNow(); });
@@ -3133,12 +2822,11 @@ function startCockpit() {
   const typed = loadJson(KEY.typed, { notes: [], lines: [] });
   for (const [k, text, open] of typed.rows || []) rowTexts.set(k, [text, open]);
   for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
-  for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l));
+  review.take(typed.lines);
   // The issues whose comment this tab has had: the words that another tab keeps for one more stay in the store.
   const hadWords = new Set(swTexts.keys());
   function keepTyped() {
-    const some = (x) => Object.keys(x).length > 0;
-    const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
+    const lines = review.kept();
     const notes = [...new Map([...swTexts, [swTop, swEl.text.value]])].filter(([k, t]) => k && t.trim());
     for (const [k] of notes) hadWords.add(k);
     notes.push(...(loadJson(KEY.typed, {}).notes || []).filter(([k]) => !hadWords.has(k.toLowerCase())));

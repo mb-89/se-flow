@@ -684,6 +684,22 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - g. What each agent may do by itself is the person's statement. `setup --write` writes a draft of it into a file of
   its own, never into `CLAUDE.md`: it counts once the person has read it, corrected it and put it there. (UC9)
 
+**R10 Tests of se-flow.** The runner of se-flow's own tests, `npm test`, shall:
+- a. run a test only where it is asked for and the change is proven to reach it. In doubt it does not run. The ask for all
+  is the ask for what the change reaches. Proof is that the test file changed, that it loads the changed file, or that it
+  names that file or its folder. A run of `flow.html` is no proof: every source is in it.
+  Of the page's tests each case counts by itself. It also runs where the change is in its own text, or in a helper of the
+  file that it uses. Only what stands at the top of the file is a helper. A parameter, a variable inside a function, a key, a
+  property, a text and a comment are no use of one.
+- b. run every test only in a release: on the branch `release`, or on the tag of a release. Elsewhere it refuses the ask.
+- c. name each test that did not run, with its reason, and each changed file that no test is proven to reach. Of the page's
+  cases that it chose it says why, equal reasons together.
+- d. start nothing where the choice holds more than a set share of the page's cases: a wrong choice then costs no time. It
+  says how many, why each was chosen, how to see them all, and how to run single ones, and it ends as a failure. Only the
+  run of every test in a release (b) is free of this.
+- e. run single cases of the page's tests by a part of their name, also where the change does not reach them. It says first
+  which ones start. The share of (d) holds here too. It refuses an empty name, and one that fits no case.
+
 ## 4. Out of scope for the first version
 
 - Other issue trackers than GitHub.
