@@ -12,6 +12,7 @@
 //   mute(k, issue)               -> the IDs of the decisions that only the words of the person can change, and that have none
 //   lineOpts(k, issue, act)      -> { waits } | { waits: [], lines, notes }, for the record of an answer
 //   given(k), forget(k)          whether a line has an answer; the answer is written
+//   said(k)                      -> the answers and the notes as they stand, as one text to compare; it changes nothing
 //   kept(), take(list)           what a restart needs
 'use strict';
 const CHECKS = require('./page-checks.js');
@@ -77,6 +78,7 @@ function reviewLines({ labelsOf, isProvisional, recordsOf, repoOf }) {
   return {
     linesOf, press, write, box, fold, reviewed, isDecision, otherOf, waits, waitText, mute, lineOpts,
     given: (k) => lineState.has(k) && some(lineState.get(k).ans),
+    said: (k) => { const l = lineState.get(k); return l ? JSON.stringify([l.ans, l.notes]) : ''; },
     forget: (k) => { lineState.delete(k); },
     kept: () => [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]),
     take: (list) => { for (const [k, l] of list) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l)); },

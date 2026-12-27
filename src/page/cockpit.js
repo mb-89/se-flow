@@ -2383,10 +2383,20 @@ function startCockpit() {
       else if (d0) openBubble(d0, asked.question);
       return;
     }
+    // MVP has one box for all its issues: once another one is on screen, the words of this one are kept beside it.
+    const away = () => !!ui && swTop !== k, words = () => (away() ? swTexts.get(k) || '' : ta.value);
+    const sofar = () => gave.at(k, words(), !!ui || !ta.closest('.bubble').hidden), before = sofar();
     let o;
     reading.add(k);
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; } finally { reading.delete(k); }
     if (!o) return;
+    const more = gave.wentOn(act, before, sofar());
+    if (more) {
+      if (away()) { ui.back(k, o.issue.title, more.refusal); return; }
+      msg.textContent = more.refusal;
+      if (!(ui ? swipeOn() : inSight(d0))) sayAtTop(o.issue.title, more.refusal);
+      return;
+    }
     const { entry, waits, refusal } = gave.entry(act, k, o, text);
     if (refusal) {
       if (waits && ui) ui.refused(waits, o.issue);
@@ -2397,7 +2407,7 @@ function startCockpit() {
     // Read before the buttons go off: a browser may take the focus from a button that goes off.
     const hadFocus = d0 && d0.contains(document.activeElement);
     for (const b of buttons.children) b.disabled = true;
-    const typed = ta.value;
+    const typed = words();
     // Collapse the item to its one row, then take the row out. The row after it takes its place on the screen,
     // so the person does not scroll back up after each answer.
     const rowsBefore = waitingRows();
@@ -2409,7 +2419,7 @@ function startCockpit() {
     // The item moves at once to the queue of its new state; the outbox writes the answer, or puts it back.
     const going = enqueue(entry, o.issue.title);
     msg.textContent = '';
-    ta.value = '';
+    if (away()) swTexts.delete(k); else ta.value = '';
     if (swTop === k) swGo(null);
     render();
     if (!ui && next && next.isConnected && !next.hidden) window.scrollBy(0, next.getBoundingClientRect().top - y0);
