@@ -7228,6 +7228,231 @@ test('R5.s: two taps on Bless while the card is still read are one answer, and n
   eq(fake.issues.get(1).comments.length + ' ' + fake.issues.get(1).labels.includes('se:parked'), '1 false', 'one record');
 });
 
+// ---------- What is typed while the issue is read (SPEC R5.l, R5.g) ----------
+// Every read of issue n waits until the test lets it go; then it fails where `f` says so.
+const slowRead = (fake, n, f = null) => {
+  let go;
+  const held = new Promise((r) => { go = r; }), its = (r) => r.method === 'GET' && r.path.endsWith('/issues/' + n);
+  fake.delayFn = (r) => (its(r) ? held : 0);
+  fake.failFn = (r) => (its(r) ? f : null);
+  return () => { fake.delayFn = null; go(); };
+};
+const askedFor = (fake, n) => until(() => fake.log.some((r) => r.method === 'GET' && r.path.endsWith('/issues/' + n) && !r.status), 5000, 'the read is on its way');
+const WENT_ON = (label) => 'Nothing was sent: you went on with your answer while the issue was read. Press ' + label + ' again when it is done.';
+const typedOf = async (page) => { await page.evaluate(() => window.dispatchEvent(new Event('pagehide'))); return page.evaluate(() => localStorage.getItem('se-flow.typed') || ''); };
+const recordOf = (fake, n) => fake.issues.get(n).comments.map((c) => c.body).join('\n');
+
+for (const [a, label, to] of [['bless', 'Bless', 'se:input-blessed'], ['send-back', 'Send back', 'se:sent-back']]) {
+  test('R5.l: words typed in a row while its issue is read are not lost, and no half of them is sent: ' + label, async (b, fake) => {
+    const { page, errors } = await inTable(b, fake, { viewport: PHONE, touch: true });
+    const text = '[data-item="1"] .answer-text', msg = '[data-item="1"] .msg';
+    await comment(page, 1, 'Rename the');
+    const go = slowRead(fake, 1);
+    await page.tap(act(1, a));
+    await askedFor(fake, 1);
+    await page.focus(text);
+    await page.keyboard.type(' button to Go');
+    go();
+    await until(async () => (await page.textContent(msg)) === WENT_ON(label), 5000, 'the row says that nothing was sent');
+    eq(await page.inputValue(text), 'Rename the button to Go', 'all words are in the box');
+    eq(await page.isVisible(text), true, 'and on the screen');
+    eq(await page.evaluate(() => document.activeElement.className), 'answer-text', 'the cursor stays in the box');
+    assert((await typedOf(page)).includes('Rename the button to Go'), 'and the page keeps them');
+    eq(writes(fake).length, 0, 'nothing was sent');
+    await page.tap(act(1, a));
+    await until(() => fake.issues.get(1).labels.includes(to), 5000, 'the next tap sends it');
+    eq(fake.issues.get(1).comments.length, 1, 'once');
+    assert(recordOf(fake, 1).includes('Rename the button to Go'), 'with all words: ' + recordOf(fake, 1));
+    assert(!(await typedOf(page)).includes('Rename'), 'what was sent is kept no more');
+    eq(JSON.stringify(errors), '[]', 'no page errors');
+  });
+
+  test('R5.l: words typed in a row while its read fails, or meets no network, stay: ' + label, async (b, fake) => {
+    const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
+    const text = (n) => '[data-item="' + n + '"] .answer-text', msg = (n) => page.textContent('[data-item="' + n + '"] .msg');
+    const stay = async (n, words) => {
+      eq(await page.inputValue(text(n)) + ' ' + await page.isVisible(text(n)), words + ' true', 'the words of #' + n);
+      assert((await typedOf(page)).includes(words), 'the page keeps them');
+      eq(writes(fake).length + ' ' + (await stored(page, 'se-flow.outbox')).length, '0 0', 'nothing is sent, and nothing waits');
+    };
+    await comment(page, 1, 'First');
+    const go = slowRead(fake, 1, { status: 502, body: { message: 'boom' } });
+    await page.tap(act(1, a));
+    await askedFor(fake, 1);
+    await page.type(text(1), ' and more');
+    go();
+    await until(async () => (await msg(1)).includes('Could not read the issue'), 5000, 'the reason');
+    await stay(1, 'First and more');
+    fake.failFn = null;
+    // The network goes in the middle of the read. The text of #1 is not at hand; the one of #2 is, from the list.
+    for (const [n, says] of [[1, 'Could not read the issue'], [2, WENT_ON(label)]]) {
+      let cut;
+      const held = new Promise((r) => { cut = r; }), one = (u) => u.pathname.endsWith('/issues/' + n);
+      let asked = false;
+      await page.route(one, async (r) => { asked = true; await held; await r.abort('internetdisconnected'); });
+      await comment(page, n, 'Before');
+      await page.tap(act(n, a));
+      await until(() => asked, 5000, 'the read is on its way');
+      await page.type(text(n), ' and after');
+      cut();
+      await until(async () => (await msg(n)).includes(says), 5000, 'the reason of #' + n);
+      await stay(n, 'Before and after');
+      await page.unroute(one);
+    }
+  });
+}
+
+test('R5.l, R5.g: Bless without a word, and a word begun while the issue is read: it goes out neither with half the word nor without it', async (b, fake) => {
+  const { page } = await inTable(b, fake, { viewport: PHONE, touch: true });
+  const says = (n) => until(async () => (await page.textContent('[data-item="' + n + '"] .msg')) === WENT_ON('Bless'), 5000, 'the row says so');
+  let go = slowRead(fake, 1);
+  await page.tap(act(1, 'bless'));
+  await askedFor(fake, 1);
+  await page.tap(act(1, 'comment'));
+  await page.keyboard.type('Ren');
+  go();
+  await says(1);
+  eq(await page.inputValue('[data-item="1"] .answer-text'), 'Ren', 'the half word stays');
+  // The box is open, and its first letter is still to come.
+  go = slowRead(fake, 3);
+  await page.tap(act(3, 'bless'));
+  await askedFor(fake, 3);
+  await page.tap(act(3, 'comment'));
+  go();
+  await says(3);
+  await page.keyboard.type('Late');
+  eq(await page.inputValue('[data-item="3"] .answer-text'), 'Late', 'the word has its place');
+  eq(writes(fake).length, 0, 'nothing was sent');
+  // The box of another row closes this one: nothing was added here, and the answer goes out as it was given.
+  await comment(page, 5, 'Whole.');
+  go = slowRead(fake, 5);
+  await page.tap(act(5, 'bless'));
+  await askedFor(fake, 5);
+  await page.tap(act(4, 'comment'));
+  await page.keyboard.type('For the fourth');
+  go();
+  await until(() => fake.issues.get(5).labels.includes('se:input-blessed'), 5000, 'blessed');
+  assert(recordOf(fake, 5).includes('Whole.') && !recordOf(fake, 5).includes('fourth'), 'with its own words');
+  eq(await page.inputValue('[data-item="4"] .answer-text'), 'For the fourth', 'the other row keeps its own');
+});
+
+test('R5.l, R5.g: a note on a line, typed while the answer of its issue waits for the read, is not sent half', async (b, fake) => {
+  const { page } = await inTable(b, fake, { viewport: { width: 1280, height: 800 } });
+  // The first read of #2 waits: the one of the tap on the folded row. The row is opened meanwhile, and its own read is quick.
+  let go, n = 0;
+  const held = new Promise((r) => { go = r; });
+  fake.delayFn = (r) => (r.method === 'GET' && r.path.endsWith('/issues/2') && n++ === 0 ? held : 0);
+  await comment(page, 2, 'All of it.');
+  await page.click(act(2, 'send-back'));
+  await until(() => n === 1, 5000, 'the read is on its way');
+  await openItem(page, 2);
+  await page.click(lineBtn(2, 'M1', 'comment'));
+  await page.keyboard.type('Half a no');
+  go();
+  await until(async () => (await page.textContent('[data-item="2"] .msg')) === WENT_ON('Send back'), 5000, 'the row says so');
+  eq(writes(fake).length, 0, 'nothing was sent');
+  await page.keyboard.type('te');
+  await page.click(act(2, 'send-back'));
+  await until(() => fake.issues.get(2).labels.includes('se:sent-back'), 5000, 'sent back');
+  eq(JSON.stringify(marker(fake.issues.get(2).comments[0]).notes), '{"M1":"Half a note"}', 'the whole note');
+});
+
+test('R5.l, R5.g: words typed on MVP while the issue is read are not lost; those of the next issue are not touched', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n, INPUT_BODY));
+  let go = slowRead(fake, 1);
+  const { page, errors } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true, view: null });
+  await ready(page);
+  await until(async () => (await swCard(page)) === 1, 5000, 'the first');
+  const back = '#sw-acts [data-act="send-back"]', text = '#sw-text';
+  await page.tap('#sw-acts [data-act="comment"]');
+  await page.fill(text, 'Too');
+  // Bless waits for the text of the issue: nothing goes out, and the words stay.
+  await page.tap(BLESS, { force: true });
+  eq(await page.textContent('#sw-msg') + await page.inputValue(text), UNSEEN + 'Too', 'Bless');
+  await page.tap(back);
+  await page.focus(text);
+  await page.keyboard.type(' long');
+  go();
+  await until(async () => (await page.textContent('#sw-msg')) === WENT_ON('Send back'), 5000, 'it says that nothing was sent');
+  eq((await swCard(page)) + await page.inputValue(text) + await page.isVisible(text), '1Too longtrue', 'the issue and its words stay');
+  assert((await typedOf(page)).includes('Too long'), 'the page keeps them');
+  eq(writes(fake).length, 0, 'nothing was sent');
+  await page.tap(back);
+  await until(() => fake.issues.get(1).labels.includes('se:sent-back'), 5000, 'the next tap sends it');
+  assert(recordOf(fake, 1).includes('Too long'), 'all words');
+  await until(async () => (await swCard(page)) === 2 && !(await greyed(page, BLESS)), 5000, 'the second, with its text');
+  // With its text on the screen a tap reads nothing first, so what is typed after it belongs to the next issue.
+  fake.add(card(3, INPUT_BODY));
+  await page.tap('#sw-acts [data-act="comment"]');
+  await page.fill(text, 'Fine, but');
+  const post = fake.hold();
+  await page.tap(BLESS);
+  eq((await stored(page, 'se-flow.outbox')).map((e) => e.text).join(), 'Fine, but', 'on its way with its words');
+  eq(await page.inputValue(text), '', 'the box is empty');
+  post();
+  await until(() => fake.issues.get(2).labels.includes('se:input-blessed'), 5000, 'blessed');
+  eq(JSON.stringify(errors), '[]', 'no page errors');
+});
+
+test('R5.l, R5.g: the person goes to another issue on MVP while the first is read: the answer goes out, and the words typed on the other stay', async (b, fake) => {
+  for (const n of [1, 2]) fake.add(card(n, INPUT_BODY));
+  const go = slowRead(fake, 1);
+  const { page } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true, view: null });
+  await ready(page);
+  await until(async () => (await swCard(page)) === 1, 5000, 'the first');
+  await page.tap('#sw-acts [data-act="comment"]');
+  await page.fill('#sw-text', 'Too long');
+  await page.tap('#sw-acts [data-act="send-back"]');
+  await page.tap('#tabs [data-tab="plan"]');
+  await page.tap('[data-set="you"]');
+  await page.tap('.rd-sheet [data-road-item="acme/proj#2"] .rd-row');
+  await page.tap('.rd-sheet .rd-answer');
+  eq(await swCard(page), 2, 'the second');
+  eq(await page.inputValue('#sw-text'), '', 'its own box');
+  await page.tap('#sw-acts [data-act="comment"]');
+  await page.keyboard.type('Second tho');
+  go();
+  await until(() => fake.issues.get(1).labels.includes('se:sent-back'), 5000, 'the first is sent back');
+  assert(recordOf(fake, 1).includes('Too long') && !recordOf(fake, 1).includes('Second'), 'with its own words');
+  eq((await swCard(page)) + await page.inputValue('#sw-text'), '2Second tho', 'the words of the second');
+  assert(!(await typedOf(page)).includes('Too long'), 'what was sent is kept no more');
+});
+
+test('R5.l: the person types on while the issue is read, and then looks at something else: the top of the page says that nothing was sent, and the words wait with their issue', async (b, fake) => {
+  for (const n of [1, 2, 3]) fake.add(card(n, INPUT_BODY));
+  let go = slowRead(fake, 1);
+  const { page } = await open(b, fake, { poll: 60000, viewport: PHONE, touch: true, view: null });
+  await ready(page);
+  await until(async () => (await swCard(page)) === 1, 5000, 'the first');
+  const top = (n, label) => until(async () => (await page.textContent('#banner')) === 'TPL1.' + n + ' Card: ' + WENT_ON(label), 5000, 'the top of the page');
+  await page.tap('#sw-acts [data-act="comment"]');
+  await page.fill('#sw-text', 'Too');
+  await page.tap('#sw-acts [data-act="send-back"]');
+  await page.type('#sw-text', ' long');
+  const to = async (n) => { await page.tap('#tabs [data-tab="plan"]'); if (!(await page.isVisible('.rd-sheet'))) await page.tap('[data-set="you"]'); await page.tap('.rd-sheet [data-road-item="acme/proj#' + n + '"] .rd-row'); await page.tap('.rd-sheet .rd-answer'); };
+  await to(2);
+  go();
+  await top(1, 'Send back');
+  eq((await swCard(page)) + await page.inputValue('#sw-text') + await page.textContent('#sw-msg'), '2', 'the second issue is as it was');
+  await to(1);
+  eq((await swCard(page)) + await page.inputValue('#sw-text') + await page.textContent('#sw-msg'), '1Too long' + WENT_ON('Send back'), 'the first has its words and the reason');
+  eq(writes(fake).length, 0, 'nothing was sent');
+  // The same from a row of the list, with the list out of sight.
+  await page.reload();
+  await ready(page);
+  go = slowRead(fake, 3);
+  await page.tap('#tabs [data-tab="queues"]');
+  await page.evaluate(() => { document.querySelector('#banner').textContent = ''; });
+  await comment(page, 3, 'In');
+  await page.tap(act(3, 'bless'));
+  await page.type('[data-item="3"] .answer-text', ' the row');
+  await page.tap('#tabs [data-tab="plan"]');
+  go();
+  await top(3, 'Bless');
+  await page.tap('#tabs [data-tab="queues"]');
+  eq(await page.inputValue('[data-item="3"] .answer-text') + writes(fake).length, 'In the row0', 'the row has its words');
+});
+
 test('R5.s, R5.i: the rank that goes by a milestone comes from the saved copy too, with no network; a quiet poll asks for no milestone', async (b, fake) => {
   for (const n of [1, 2, 3]) fake.add({ number: n, title: 'AA' + n, body: INPUT_BODY });
   fake.add({ number: 20, title: 'M1 Milestone', labels: ['se:milestone'], blockedBy: [3] });
