@@ -2408,18 +2408,63 @@ function startCockpit() {
     }
     return { waits: [], lines, notes };
   }
+  // ---------- Spoken words (SPEC R5.l): the last ones come a moment after the person stops ----------
+  // They belong to the issue that they were spoken for. Where its box takes them no more, they are kept as its comment on MVP, and
+  // the top of the page says so, with the words.
+  const LAST_WORDS_MS = 2000;
+  const plus = (a, b) => [a, b].filter((x) => x && x.trim()).join(' ');
+  window.SEDictate.home = (f) => {
+    const box = f.closest('.ln'), id = box && box.dataset.line, mvp = f === swEl.text;
+    const k = mvp ? swTop : (f.closest('[data-key]') || { dataset: {} }).dataset.key;
+    if (!k) return null;
+    const waits = () => swDeck.some((i) => i._key === k), says = () => ((lineState.get(k) || {}).says || {})[id], was = says();
+    return { key: k, here: () => (mvp ? swTop === k : f.isConnected && waits()), late(words) {
+      // The line was drawn anew meanwhile, and says the same: its note takes them.
+      if (id && was != null && waits() && says() === was) {
+        const ls = lineState.get(k), text = ls.notes[id] = plus(ls.notes[id], words);
+        for (const ta of document.querySelectorAll('[data-key="' + CSS.escape(k) + '"] .ln[data-line="' + CSS.escape(id) + '"] .answer-text')) ta.value = text;
+        return;
+      }
+      const text = (id ? id + ': ' : '') + words;
+      if (swTop === k) { swEl.text.value = plus(swEl.text.value, text); swComment(true); } else swTexts.set(k, plus(swTexts.get(k), text));
+      $('#lost').hidden = false;
+      $('#lost > ul').append(el('li', {}, el('b', { text: (issues.get(k) || { title: k }).title }), ' Your last spoken words came late, and were not sent: “' + words + '”. They are kept in the comment of this issue on MVP.'));
+    } };
+  };
   // ui (Swipe, CP1.13): { ask(text), refused(waits), back(note) } take the place of the row's bubble, fold and move.
-  const reading = new Set();       // the cards whose answer waits for the read before it: a second tap is the same answer
+  const reading = new Set();       // the cards whose answer waits for the last spoken words, or for the read before it: a second tap is the same answer
   async function answer(k, act, ta, msg, buttons, ui) {
     if (reading.has(k)) return;
     msg.className = 'msg';
     const block = writeBlock();
     if (block) { msg.textContent = block; return; }
     const d0 = itemEls.get(k);
-    const text = ta.value.trim();
+    // MVP has one box for all its issues: once another one is on screen, the words of this one are kept beside it.
+    const away = () => !!ui && swTop !== k, words = () => (away() ? swTexts.get(k) || '' : ta.value);
+    const given = () => { const l = lineState.get(k) || { ans: {}, notes: {} }; return JSON.stringify([words(), l.ans, l.notes]); };
+    const box = !ui && ta.closest('.bubble'), shut = box && box.hidden;
+    let was = given();
+    const wentOn = () => given() !== was || (shut && !box.hidden), label = act === 'send-back' ? 'Send back' : 'Bless';
+    const tell = (note) => {
+      const { title } = issues.get(k) || (opened.get(k) || { issue: {} }).issue;
+      if (away()) { ui.back(k, title, note); return; }
+      msg.textContent = note;
+      if (!(ui ? swipeOn() : inSight(d0))) sayAtTop(title, note);
+    };
     // The answer is for the text on the screen, also where the page has read a newer one since.
     const panel = d0 && d0.open && $('.panel', d0);
     const shown = ui ? swNow.o : panel && panel.dataset.loaded === '1' && drawn.get(panel);
+    // The person has not read words that come after the tap: they stand in the box, and the next tap sends them.
+    const spoken = window.SEDictate.settle(k, LAST_WORDS_MS);
+    if (spoken) {
+      reading.add(k);
+      msg.textContent = 'Waiting for your last spoken words…';
+      const missing = await spoken;
+      reading.delete(k);
+      if (msg.textContent.startsWith('Waiting for your last')) msg.textContent = '';
+      if (missing || wentOn()) { tell('Nothing was sent: your last ' + (missing ? 'spoken words have not come yet: “' + missing + '”. Wait for them or type them' : 'words came after the tap. Read them') + ', then press ' + label + ' again.'); return; }
+    }
+    const text = words().trim();
     if (shown) opened.set(k, shown);
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
     const seen = (opened.get(k) || { issue: issues.get(k) }).issue || {};
@@ -2436,25 +2481,21 @@ function startCockpit() {
       msg.textContent = '';
       const no = mute.filter((id) => ls.ans[id] === 'send-back');
       const why = no.length ? no.join(', ') + ' names no other option: say what you want in its place, then Send back again.' : '';
-      if (ui) ui.ask(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
+      if (away()) tell(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
+      else if (ui) ui.ask(why || 'A send back needs a reason: type it, or send back a line, then Send back again.');
       else if (d0) openBubble(d0, why || 'Type the reason for the send back, then press Send back again.');
       return;
     }
-    // MVP has one box for all its issues: once another one is on screen, the words of this one are kept beside it.
-    const away = () => !!ui && swTop !== k, words = () => (away() ? swTexts.get(k) || '' : ta.value);
-    const given = () => { const l = lineState.get(k) || {}; return JSON.stringify([words(), l.ans, l.notes]); };
-    const box = !ui && ta.closest('.bubble'), was = given(), shut = box && box.hidden;
+    // A note for a text that the line has no more is gone by now: that is no word of the person.
+    was = given();
     let o;
     reading.add(k);
     try { o = await ensureRead(k, msg); } catch (e) { msg.textContent = 'Could not read the issue: ' + e.message; handleError(e); return; } finally { reading.delete(k); }
     if (!o) return;
     // The person went on with the answer while the issue was read, or opened the box for a word: nobody knows whether they are done.
     // Nothing goes out, the words stay where they are, and the next tap sends all of them.
-    if (given() !== was || (shut && !box.hidden)) {
-      const note = 'Nothing was sent: you went on with your answer while the issue was read. Press ' + (act === 'send-back' ? 'Send back' : 'Bless') + ' again when it is done.';
-      if (away()) { ui.back(k, o.issue.title, note); return; }
-      msg.textContent = note;
-      if (!(ui ? swipeOn() : inSight(d0))) sayAtTop(o.issue.title, note);
+    if (wentOn()) {
+      tell('Nothing was sent: you went on with your answer while the issue was read. Press ' + label + ' again when it is done.');
       return;
     }
     const n = o.issue.number;
@@ -2514,6 +2555,7 @@ function startCockpit() {
     const i = issues.get(k) || (opened.get(k) || {}).issue;
     const d0 = itemEls.get(k);
     if (!i || reading.has(k)) return;
+    window.SEDictate.halt(k);
     const hadFocus = d0 && d0.contains(document.activeElement); // before the buttons go off, as in answer()
     for (const b of buttons.children) if (b.dataset.act !== 'comment') b.disabled = true;
     // Park folds the row and moves it to "Parked"; the rows below move up. The comment text stays for later.
@@ -2563,6 +2605,7 @@ function startCockpit() {
   }
   // Another card comes on screen, or none: what was typed stays with its card.
   function swGo(k) {
+    if (swTop && swTop !== k) window.SEDictate.halt(swTop);
     if (swTop && swEl.text.value.trim()) swTexts.set(swTop, swEl.text.value);
     swTop = k;
     swEl.text.value = swTexts.get(k) || '';
@@ -2683,7 +2726,9 @@ function startCockpit() {
     },
     // The next card is on screen and stays: the top of the page says it, and the card has the words and the reason.
     back(k, title, note, typed) {
-      if (typed) swTexts.set(k, typed);
+      // Spoken words may have come for it since.
+      const all = plus(typed, swTop === k ? swEl.text.value : swTexts.get(k));
+      if (typed) { swTexts.set(k, all); if (swTop === k) swEl.text.value = all; }
       swNotes.set(k, note);
       if (!swTop || swTop === k) { swGo(k); swDrawn = ''; drawSwipe(); return; }
       sayAtTop(title, note);
