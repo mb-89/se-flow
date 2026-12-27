@@ -484,12 +484,6 @@ const ACTS = {
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to), again(card, o)], gone(card, o)))] };
   },
-  // Something that a blessed design rests on changed (src/travel.js): it waits for the person again, with the open point in
-  // its text. The label goes first: while it says blessed, the text is frozen.
-  align(card, o) {
-    const t = transition(card.state, 'align', 'tool');
-    return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], stateLabels(card)), { method: 'PATCH', path: `issues/${card.number}`, body: { body: o.body } }, comment(card.number, o.text)] };
-  },
   // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
   // end, it would be lost.
   attach(card, o) {
