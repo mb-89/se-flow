@@ -511,7 +511,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     place of the text.
   - The record holds the question and the yes in quotation marks, the session and the time (`chat`). The labels move
     as after a tap, and every later check stays. The chat takes no "no".
-  - Take back. A yes of the person ends before the merge by one tap on the page, or by a typed word like "take back
+  - Take back. Where the setting is on, a yes of the person ends before the merge by one tap on the page, or by a typed word like "take back
     #12" with no condition in it. A design waits again, and a worker that builds it cannot hand in. A result waits
     again. Where the result of a taken-back design waits already, the next yes is for both. A yes of the rule is not
     theirs to take back.

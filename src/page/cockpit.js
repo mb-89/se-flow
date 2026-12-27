@@ -1066,7 +1066,7 @@ function startCockpit() {
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
           el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
-          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '', ...(stands ? TAKE.button(i._repo, i.number) : [])) : '',
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '', ...(stands && (yes.chat || chatYes(i._repo)) ? TAKE.button(i._repo, i.number) : [])) : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
       if (!was.says) show('');
@@ -2150,7 +2150,9 @@ function startCockpit() {
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
-    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values) renderSoon();
+    const turned = chatYes(repo) !== ((old.values || {}).chat_yes === 'on');
+    $('#menu [data-action="take-back"]').hidden = !repos().some(chatYes);
+    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values || turned) renderSoon();
     if (now.records !== old.records) drawRecords(repo);
     if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
@@ -3111,8 +3113,9 @@ function startCockpit() {
     const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
     return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
   }
-  // The way back of a yes (src/page/take-back.js).
-  const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos, cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open'),
+  // The way back of a yes (src/page/take-back.js), where the project has the setting chat_yes on. A yes that the chat gave keeps its way back when it is off again.
+  const chatYes = (repo) => ((traces.get(repo) || {}).values || {}).chat_yes === 'on';
+  const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos: () => repos().filter(chatYes), cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open' && chatYes(i._repo)),
     waits: (k) => !!outbox.find(k), wrote(repo, issue) { const k = keyOf(repo, issue.number); opened.delete(k); proof.delete(k); lineState.delete(k); merge(repo, [issue]); render(); saveSoon(); } });
   function enqueue(x, title) {
     const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);

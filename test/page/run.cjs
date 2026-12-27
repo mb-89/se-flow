@@ -1189,7 +1189,23 @@ test('R5.f: the answer of an opened row, and the last answer on a line, say that
 // A yes that the person gave in the chat, as src/commands/chat-yes.js writes it.
 const inChat = (tab, body) => entered(tab, 'bless', body, { chat: { session: 'session:s', at: '2026-12-27T14:55:00Z' } }).replace('**Blessed**', '**Blessed in the chat**') + 'Yes in the chat, entered by a session: "yes 47", 27 December 2026, 14:55 UTC.';
 const labelsNow = (fake, n) => fake.issues.get(n).labels.filter((l) => !/iter|package/.test(l)).sort().join();
+test('R5.ah: with the setting off the page has no way to take a yes back, but for a yes that the chat gave before', async (b, fake) => {
+  const done = { labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: WI_BODY };
+  fake.add({ number: 5, title: 'AB5 Tapped', ...done, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
+  fake.add({ number: 6, title: 'AB6 Typed', ...done, comments: [{ body: inChat('input', WI_BODY) }] });
+  const { page } = await open(b, fake, { viewport: { width: 1280, height: 800 } });
+  await ready(page);
+  eq(await page.$eval('#menu [data-action="take-back"]', (x) => x.hidden), true, 'not in the menu');
+  for (const [n, want] of [[5, 0], [6, 1]]) {
+    const row = '[data-item="' + n + '"]';
+    await page.click(row + ' > summary');
+    await page.waitForSelector(row + ' [data-your-answer]', { timeout: 5000 });
+    eq((await page.$$(row + ' [data-your-answer] button')).length, want, n + ' has ' + want);
+  }
+});
+
 test('R5.ah: a yes given in the chat says so in the row, and one tap there takes it back, also from a build', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'chat_yes: on\n');
   fake.add({ number: 5, title: 'AB5 Blessed', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: WI_BODY, comments: [{ body: inChat('input', WI_BODY) }] });
   fake.add({ number: 6, title: 'AB6 Built', labels: ['se:package', 'se:iter-2', 'se:build'], body: WI_BODY, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
   const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
@@ -1210,6 +1226,7 @@ test('R5.ah: a yes given in the chat says so in the row, and one tap there takes
 });
 
 test('R5.ah: the window lists each yes that stands; a result that is not in waits again, and one that waits needs a yes to both', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'chat_yes: on\n');
   const done = { labels: ['se:package', 'se:iter-2', 'se:output-blessed'], body: WI_BODY };
   fake.add({ number: 5, title: 'AB5 Result', ...done, comments: [{ body: answer('input', 'bless', WI_BODY) }, { body: inChat('output', WI_BODY) }] });
   fake.add({ number: 6, title: 'AB6 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
@@ -1231,6 +1248,7 @@ test('R5.ah: the window lists each yes that stands; a result that is not in wait
 });
 
 test('R5.ah: merged work needs two taps: the first shows what goes out and what was built on it, the second writes the urgent issue', async (b, fake) => {
+  fake.files.set('acme/proj@:flow.yaml', 'chat_yes: on\n');
   const merged = { state: 'closed', labels: ['se:package', 'se:iter-2', 'se:output-blessed'], body: WI_BODY };
   fake.add({ number: 5, title: 'AB5 In', ...merged, comments: [{ body: answer('output', 'bless', WI_BODY) }] });
   fake.add({ number: 6, title: 'AB6 On it', ...merged, blockedBy: [5], comments: [{ body: answer('output', 'bless', WI_BODY) }] });
