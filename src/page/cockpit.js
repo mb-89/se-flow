@@ -1,7 +1,7 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (outbox.js, entries.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (outbox.js, entries.js, results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
@@ -13,6 +13,7 @@ const SEND_BACK = require('./act-send-back.js');
 const { PARK, UNPARK } = require('./act-park.js');
 const { makeAnswer, noSummary } = require('./answer.js');
 const { makeEntries } = require('./entries.js');
+const { makeResults } = require('./results.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
@@ -2672,8 +2673,8 @@ function startCockpit() {
   function overLate(e) { if (banner.dataset.kind === 'late' && !outbox.list().some((x) => x.late && x.id !== e.id)) setBanner(''); }
   const outbox = OUTBOX.makeOutbox({
     read: entries.read, write: entries.write,
-    now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: tellAll,
-    over: async (id) => { const told = await hearOthers(), r = results.get(id); return r ? fromOther(r) : told ? null : undefined; },
+    now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: (e, r) => tellAll(e, r),
+    over: (id) => whatOf(id),
   });
   // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
   // for a page from the disk, or a tab that the phone has stopped holds the lock, it goes on without: the read before each
@@ -2682,57 +2683,21 @@ function startCockpit() {
     let on = false;
     try { return await within(30000, (signal) => navigator.locks.request(KEY.outbox, { signal }, () => { on = true; return f(); })); } catch (e) { if (on) throw e; return f(); }
   }
-  // What became of the answers, for every tab, also one that opens later: a list in the browser's database, where a tab reads
-  // what another one has just written. A hiding counts only while its answer waits in the outbox or stands here as written.
-  const RESULTS = 'answers';
-  const results = new Map();       // id -> { id, k, title, act, text, ok, gone, note, seen: whether a page in sight has said it }
-  const isOut = (id) => (results.get(id) || {}).ok === true;
-  const inSightNow = () => document.visibilityState === 'visible';
-  // The list; undefined where the browser keeps none.
-  const readResults = async () => { try { return (await stateDo('readonly', (st) => st.get(RESULTS))) || []; } catch (e) { return undefined; } };
-  // Changed in one transaction, so no other tab comes between.
-  const changeResults = async (f) => { try { await stateDo('readwrite', (st) => { const g = st.get(RESULTS); g.onsuccess = () => st.put(f(g.result || []).slice(-200), RESULTS); return g; }); } catch (e) { /* no database: this tab alone knows */ } };
-  const fromOther = (r) => Object.assign({ other: true }, r);
-  // This tab has sent an answer, and it is over.
-  async function tellAll(e, r) {
-    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
-    results.set(x.id, x);
-    if (!x.ok) comeBack(x);
-    // What the top of the page said of an earlier try is over.
-    else if (banner.dataset.kind === 'error' && banner.textContent.startsWith(e.title + ': ')) setBanner('');
-    await changeResults((l) => l.concat(x));
-  }
-  // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
-  // answer, at the top, and the card keeps the words.
-  function comeBack(r) {
-    const mine = outbox.mine(r.id);
-    if ((overrides.get(r.k) || {}).id === r.id) { overrides.delete(r.k); proof.delete(r.k); }
-    if (r.gone) sayLost(r);
-    else if (!mine) {
-      if (r.text && r.k !== swTop && !swTexts.has(r.k)) swTexts.set(r.k, r.text);
-      sayAtTop(r.title, r.note);
-    }
-    render();
-  }
-  // What other tabs have sent: at the start of the page, when the outbox changes, before each answer goes out and with each poll.
-  // Whether the browser could tell.
-  async function hearOthers() {
-    const all = await readResults(), said = [];
-    for (const r of all || []) {
-      if (results.has(r.id)) continue;
-      results.set(r.id, r);
-      const mine = outbox.mine(r.id), hidden = (overrides.get(r.k) || {}).id === r.id;
-      if (r.ok && mine) { if (hasRecord(r.act)) review.forget(r.k); opened.delete(r.k); }
-      if (!r.ok && (mine || hidden || !r.seen)) { comeBack(r); if (!r.seen) said.push(r.id); }
-      outbox.hear(r.id, fromOther(r));
-    }
-    if (said.length && inSightNow()) await changeResults((l) => l.map((r) => (said.includes(r.id) ? Object.assign(r, { seen: true }) : r)));
-    let back = false;
-    const waits = new Set(outbox.list().map((e) => e.id));
-    for (const [k, ov] of [...overrides]) if (!waits.has(ov.id) && !isOut(ov.id)) { overrides.delete(k); proof.delete(k); back = true; }
-    if (back) renderSoon();
-    return !!all;
-  }
+  // What became of the answers, for every tab: results.js. Here stands what the page does with it.
+  const { tell: tellAll, hear: hearOthers, over: whatOf, isOut } = makeResults({
+    db: stateDo, inSight: () => document.visibilityState === 'visible', hasRecord,
+    box: { mine: (id) => outbox.mine(id), list: () => outbox.list(), hear: (id, r) => outbox.hear(id, r) },
+    page: {
+      hides: (k, id) => (overrides.get(k) || {}).id === id,
+      unmove(k, id) { if ((overrides.get(k) || {}).id === id) { overrides.delete(k); proof.delete(k); } },
+      unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
+      answered(k, record) { if (record) review.forget(k); opened.delete(k); },
+      lost: (r) => sayLost(r),
+      words(k, text) { if (k !== swTop && !swTexts.has(k)) swTexts.set(k, text); },
+      sayAtTop, draw: () => render(), drawSoon: () => renderSoon(),
+      said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
+    },
+  });
   window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
   // An answer that is thrown away: one sentence. It stands in the card; where the card is gone, at the top of the page.
   const CHANGED = 'This issue changed somewhere else, your answer was not sent. Reload.';
