@@ -285,7 +285,7 @@ package flow
 }
 
 // `check <file|-> --json`: one card, or a list for a list of issues.
-#CheckOne: {number: int | null, title: string | null, problems: [...string]}
+#CheckOne: {number: int | null, title: string | null, problems: [...string], warnings?: [...string]}
 #Check: #CheckOne | [...#CheckOne]
 
 // `template <kind> --json`: the template as data.

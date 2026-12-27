@@ -4,17 +4,19 @@ const { called } = require('../named.js');
 const act = require('../node/act.js');
 const acts = require('../acts.js');
 const rule = require('../design-rule.js');
+const reader = require('../template/reader.js');
 const project = require('../node/project.js');
 const { client } = require('../node/github-write.js');
 const { CARD } = require('../node/cli-args.js');
 
 const refuse = (cause, expected, remedy) => new Error(`${cause}; expected ${expected}; remedy: ${remedy}`);
 
+const READS = 'First read as the owner, on a phone, and only what stands in "reads": can you say in one sentence what they decide and what their yes does, and in one what changes for them? Does it say first where they get less than they asked for? Is each question answered with nothing else open, and is each choice one that they would notice? Write the two sentences into the evidence. You cannot say them, a word there means nothing to somebody who did not follow the work, or a choice is only the builder\'s: fix, with the place and what is missing. Where the text for the builder has a choice or a question that they would want to see, that is a fix too.';
 const SEEN = 'Would the owner notice it? Look for something of the result that a person of the project would see: a page, a text, a command, an output, a document, a rule, how something behaves for them. Think of what it leads to, not only of the files it names. They would, or you doubt it: seen.';
 const FITS = 'Does it still fit? The text can be older than what was decided and built since. Look up each file, command, issue and number that it names, on the base branch: is it there, and is it as the text says? Is an issue that it waits for closed as not planned? Does a comment add or take away work that the text does not have? Then: fix, with the sentence and what overtook it.';
-const GAPS = 'Would a builder have to make something up? Look for each number, limit, unit, format, order and error case that they would choose, for two sentences that contradict, and for a promise that the named functions cannot keep. It counts only where the sources that the design names do not answer it, two careful builders could build different things, and somebody would notice. A small thing that is easy to turn round, such as a rare case or the form of a name, is no gap: the builder chooses, and the person reads the choice. Else: fix, with the sentence, what two builders would do, and the value that you would set.';
+const GAPS = 'Would a builder have to make something up? Look for each number, limit, unit, format, order and error case that they would choose, for two sentences that contradict, and for a promise that the named functions cannot keep. It counts only where the sources that the design names do not answer it, two careful builders could build different things, and somebody would notice. A small thing that is easy to turn round, such as a rare case or the form of a name, is no gap: the builder chooses. Else: fix, with the sentence, what two builders would do, and the value that you would set.';
 const RIGHT = 'Would the build be right? A poor name, a wrong idea, a missing case that nobody would see is no matter for the owner: fix, with what would be right. A matter of taste is no fix.';
-const asks = (body) => { const all = rule.claims(body) ? [SEEN, FITS, GAPS, RIGHT] : [FITS, GAPS]; return `${all.length} questions, apart.\n${all.map((q, i) => `${i + 1}. ${q}`).join('\n')}\nAt most three points, the heaviest first. Nothing found is a good answer: say so (nothing), and invent none.`; };
+const asks = (body) => { const all = rule.claims(body) ? [SEEN, FITS, GAPS, RIGHT] : [READS, FITS, GAPS]; return `${all.length} questions, apart.\n${all.map((q, i) => `${i + 1}. ${q}`).join('\n')}\nAt most three points, the heaviest first. Nothing found is a good answer: say so (nothing), and invent none.`; };
 
 module.exports = {
   name: 'look',
@@ -37,7 +39,7 @@ module.exports = {
     const { visible } = project.load().values;
     if (!a.found) {
       const { comments } = act.read(card, await act.comments(request, n));
-      const out = { number: n, title: card.title, design: card.body, comments, visible, ask: asks(card.body), then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence` };
+      const out = { number: n, title: card.title, reads: reader.openingOf(card.body) || 'nothing: the Overview has no opening, and it asks nothing', design: card.body, comments, visible, ask: asks(card.body), then: `look with card ${n}, found (${Object.keys(rule.FOUND).join(', ')}) and evidence` };
       console.log(a.json ? JSON.stringify(out, null, 2) : `${called(card)}\n\n${out.ask}\nWhat a person sees here (the setting visible): ${visible || 'nothing is said'}\n\n${card.body}${comments.map((c) => `\n\n--- ${c.by}, ${c.at}\n${c.text}`).join('')}`);
       return 0;
     }

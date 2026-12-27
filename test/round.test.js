@@ -469,7 +469,7 @@ test('R5.aa: each new design that the person will read is read by a second agent
   const look = (n, found, evidence) => h.notes.get(n).push({ id: 3, ...me, body: require('../src/answers.js').marked(rule.lookRecord({ by: 'session:l', body: h.issues.get(n).body, found, evidence })), created_at: ago(10) });
   look(1, 'fix', 'D2 names no limit: 100 or none.');
   look(2, 'nothing', 'Each file is there.');
-  assert.match(h.notes.get(1)[0].body, /something overtook it, or it has a gap\.\n\nD2 names no limit/);
+  assert.match(h.notes.get(1)[0].body, /something overtook it, it has a gap, or its text does not tell the person what they decide\.\n\nD2 names no limit/);
   look(3, 'fix', 'D1 has no unit.');
   h.notes.get(3).unshift({ id: 1, user: { login: 'github-actions[bot]' }, author_association: 'NONE', body: require('../src/template/bless.js').record({ tab: 'input', act: 'send-back', by: 'tool', body: 'x', text: 'a gap' }), created_at: ago(20) });
   const next = await h.go();

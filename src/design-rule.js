@@ -24,7 +24,7 @@ const partOf = (body) => sha256(bless.blessedPart(body, 'input'));
 const FOUND = {
   nothing: ['a person would notice nothing, and it is right', 'it fits what is there, and a builder has nothing to make up'],
   seen: ['a person would notice something', ''],
-  fix: ['a person would notice nothing, and it is wrong or weak', 'something overtook it, or it has a gap'],
+  fix: ['a person would notice nothing, and it is wrong or weak', 'something overtook it, it has a gap, or its text does not tell the person what they decide'],
 };
 const MARK = 'flow:look';
 const LOOK = new RegExp(`^<!-- ${MARK} (\\{.*?\\}) --` + '>');

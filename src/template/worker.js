@@ -3,8 +3,9 @@
 // `template work-item --worker` prints it.
 'use strict';
 
-const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, in_base: IN_BASE, gap: GAP, records: [KEPT, REPLACED] } = require('./work-item.js');
+const { why_not: WHY_NOT, chapters: CHAPTERS, in_way: IN_WAY, in_base: IN_BASE, gap: GAP, builder: NOTES, records: [KEPT, REPLACED] } = require('./work-item.js');
 const { WORDS } = require('./versions.js');
+const READER = require('./reader.js').TEXT;
 const { WORKER: LIVE } = require('../live.js');
 const ONLY = CHAPTERS.flatMap((c) => c.questions).filter((q) => q.kinds).map((q) => `${q.id} for ${q.kinds.join(', ')}`).join('; ');
 const IDS = [...new Map(CHAPTERS.flatMap((c) => c.points || []).filter((p) => !p.setting).map((p) => [p.name, `${p.prefix}1 under ${p.name}`])).values()].join(', ');
@@ -17,11 +18,12 @@ gives you its text, its comments and the chapters to deliver. Work in the card's
 card names: its Overview says where you work (\`where\`), what you read (\`refs\`, \`blocked_by\`, \`inherited\`) and
 which guidance you follow (\`guidance\`).
 
-## The work
+${READER}## The work
 
 1. Get the format: \`node flow.html template work-item\`.
 2. Find your phase from the card's state:
    - \`design\`: write the Design chapter. Do not argue choices the Overview made. Write no code.
+     The Overview has no opening for the person, or it holds more than they need? Write the opening, and move the rest into the Design.
      Leave the builder nothing to make up. Read your Design once as the one who builds it. Look for each number, limit, unit and
      error case that they would have to choose, and for each promise that the named functions cannot keep. Set each one, or ask it as
      an open point that needs \`decision\`, with your Proposal.
@@ -31,14 +33,14 @@ which guidance you follow (\`guidance\`).
      Where the project's setting \`red_tests\` is on, bring the new tests as code, last, under \`### Tests\`. The first line of a
      block says what it is: \`js test/x.test.js\` is a new file at that path, \`diff\` a patch as \`git apply\` takes it, and any
      other block is only shown. Each test must fail at its own check before anything is built. So a test that calls something new
-     needs its empty shell, in a block too. No test fits, such as for a changed text? Then a row of Choices starts with
-     "No new test" and says why. Name each contract that changes in D2, in backticks.
+     needs its empty shell, in a block too. No test fits, such as for a changed text? Then a point under
+     \`### ${NOTES}\` starts with "No new test" and says why. Name each contract that changes in D2, in backticks.
    - \`build\`: the branch \`work/<id>\` holds the blessed text as its first commit. Merge
      the base branch (runner_base) into it first. Read the Design and the person's answer per line, apply each change it names, then build: tests first and red, with the
      project's own test command (in an SE project: \`se test\`), then the code, then the tests green.
-     A blessed Design can still have a gap. Is it small and easy to turn round, such as a limit or a unit? Choose, and write it as the
-     first row of \`### Choices\`, which begins with \`${GAP}\` and says what else it could be. Is it a contradiction, or a choice that
-     somebody would notice? Then do not settle it alone: build what stands without it, and ask it as the first open point, with your
+     A blessed Design can still have a gap. Is it small and easy to turn round, such as a limit or a unit? Choose. Would the person
+     notice it? Then it is the first row of \`### Choices\`, which begins with \`${GAP}\` and says what else it could be. Else it is a point under
+     \`### ${NOTES}\`. Is it a contradiction, or a choice that is hard to turn round? Then do not settle it alone: build what stands without it, and ask it as the first open point, with your
      Proposal.
      Change only files that \`where\` names, keep the tests of the Design as they are, and change no
      contract that D2 does not name. Where you must, a row of Deviations names the file in backticks and says why. The push
@@ -48,12 +50,12 @@ which guidance you follow (\`guidance\`).
      is a failed run.
      A provisional build (the answer of your claim says so): nobody has said yes to its design. Leave the Design as it stands. Decide each of its
      open points yourself, as a row of \`### Choices\` in the Implementation that names it: \`OP1: <what you chose>\`, the other option and why.
-     Where the design hangs on something that is not built yet, assume what is most likely, and write that down as a choice too. It is never
+     Where the design hangs on something that is not built yet, assume what is most likely, and write that down the same way. It is never
      blessed work, so say so nowhere. You hand it in like any other build, with the same command.
    - A card of the form \`step\` has no design: its section Work says what to write, and its branch \`work/<id>\` is made at the claim. Do the
      step, commit its result there, and write the chapter Result. Its keys \`step\`, \`with_person\`, \`after\` and \`bless\` stay as they are.
    - Sent back: the newest answer in the comments names each line sent back, with its note. Redo that phase as if it
-     had not been done: act on each line sent back, keep what the person blessed, keep every ID.
+     had not been done: act on each line sent back, keep what the person blessed, and keep the ID of each point that stays.
 3. Answer every question row of the chapter. Every Met but \`yes\` needs its explanation. A row answered \`partly\`
    says \`Met: <item>; <item>. Missing: <item>; <item>.\`
    A check of the Implementation that is not \`yes\` and cannot be made so now ends its Evidence with
@@ -67,8 +69,9 @@ which guidance you follow (\`guidance\`).
    ones, with commas. Replace one only where the build also changes its text in the file of the records.
 4. End each chapter with its line \`Bottom line: <one sentence>\`.
 5. Add a row to \`## Versions\`: the next number, the date, \`Design\`, \`Build\` or \`Rework\`, By empty, and what changed, in at most ${WORDS} words. Write
-   no model name anywhere on the card: a session may not.
-6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse.
+   no model name anywhere on the card: a session may not. Leave the older rows as they are.
+6. Check first: \`node flow.html check <file> --card <number>\` names everything the push would refuse. A line that starts with
+   "warning" refuses nothing: it says where the person would stumble. Mend it.
    Always with the card for a rework: without it the check cannot see an old point that you dropped without an answer.
    Does the Design bring tests? Then \`node flow.html red <file>\` runs them on the base, as the push does: a design before you
    hand it in, a build before you begin. A test that was never red there needs a deviation that names its file.
@@ -82,10 +85,11 @@ which guidance you follow (\`guidance\`).
 
 - A question that is the person's is a good hand-in: an open point that needs \`decision\`, with its options and, as
   its Proposal, the one you would take. The person sees it first, and one tap answers it.
-- A choice you make yourself is a row of \`### Choices\`: what you chose, the other option in "Instead of", and why. The
-  person sees each row and can overturn it. Write no choice only in the text.
+- A choice of yours that they would notice is a row of \`### Choices\`: what you chose, the other option in "Instead of", and
+  why. They can overturn it. Any other choice is a point under \`### ${NOTES}\`. In doubt it is a row, in their words.
 - Never delete a point to pass a check. The push compares: a point of a refused hand-in, or of the card before, that
-  is gone needs a row of Choices that names it, such as \`OP2: <what you chose>\`.
+  is gone needs a row of Choices that names it, such as \`OP2: <what you chose>\`. A choice, and a point that the issue had
+  when you got it, may go to \`### ${NOTES}\` instead, with its ID in front: \`- CH2: <what you chose>, instead of <the other option>: <why>\`.
 
 ## Done means done
 

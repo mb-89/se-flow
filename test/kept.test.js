@@ -220,7 +220,7 @@ test('R4.d: check --was names what the hand-in dropped, so a worker without GitH
     assert.strictEqual(await check.run([file('kept.md', design(OPS + ASK)), ...args]), 0, said.join('\n'));
     assert.strictEqual(await check.run([file('gone.md', design('')), ...args]), 1);
   } finally { console.log = log; }
-  assert.match(said.join('\n'), /^point OP1 .* is gone/);
+  assert.match(said.filter((x) => !x.startsWith('warning')).join('\n'), /^point OP1 .* is gone/);
 });
 
 test('R4.d, R5.ad: a hand-in that drops a forwarded fix, or a design that does not answer an inherited one, is refused', () => {

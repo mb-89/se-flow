@@ -57,18 +57,25 @@ function since(comments) {
 }
 
 const HOW = 'keep it, or answer it in a row of ### Choices, which the person can overturn: ';
+const ON_CARD = 'on the card';
+const TO_BUILDER = `; what is settled, or what the person would not notice, may go to ### ${TEMPLATE.builder} instead: - `;
 function gaps(card, body, { comments = [], earlier = [] } = {}) {
   if (!C.isWorkItem(card.body)) return [];
   const now = pointsOf(body);
+  // A choice may go to the list for the builder, by its ID, and so may a point of the card as it stood: the person is not asked about it, and the second
+  // reader still reads it. A question of a refused hand-in may not: that would be the cheap way past the check.
+  const builder = Object.values(C.workItem(body).chapters).map((c) => c.builder).join('\n');
+  const mayMove = (p, where) => p.shape === 'choices' || (p.shape === 'open points' && where === ON_CARD);
+  const moved = ([p, where]) => mayMove(p, where) && C.naming(p.id).test(builder);
   const news = since(comments);
   // A line the person answered is the person's to close. An answer to an earlier hand-in says nothing of this one.
   const said = C.lineAnswers(news);
   const refused = news.map((c) => String(c.body || '').replace(/\r\n/g, '\n')).filter((t) => t.includes(KEEPS));
-  const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, 'on the card'])
+  const lost = gone(pointsOf(card.body).filter((p) => !said[p.id]), now).map((p) => [p, ON_CARD])
     .concat([...refused, ...earlier.map(clean)].flatMap((b) => gone(pointsOf(b), now)).map((p) => [p, 'in a hand-in the check refused']));
   // What the hand-in has in its place, if anything.
   const fate = (p) => { const x = now.find((y) => y.shape === p.shape && y.id === p.id); return !x ? 'is gone' : says(x, p) ? 'asks the person no more' : 'says something else now'; };
-  const out = lost.map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and ${fate(p)}: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |`);
+  const out = lost.filter((x) => !moved(x)).map(([p, where]) => `point ${p.id} ("${p.text}") was ${where} and ${fate(p)}: ${HOW}| CH<n> | ${p.id}: <what you chose> | <the other option> | <why> |${mayMove(p, where) ? `${TO_BUILDER}${p.id}: <what you chose>` : ''}`);
   const serves = (b) => C.listOf(C.workItem(b).front.serves || []).map(String);
   for (const f of serves(card.body)) {
     if (!serves(body).includes(f) && !answered(now, f)) out.push(`\`serves\` held ${f} and does not any more: ${HOW}| CH<n> | ${f}: <what you chose> | <the other option> | <why> |`);

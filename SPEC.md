@@ -133,6 +133,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that an agent hands in is refused, and the refusal names the line and the kind, never the text. Only a line that it
   adds or changes counts. An invented value and code stop nothing. The title of a new issue, a find, an answer and the
   evidence of a second look are such texts too. In a comment that a command writes, a … stands in its place. (UC4)
+  - What the person reads. The worker's text says how to write it, for one person on a phone who did not follow the
+    work. The Overview opens with what it is, what changes for them and what they decide; so does the Implementation. What
+    only the builder needs stands apart, under `For the builder`. `check` warns the agent where the opening is not there,
+    and of a commit, a path or a long sentence in the opening, a question or a choice (the setting `voice`). A warning
+    refuses nothing. (UC4, UC5)
 - b. A design needs no branch. Claiming a build makes the branch `work/<id>` from the base branch (`runner_base`),
   with the blessed text as its first commit; pushing the build opens the pull request. A cloud session may not write a
   branch through GitHub's API, so there the claim makes it with `git push`. Each text that an agent gets names the
@@ -141,16 +146,17 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   nothing had to change, and the card says so. (UC4)
 - c. A card that fails its own checks is sent back for rework by the tool. No worker steps over it. (UC3, UC4)
 - d. No check passes by leaving something out. A question to the person, with its options, is a good hand-in: only a
-  question with no options is refused. A choice the worker made in place of a question is a row of its own (`Choices`),
-  with the other option. A refused hand-in leaves its points (questions, choices, deviations) on the card. The next one
-  keeps each point, or a row of Choices or Deviations names what became of it; else it is refused, and the refusal
+  question with no options is refused. A choice that the person would notice is a row of its own (`Choices`), with the
+  other option. Any other choice is a point under `For the builder`, where the builder and the second reader find it. A refused hand-in leaves its points (questions, choices, deviations) on the card. The next one
+  keeps each point, or a row of Choices or Deviations names what became of it (a choice, or a point that the
+  card had before: or a point under `For the builder`); else it is refused, and the refusal
   names each point that is gone. The same holds for the points of the card before the hand-in, except those the person
   answered, and for the requirements in `serves`. (UC4, UC5)
 - e. The tests fail first (`red_tests`). A design brings its new tests as code blocks, and `red <file>` runs them on
   the base before anything is built, outside the checkout, with a time limit and no token. Each must fail at its own
   check; at least one test is there, and every other end is refused by its name. A test of several parts is red where
   one part fails so and none fails otherwise. In a file that a patch changes, a test that reads the same before and
-  after does not count. The languages are Go, Node and Python. A design with no test says why in its Choices ("No new
+  after does not count. The languages are Go, Node and Python. A design with no test says why under `For the builder` or in its Choices ("No new
   test"). The hand-in of the design asks this, and the hand-in of the build asks it again for the blessed tests. One
   that was never red needs a deviation that names its file. A card that waits or is blessed already is asked nothing.
   In a run they never run in a job that may write on GitHub. (UC4, UC7)
@@ -433,7 +439,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The second look asks four things apart: would the person notice it (in doubt, yes), does it still fit, does it
     leave a gap, and would the build be right? What would be seen goes to the person. What is wrong or weak goes to a
     worker with the remark, and the second time to the integrator. The person hears of neither.
-  - Every other new design gets the second look for fit and gaps (`design_look`). A gap goes back once; then the
+  - Every other new design gets the second look (`design_look`): first as the person, from the opening, the questions and
+    the choices alone, who must be able to say what they decide and what changes for them; then for fit and gaps. A gap goes back once; then the
     remark stands on the issue, and the person decides. They may answer before the look. A design that says `noticed:
     nothing` and still waits is named with the reason. The build is judged as every other (o). (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed
