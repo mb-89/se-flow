@@ -1,5 +1,6 @@
 // What the tests of the outbox share: a browser that keeps things, for one or more tabs, without a browser.
 'use strict';
+const { createFake } = require('./page/fake-github.cjs');
 
 // The storage and the database of one browser. room: how many characters the storage has; blocked, noDb: it keeps nothing there.
 function browser({ room = Infinity } = {}) {
@@ -40,4 +41,33 @@ function ports(names, answers = {}) {
   return { log, page: Object.fromEntries(names.map((n) => [n, (...x) => { log.push([n, ...x]); return answers[n] ? answers[n](...x) : undefined; }])) };
 }
 
-module.exports = { browser, ports };
+// The fake GitHub of the page's tests, and how the page asks it. `net.cut(method, path)` -> how a call ends: 'before': it never leaves;
+// 'after': GitHub has it, and its reply is lost; { status, message, headers }: a refusal; { ...it, after: true }: GitHub did it all the same.
+async function github(t, ...issues) {
+  const fake = createFake(), net = { calls: [], cut: () => null };
+  for (const i of issues) fake.add(i);
+  await fake.start();
+  t.after(() => fake.stop());
+  const lost = () => Object.assign(new Error('network: gone'), { status: -1 });
+  const refusal = ({ status, message = 'no', headers = {} }) => Object.assign(new Error(message), { status, headers: new Headers(headers) });
+  net.gh = async (path, o = {}) => {
+    const method = o.method || 'GET', cut = net.cut(method, path);
+    net.calls.push(method + ' ' + path.replace('/repos/acme/proj/', ''));
+    if (cut === 'before') throw lost();
+    if (cut && cut !== 'after' && !cut.after) throw refusal(cut);
+    const r = await fetch(fake.url + path, { method, headers: { Accept: o.media || 'application/vnd.github+json', Authorization: 'Bearer tok-person' }, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
+    const data = await r.json();
+    if (cut) throw cut === 'after' ? lost() : refusal(cut);
+    if (!r.ok) throw refusal({ status: r.status, message: data.message });
+    return { status: r.status, etag: r.headers.get('ETag'), data, link: r.headers.get('Link') };
+  };
+  return { fake, net, labels: (n = 1) => fake.issues.get(n).labels.join(), said: (n = 1) => fake.issues.get(n).comments.map((c) => c.body) };
+}
+// The parts of asking GitHub that stay with the page.
+const ASKS = {
+  repoPath: (repo) => '/repos/' + repo,
+  nextLink: (link) => { const m = /<http:\/\/[^/]+([^>]+)>; rel="next"/.exec(link || ''); return m && m[1]; },
+  rateLimited: (e) => e.status === 429 || (e.status === 403 && !!(e.headers && e.headers.get('Retry-After'))),
+};
+
+module.exports = { browser, ports, github, ASKS };
