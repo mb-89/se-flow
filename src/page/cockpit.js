@@ -2835,12 +2835,29 @@ function startCockpit() {
   const fromOther = (r) => Object.assign({ other: true }, r);
   // This tab has sent an answer, and it is over.
   async function tellAll(e, r) {
-    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
+    const x = { id: e.id, k: e.k, title: e.title, act: e.act, text: e.text || '', notes: e.notes || {}, ok: !!r.ok, gone: !!r.gone, note: r.note || '', seen: !!r.ok || inSightNow() };
     results.set(x.id, x);
     if (!x.ok) comeBack(x);
     // What the top of the page said of an earlier try is over.
     else if (banner.dataset.kind === 'error' && banner.textContent.startsWith(e.title + ': ')) setBanner('');
     await changeResults((l) => l.concat(x));
+  }
+  // The words of an answer that this page was not given go into the comment of the issue on MVP, before what the person has typed
+  // there: into the box where the issue is on screen, else beside it. They are saved before the answer leaves the outbox.
+  function keepWords(r) {
+    const { k } = r, had = (lineState.get(k) || {}).notes || {};
+    const words = [r.text].concat(Object.keys(r.notes || {}).filter((id) => (had[id] || '').trim() !== r.notes[id]).map((id) => id + ': ' + r.notes[id])).filter(Boolean).join(' ');
+    if (!words) return false;
+    const box = swTop === k, has = box ? swEl.text.value : swTexts.get(k) || '';
+    // The page that has read them from the store has them already.
+    if (has.trim() !== words && !has.startsWith(words + ' ')) {
+      // The cursor stays where the person types.
+      if (box) swEl.text.setRangeText(words + (has.trim() ? ' ' : ''), 0, 0, 'preserve');
+      else swTexts.set(k, plus(words, has));
+    }
+    if (box) { swComment(true); swEl.msg.textContent = r.note; } else swNotes.set(k, r.note);
+    keepTyped();
+    return true;
   }
   // An answer that is not written: its card is as it was before. It says why in its place; where this page was not given the
   // answer, at the top, and the card keeps the words.
@@ -2849,8 +2866,8 @@ function startCockpit() {
     if ((overrides.get(r.k) || {}).id === r.id) { overrides.delete(r.k); proof.delete(r.k); }
     if (r.gone) sayLost(r);
     else if (!mine) {
-      if (r.text && r.k !== swTop && !swTexts.has(r.k)) swTexts.set(r.k, r.text);
-      sayAtTop(r.title, r.note);
+      const words = keepWords(r);
+      sayAtTop(r.title, r.note + (words && r.note !== CHANGED ? ' Your words are kept in the comment of this issue on MVP.' : ''));
     }
     render();
   }
@@ -2985,10 +3002,14 @@ function startCockpit() {
   for (const [k, text, open] of typed.rows || []) rowTexts.set(k, [text, open]);
   for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
   for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l));
+  // The issues whose comment this tab has had: the words that another tab keeps for one more stay in the store.
+  const hadWords = new Set(swTexts.keys());
   function keepTyped() {
     const some = (x) => Object.keys(x).length > 0;
     const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
     const notes = [...new Map([...swTexts, [swTop, swEl.text.value]])].filter(([k, t]) => k && t.trim());
+    for (const [k] of notes) hadWords.add(k);
+    notes.push(...(loadJson(KEY.typed, {}).notes || []).filter(([k]) => !hadWords.has(k.toLowerCase())));
     const rows = [...rowTexts].map(([k, x]) => [k, ...x]);
     for (const [k, d] of itemEls) { const text = $('.answer-text', d).value; if (text.trim()) rows.push([k, text, !$('.bubble', d).hidden]); }
     store(KEY.typed, lines.length || notes.length || rows.length ? JSON.stringify({ notes, lines, rows }) : null);
