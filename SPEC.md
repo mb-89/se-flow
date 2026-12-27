@@ -296,7 +296,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     `runner_check`: without a green one for the join that the merge would make, nothing merges and the output stays
     blessed. An integrator runs it (`tested`) on that join, in a clean checkout on their own machine. The record is a
     comment on the issue, and counts only from a trusted writer, for the same files on the same base with the command
-    that the base names. Where the base moves or somebody changes the branch by hand, it is run again. A red one sends
+    that the base names. An exit of 0 alone proves nothing: the command hands over how many tests ran, passed, failed
+    and did not run. With no counts, or where nothing ran and it gives no reason, there is no result: nothing merges
+    and nothing goes back. Where the base moves or somebody changes the branch by hand, it is run again. A red one sends
     the output back like a red check, but nothing runs it once more by itself. `round` and `waiting` name the outputs
     that wait for it. It stops a slip and not a liar: who may write on the issue can write such a record by hand.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check

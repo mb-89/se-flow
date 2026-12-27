@@ -381,10 +381,10 @@ test('R5.z, R5.o: a provisional output that the person blessed with changes goes
 
 test('R5.o, R5.z: the own work of an issue is one new commit at each look, so the test counts by its files and its base; and only for these', within(issues(2), async (w) => {
   const tested = require('../src/commands/tested.js');
-  const COMMAND = 'test -f b.txt && ! test -f a.txt';
+  const COMMAND = `test -f b.txt && ! test -f a.txt && echo '{"ran":1,"passed":1,"failed":0,"not_run":0}' > "$FLOW_RESULT"`;
   await w.build(1, { 'a.txt': 'a\n' });
   await w.build(2, { 'b.txt': 'b\n' });
-  w.main({ 'flow.yaml': `batch: "off"\nmerge: "on"\nprovisional: "on"\nrunner_check: check.yml\nmerge_test: "${COMMAND}"\nvisible: "README.md"\n` });
+  w.main({ 'flow.yaml': `batch: "off"\nmerge: "on"\nprovisional: "on"\nrunner_check: check.yml\nmerge_test: ${JSON.stringify(COMMAND)}\nvisible: "README.md"\n` });
   await w.answer(2, 'bless');
   const look = () => w.look({ merge_test: COMMAND });
   const api = (method, p, b) => w.request(method, p.replace(/^repos\/o\/r\/?/, ''), b);

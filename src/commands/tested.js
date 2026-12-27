@@ -1,6 +1,7 @@
 // `tested <card>` (SPEC R5.o): the test that the merge asks for where the setting merge_test names one. An integrator runs it in their own
 // session, for one blessed issue. It goes the way of the merge up to its check (src/node/runner/merge.js `trial`), runs the command on that commit
 // in a clean checkout, and records on the issue how it ended. It writes nothing else: no branch, no label.
+// Green needs an exit of 0 and the counts of the tests that ran (src/merge.js `proves`).
 // The record stops a slip, not a liar: who may write on the issue can write one by hand, and no program sees whether the command ran.
 const act = require('../node/act.js');
 const answers = require('../answers.js');
@@ -8,7 +9,7 @@ const merge = require('../merge.js');
 const job = require('../node/runner/merge.js');
 const project = require('../node/project.js');
 const rest = require('../node/runner/rest.js');
-const { causeIn } = require('../node/runner/cause.js');
+const { causeIn, endOf } = require('../node/runner/cause.js');
 const { cleanRun } = require('../node/clean-run.js');
 const { client } = require('../node/github-write.js');
 const { need } = require('../node/token.js');
@@ -41,15 +42,19 @@ module.exports = {
     if (at.verdict.green) return tell({ ...at.verdict.record, had: true }, `#${n} has its green test for this commit already. The merge takes it: call round.`);
     if (!a.json) console.log(`#${n}: runs ${command} on ${short(at.commit)}, its branch with ${base} at ${short(from)} merged in.`);
     const r = await cleanRun(at.git, at.commit, command, { base, from, folder: at.folder });
-    const why = r.none ? `it did not start: ${r.none}` : r.late ? `it had no end after ${r.minutes} min` : r.code == null || NO_VERDICT.includes(r.code) ? `it ended with ${r.code == null ? 'a signal' : r.code}, so it did not run to its end` : '';
-    if (why) throw refuse(`the test of #${n} gave no verdict, and nothing is recorded: ${why}${r.out.trim() ? `\n\n${clean(causeIn(r.out))}\n\n` : ''}`, 'a command that ends by itself, with 0 where all is well', 'make this machine ready for it, or correct the setting merge_test, and run it again');
-    const record = { commit: at.commit, tree: at.tree, base: from, command, code: r.code, seconds: r.seconds, by: act.ownerHere(env) || 'a person', green: r.code === 0 };
-    const text = (last) => `${merge.testMark(record)}Tested for its merge: ${record.green ? 'green' : 'red'}. \`${unmarked(command.replace(/`/g, "'"))}\` ran ${lasted(r.seconds)} on \`${short(at.commit)}\`, the branch with \`${base}\` at \`${short(from)}\` merged in, on the machine of ${record.by} and not on GitHub.${record.green ? '' : ` It ended with ${r.code}.\n\n${last}`}`;
-    let body = text(record.green ? '' : unmarked(clean(causeIn(r.out))));
+    const fault = r.none ? `it did not start: ${r.none}` : r.late ? `it had no end after ${r.minutes} min` : r.code == null || NO_VERDICT.includes(r.code) ? `it ended with ${r.code == null ? 'a signal' : r.code}, so it did not run to its end` : '';
+    const got = fault ? { green: null, none: clean(fault) } : merge.proves(r.code, clean(r.result));
+    const record = { commit: at.commit, tree: at.tree, base: from, command, code: r.code == null ? null : r.code, seconds: r.seconds, by: act.ownerHere(env) || 'a person', ...got };
+    const word = got.none ? 'no result' : got.green ? 'green' : 'red';
+    const ran = got.ran == null ? '' : ` ${got.ran} ran, ${got.passed} passed, ${got.failed} failed, ${got.not_run ? `**${got.not_run} not run**` : '0 not run'}, chosen against \`${short(from)}\`.${got.why ? ` Why none ran: ${unmarked(got.why)}` : ''}`;
+    const means = got.none ? ` It is ${word}: ${unmarked(got.none)}. So nothing merges, and nothing goes back for rework.` : '';
+    const text = (last) => `${merge.testMark(record)}Tested for its merge: ${word}.${ran}${means} \`${unmarked(command.replace(/`/g, "'"))}\` ran ${lasted(r.seconds)} on \`${short(at.commit)}\`, the branch with \`${base}\` at \`${short(from)}\` merged in, on the machine of ${record.by} and not on GitHub.${r.code ? ` It ended with ${r.code}.` : ''}\n\n${last}`;
+    let body = text(unmarked(clean((word === 'red' ? causeIn : endOf)(r.out || ''))));
     try { act.mayGoOut(body); } catch (e) { body = text('Its output holds private data, so it is not here: run the test again to read it.'); }
     await request('POST', `issues/${n}/comments`, { body: answers.marked(body) });
     await at.git.fetch();
     const moved = at.git.tip(base) !== from ? ` ${base} has moved while it ran, so this counts no more: run it again.` : '';
-    return tell({ ...record, moved: !!moved }, `#${n}: ${record.green ? 'green' : `red, it ended with ${r.code}`} after ${lasted(r.seconds)}, and recorded on the issue.${moved || (record.green ? ' The merge takes it: call round.' : ' The merge sends it back for rework.')}`);
+    const next = got.none ? ` The cause: ${got.none}. Make this machine ready for it, or correct the command of merge_test, and run it again.` : got.green ? ' The merge takes it: call round.' : ' The merge sends it back for rework.';
+    return tell({ ...record, moved: !!moved }, `#${n}: ${word} after ${lasted(r.seconds)}, and recorded on the issue.${ran.replace(/[*`]/g, '')}${moved || next}`);
   },
 };
