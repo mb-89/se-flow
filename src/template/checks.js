@@ -416,7 +416,8 @@ function bottomLine(w, review, more = []) {
   const counted = all.filter((l) => l.colour !== 'n');
   const n = counted.length;
   const share = (c) => (n ? Math.round(100 * counted.filter((l) => l.colour === c).length / n) : 0);
-  const g = n ? share('g') : 100, y = share('y');
+  // Both may round up.
+  const g = n ? share('g') : 100, y = Math.min(share('y'), 100 - g);
   const bottoms = w.template.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
   // What the person decides here: the questions, and the choices the worker made in place of one.
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
