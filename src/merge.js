@@ -150,17 +150,21 @@ const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(c
 // Whether its comments may still say so: without them an output is not asked about in vain.
 const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
-// Why the newest answer to a step of the process is not the person's own press for it as it stands, or '' (SPEC R5.o). A step takes nothing else: no yes that a session wrote
-// down, none of the tool that goes on with an earlier press, and none for another text, its front matter too, for that says which step it is. Every other issue, and a step that needs
-// no bless, has none of this. A comment that was changed later counts for nothing: a session can change the person's own.
+// Why the answers to a step of the process hold no press of the person themselves for it as it stands, or '' (SPEC R5.o). A session's yes is none. After the press comes at most a yes
+// of the tool that names it, as where its words are settled: no send back, and no hand-in. The press is for the whole text of today, its front matter too, for that says which step it is.
+// Every other issue, and a step that needs no bless, has none of this. A comment that was changed later counts for nothing: a session can change the person's own.
 const ownStep = (card) => steps.isStep(card.body) && !steps.needsNoBless(card.body);
 function notOwn(card) {
-  const yes = ownStep(card) && answers.newest(card.comments);
-  if (!yes || !saysYes(yes)) return '';
-  const who = answers.giver(yes);
-  if (who !== 'person') return `${who === 'tool' ? 'the tool went on with an earlier yes' : 'a session wrote this yes'}, and a step of the process takes only your own`;
-  if (yes.c.updated_at && yes.c.updated_at !== yes.c.created_at) return 'the comment of this yes was changed after it was written';
-  return bless.fits(card.body, { body_sha256: yes.body_sha256 }) ? '' : 'its text has changed since your yes';
+  if (!ownStep(card)) return '';
+  const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad), last = said[said.length - 1];
+  if (!last || !saysYes(last)) return '';
+  const only = 'and a step of the process takes only your own';
+  const i = said.findLastIndex((r) => !byTool(r)), press = said[i];
+  if (!press || press.tab !== 'output' || !saysYes(press) || said.slice(i + 1).some((r) => !saysYes(r) || r.stands !== press.c.id)) return `the tool wrote this yes, ${only}`;
+  if (press.integrator || answers.giver(press) !== 'person') return `a session wrote this yes, ${only}`;
+  if (press.c.updated_at && press.c.updated_at !== press.c.created_at) return 'the comment of this yes was changed after it was written';
+  if (all.slice(all.indexOf(press.c) + 1).some(answers.handedIn)) return 'it was handed in again since your yes';
+  return bless.fits(card.body, { body_sha256: press.body_sha256 }) ? '' : 'its text has changed since your yes';
 }
 
 // ---------- the commit ----------

@@ -54,7 +54,7 @@ Bottom line: one question about a yes, asked in one place, for steps alone.
 
 ## Design
 
-`giver` in `src/answers.js` says who wrote an answer down: the tool, a session or the person. `notOwn` in `src/merge.js` says for a step why its newest answer is not the person's own press for its text as it stands, the front matter too. A step that says `bless: no` is not asked. The merge, the look at each issue of a group, and `close` ask `notOwn`, and no yes goes on over a rework of a step. The message of the merge gets the line `SE-Blessed-By: person` right behind `SE-Blessed`, for a step alone. Its evidence is the one at the commit of the hand-in before the press.
+`giver` in `src/answers.js` says who wrote an answer down: the tool, a session or the person. `notOwn` in `src/merge.js` says for a step why its answers hold no press of the person themselves for its text as it stands, the front matter too. After the press comes at most a yes of the tool that names it, as where the words of a yes are settled. A step that says `bless: no` is not asked. The merge, the look at each issue of a group, and `close` ask `notOwn`, and no yes goes on over a rework of a step. The message of the merge gets the line `SE-Blessed-By: person` right behind `SE-Blessed`, for a step alone. Its evidence is the one at the commit of the hand-in before the press.
 
 | ID | Question | Met | ! | Evidence |
 | --- | --- | --- | --- | --- |
@@ -69,7 +69,7 @@ Bottom line: one question about a yes, asked in one place, for steps alone.
 
 - A session that leaves its mark `by: session` out looked like the person. GitHub names the app that wrote a comment for an account (`performed_via_github_app`). All 250 answers in SE were read on 27 December: 130 have neither mark, 96 have both, and 14 have GitHub's mark alone. The other 10 are the tool's.
 - The page writes with a token of the person, which is no app. Somebody who signs in to the page with the token of an app could not bless a step. No such case is known.
-- SE's readers found three ways past the first form, and each was true in a test: a session writes a record as the tool that names an earlier press; the tool goes on with a press over a rework; the front matter names another step after the press. All three are closed by one rule: the newest answer must be the person's own, for this very text.
+- SE's readers found three ways past the first form, and each was true in a test: a session writes a record as the tool that names an earlier press; the tool goes on with a press over a rework; the front matter names another step after the press. All three are closed by one rule: there is a press of the person for this very text, no hand-in came after it, and a yes of the tool after it names it. So a press with words needs no second one.
 - A fourth way is closed too: a session can change the person's own comment, and then GitHub names no app. A comment that was changed later does not count. All 130 presses in SE were never changed.
 - What stays open: a session with the person's token can delete a comment, such as a send back, and nothing shows it.
 - SE asked for the line behind every `SE-Blessed`. It stands for a step alone, so the messages of all other issues stay as they are.

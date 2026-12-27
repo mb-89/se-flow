@@ -126,8 +126,15 @@ test('R5.o, R2.e: a step takes only the own yes of the person; every other issue
   // The three ways past it that SE's readers found, and two more.
   const press = say({ created_at: '2026-12-22T21:08:00Z', updated_at: '2026-12-22T21:08:00Z' });
   assert.strictEqual(yesOf(step(press)).head, TIP);
-  assert.match(yesOf({ ...step(press), comments: [handed, press, { ...goesOn, ...app }] }).why, /takes only your own/, 'a record that a session writes as the tool, with a press behind it');
-  assert.match(yesOf({ ...step(press), comments: [handed, press, { ...handed, id: 4, body: `Handed in (wait-output).${merge.headMark('c'.repeat(40))}` }, goesOn] }).why, /takes only your own/, 'the tool goes on with a press over a rework');
+  assert.strictEqual(yesOf({ ...step(press), comments: [handed, press, { ...goesOn, ...app }] }).head, TIP, 'it names a press for this very text');
+  const words = { ...press, body: bless.record({ tab: 'output', act: 'bless-with-changes', body: BODY, text: 'Good. Tell me when it is in.' }) };
+  assert.match(yesOf({ ...step(words), comments: [handed, words] }).why, /newest answer is no yes/, 'its words are not settled yet');
+  assert.strictEqual(yesOf({ ...step(words), comments: [handed, words, goesOn] }).head, TIP, 'a press with words, settled by the tool');
+  const no = { ...press, body: bless.record({ tab: 'output', act: 'send-back', body: BODY, text: 'No.' }) }, plain = { ...goesOn, body: bless.record({ tab: 'output', act: 'bless', body: BODY, by: 'tool' }) };
+  const older = { ...press, body: bless.record({ tab: 'output', act: 'bless', body: `${BODY}\nMore.` }) };
+  for (const [name, all, why] of [['no press at all', [handed, plain], /takes only your own/], ['it names none', [handed, press, plain], /takes only your own/], ['it names a send back', [handed, no, goesOn], /takes only your own/],
+    ['it names a press for another text', [handed, older, goesOn], /its text has changed/], ['a red check came between', [handed, press, { ...say({}), id: 9, body: bless.record({ tab: 'output', act: 'send-back', body: BODY, by: 'tool' }) }, goesOn], /takes only your own/]]) assert.match(yesOf({ ...step(press), comments: all.map((c) => ({ ...c, ...(c === goesOn || c === plain ? app : {}) })) }).why, why, name);
+  assert.match(yesOf({ ...step(press), comments: [handed, press, { ...handed, id: 4, body: `Handed in (wait-output).${merge.headMark('c'.repeat(40))}` }, goesOn] }).why, /handed in again since/, 'the tool goes on with a press over a rework');
   for (const other of [BODY.replace('step: gate-5', 'step: gate-6'), BODY.replace('estimate_min: 10', 'estimate_min: 10\nwith_person: true'), BODY.replace('The architecture holds', 'Another title')]) assert.match(yesOf(step(press, other)).why, /its text has changed since/, 'the front matter and all the rest');
   assert.match(yesOf(step({ ...press, updated_at: '2026-12-22T22:00:00Z' })).why, /was changed after/, 'an old press that somebody made fit');
   const needs = (body, yes) => !!merge.notOwn({ body, comments: [yes] });
