@@ -24,7 +24,7 @@ A test runs only where you ask for it and the change is proven to reach it. Proo
 The change is what differs from the merge base with main, also what is not committed. Each test that did not run
 stands in the log with its reason. Each changed file that no test is proven to reach stands there too.
 
-The page's tests are one file with 347 cases, one in a loop counted once. There each case is tied by itself: by its own text, and by the helpers and
+The page's tests are one file with 362 cases, one in a loop counted once. There each case is tied by itself: by its own text, and by the helpers and
 files that it uses. So a change of one case runs that case and not 8 minutes of others.
 
 ### Which names a case uses
@@ -59,7 +59,7 @@ many, why, and the ways on. It counts what node would start by the names, not on
 
 ### What cannot be tied
 
-40 of the 117 test files, and nearly all page cases, run the built `flow.html`. All 191 sources are in that file. Nothing in such a
+40 of the 118 test files, and nearly all page cases, run the built `flow.html`. All 192 sources are in that file. Nothing in such a
 test says which source it uses. Most of the 40 are also tied to the sources that they load themselves; the rest of what they check
 is not tied. `smoke.test.js` and `by-hand.test.js` load no source but `flow.json`, so nearly no change runs them.
 
@@ -67,7 +67,7 @@ is not tied. `smoke.test.js` and `by-hand.test.js` load no source but `flow.json
 show that a button works. The modules below change that, one part after the other.
 
 **A change in `src/node/` or a shared module is the other way round.** It reaches most tests, since each test loads the whole
-chain. `rehearsal.test.js` alone loads 49 of the 191 sources. It took 426 of the 852 seconds of all tests but the page's, in GitHub's check of 27 December.
+chain. `rehearsal.test.js` alone loads 49 of the 192 sources. It took 426 of the 852 seconds of all tests but the page's, in GitHub's check of 27 December.
 
 ### What the last 20 commits of main would have run
 
@@ -116,9 +116,9 @@ Each against the one before it, with the runner of this branch. The page column 
 **The goal.** Each part of the page is a module with a test of its own. The test loads the module, not the built `flow.html`. Then `require()` proves the
 reach, as it does for any other source. A change of the Bless code runs the tests of Bless, and no list is needed.
 
-**Where we are.** The page has 36 script files, and 32 have a test that loads them. The four without one:
+**Where we are.** The page has 37 script files, and 33 have a test that loads them. The four without one:
 
-- `cockpit.js`: 3125 lines, nearly all of them one closure. It holds parts 5 to 12 below.
+- `cockpit.js`: 3145 lines, nearly all of them one closure. It holds parts 5 to 12 below.
 - `dictate.js`: the dictation. Only page cases show it. It needs the browser as soon as it loads.
 - `table.js`: the tables, also needs the browser as soon as it loads.
 - `boot.js`: the start.
@@ -132,19 +132,22 @@ reach, as it does for any other source. A change of the Bless code runs the test
 | `answer.js` | What the person gave becomes a refusal, a question, or an entry for the outbox. An answer goes out as it was given at the tap, or not at all |
 | `entries.js` | What an entry of the outbox is, what it writes, and how the browser keeps the list |
 | `outbox.js` | The order of the answers, and one try at a time |
+| `claim.js` | Which tab of the browser sends now. Another one takes over at once where that tab is closed, and 90 seconds after its last sign of life where the phone has stopped it |
 | `send.js` | One answer goes to GitHub: what a refusal, a fault, a wait and a lost reply mean |
-| `results.js` | What became of each answer, for every tab of the browser |
-| `sending.js` | Puts the four above together, for the page |
+| `results.js` | What became of each answer, for every tab of the browser. The words of a refused one, and its notes on lines, come back in any tab |
+| `sending.js` | Puts the five above together, for the page |
+
+`store.js` owns the database of the page. It ends each question that an answer, a poll or the start of the page waits for: after three seconds, the saved copy after fifteen.
 
 What the screen does with all this stays in `cockpit.js`: the folds, the focus, the scroll, the banner, MVP. The waiting for the last spoken words stays there and in
 `dictate.js`, for it needs the box on the screen. Only the rule for the words, and for the note of a line, stands in the modules.
 
-No page case was taken out: `test/page/run.cjs` is as main has it.
+No page case was taken out. `test/page/run.cjs` is that of main, and the cases of `provisional/two-tabs`.
 
 #### What is left, and its order
 
 "Move" means: what the case checks can be checked on the module alone. **How sure:** the cases were sorted by their name and their calls, and 8 of them were read whole. Take each number as right to about
-a third. The page cases for words that are typed or spoken around a tap came later, and are not in these numbers.
+a third. The page cases for words that are typed or spoken around a tap, and for two tabs, came later, and are not in these numbers.
 
 | # | Part | Lines in `cockpit.js`, about | Cases that move | What stands in the way |
 | --- | --- | --- | --- | --- |
