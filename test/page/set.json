@@ -1,0 +1,14 @@
+{
+  "T80 Bless on MVP writes the same bless record as the Bless button of a row (CP1.13, CP1.16, F56.b)": ["cockpit.js", "links.js", "outbox.js", "trace.js"],
+  "T82 Send back with no comment opens the comment bubble and writes nothing; with one it sends back (CP1.13, F56.d)": ["cockpit.js", "outbox.js"],
+  "R5.l: with no network the answers wait on the phone, also over a restart, and go out once when it is back": ["cockpit.js", "outbox.js"],
+  "R5.d: each tab can be read in light and dark: the contrast of each word is 4.5 to 1 or more; the page asks no other host": ["chart.js", "cockpit.js", "filter-fields.js", "links.js", "list.js", "options-menu.js", "plan-done.js", "road.js", "statistics.js", "stream-map.js", "trace.js"],
+  "R5.e: Statistics asks GitHub only on the click, shows the last numbers at once after a restart, and then asks only for what is new": ["chart.js", "cockpit.js", "statistics.js"],
+  "R5.x: the Plan has a line for each branch, the borders, and the goals; a tap shows the issues, and a poll moves them": ["cockpit.js", "done.js", "links.js", "plan-done.js", "road.js"],
+  "T25 an open item shows the ticket: bottom line first, the rest folded, safe": ["cockpit.js", "table.js"],
+  "R5.s: \"Filter table\" reads the filter language; a text that cannot be read keeps the last filter and says why": ["cockpit.js", "list.js", "options-menu.js", "query.js"],
+  "R5.t: a second tap on the close button of a dialog answers no card that stood under it": ["aim.js", "cockpit.js"],
+  "R5.r: the plus names each step for the repository just typed, looks where it can, and makes the labels itself": ["cockpit.js", "repo-list.js", "repo-setup.js"],
+  "T88 dictation, speech API faked: the words land in an item comment and in a line comment, the line note holds them, nothing is sent (PG16, IF4.g)": ["cockpit.js", "dictate.js"],
+  "R1.d: the drawn flow says issue too; the names that programs read stay": ["docs.js", "draw.js"]
+}

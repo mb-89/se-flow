@@ -613,11 +613,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   its own, never into `CLAUDE.md`: it counts once the person has read it, corrected it and put it there. (UC9)
 
 **R10 Tests of se-flow.** The runner of se-flow's own tests, `npm test`, shall:
-- a. run a test only where it is asked for and the change is proven to reach it. In doubt it does not run. The ask for all
+- a. run a test only where it is asked for and the change is proven to reach it. In doubt it does not run, but for d. The ask for all
   is the ask for what the change reaches. Proof is that the test file changed, that it loads the changed file, or that it
   names that file or its folder. A run of `flow.html` is no proof: every source is in it.
 - b. run every test only in a release: on the branch `release`, or on the tag of a release. Elsewhere it refuses the ask.
 - c. name each test that did not run, with its reason, and each changed file that no test is proven to reach.
+- d. at each change of `src/page/`, its look too, also run a small fixed set of the page's cases, wherever the page's tests are asked
+  for. This is the one exception to a, and provisional (#57, OP1). The set is one list. It names the page files that each case runs, and a case
+  fails where it runs no function of such a file beyond the opening of the page. A changed page file that no case of the set runs is
+  named as untested.
 
 ## 4. Out of scope for the first version
 

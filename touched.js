@@ -10,12 +10,17 @@
 // The page's tests are one file with hundreds of cases (BY_CASE). There a test is one case: the file is cut into its parts, the
 // statements that start at the left edge, and a case reaches what the parts reach whose names it uses. A part that has no name belongs to
 // every case. A name in a text or a comment counts too: this errs to one case too many.
+//
+// The one exception is a change of the page (SPEC R10.d): the small set of its cases (SET) runs then, whether the change is proven to reach
+// each of them or not. The set names the page files that each case runs, and test/page/cover.cjs checks that at each run.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const BY_CASE = ['test/page/run.cjs'];
+const PAGE = 'src/page/';
+const SET = 'test/page/set.json'; // { name of a case: [the files of PAGE that it runs] }
 const BUILT = 'flow.html';
 const isSource = (f) => /^(src\/|(flow|package)\.json$|build\.js$)/.test(f); // what build.js makes flow.html from
 const isTest = (f) => /^test\/.*\.test\.js$/.test(f) || BY_CASE.includes(f);
@@ -185,6 +190,19 @@ function casesOf(root, file, changed, before, reach) {
   });
 }
 
+// The small set, where the change asks for it: { file, size, takes(title), runs, untested }, else null. runs: the page files that a case of it
+// runs; untested: the changed ones that none does. titles: those of all cases.
+function setFor(root, changed, titles) {
+  const page = changed.filter((f) => f.startsWith(PAGE));
+  if (!fs.existsSync(path.join(root, SET)) || !(page.length || changed.some((f) => [SET, 'test/page/cover.cjs'].includes(f)))) return null;
+  const set = JSON.parse(fs.readFileSync(path.join(root, SET), 'utf8'));
+  const is = (title, name) => new RegExp(`^(?:${title})$`).test(name);
+  for (const name of Object.keys(set)) if (!titles.some((t) => is(t, name))) throw new Error(`tests: ${SET} names the case "${name}", which is not there; expected the whole name of a case of the page's tests; remedy: write its name as it stands in the test, or take it out of the set`);
+  const runs = new Set(Object.values(set).flat().map((f) => PAGE + f));
+  for (const f of runs) if (!fs.existsSync(path.join(root, f)) && !changed.includes(f)) throw new Error(`tests: ${SET} names ${f}, which is not there; expected a file of ${PAGE}; remedy: take the name out, or write the new one`);
+  return { file: SET, size: Object.keys(set).length, takes: (title) => Object.keys(set).some((n) => is(title, n)), runs, untested: page.filter((f) => !runs.has(f)) };
+}
+
 function filesUnder(root, dir) {
   if (!fs.existsSync(path.join(root, dir))) return [];
   return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(root, `${dir}/${e.name}`) : [`${dir}/${e.name}`]));
@@ -192,7 +210,7 @@ function filesUnder(root, dir) {
 
 // The tests that run: what the caller asks for AND the change reaches. ask: files or folders, or none for all.
 // Gives { run: [{ file, cases }], left: [{ reason, tests: [{ file, cases }] }], loose }. cases: the names of the cases, or null for a whole
-// file. loose: the changed files that no test is proven to reach.
+// file. loose: the changed files that no test is proven to reach. set: what setFor gives, where the set runs.
 function select(root, { files: changed, before = () => null }, ask = []) {
   const tests = filesUnder(root, 'test').filter(isTest).sort();
   const names = ask.map((a) => path.relative(root, path.resolve(root, a)).split(path.sep).join('/'));
@@ -200,10 +218,17 @@ function select(root, { files: changed, before = () => null }, ask = []) {
   names.forEach((n, i) => { if (!tests.some((t) => t === n || t.startsWith(`${n}/`))) throw new Error(`tests: ${ask[i]} is no test; expected a test file or a folder of them, like ${tests[0] || 'test/x.test.js'}; remedy: name one, or none for all that the change reaches`); });
   const reach = graph(root, changed);
   const run = [], left = new Map([UNTOUCHED, UNPROVEN, UNASKED].map((r) => [r, []])), met = new Set();
+  let set = null;
   const why = (built) => (built && changed.some(isSource) ? UNPROVEN : UNTOUCHED);
   for (const file of tests) {
     if (BY_CASE.includes(file)) {
       const cases = casesOf(root, file, changed, before, reach);
+      const fixed = setFor(root, changed, cases.map((c) => c.name));
+      if (fixed) {
+        for (const c of cases) c.hit = c.hit || fixed.takes(c.name);
+        for (const f of changed) if (f === SET || fixed.runs.has(f)) met.add(f);
+        if (wants(file)) set = fixed;
+      }
       const hit = cases.filter((c) => c.hit);
       for (const c of hit) for (const h of [file, ...c.hits]) met.add(h);
       if (hit.length) { if (wants(file)) run.push({ file, cases: hit.map((c) => c.name), of: cases.length }); else left.get(UNASKED).push({ file, cases: hit.map((c) => c.name), of: cases.length }); }
@@ -219,7 +244,7 @@ function select(root, { files: changed, before = () => null }, ask = []) {
     else if (wants(file)) run.push({ file, cases: null });
     else left.get(UNASKED).push({ file, cases: null });
   }
-  return { run, left: [...left].filter(([, t]) => t.length).map(([reason, t]) => ({ reason, tests: t })), loose: changed.filter((c) => !met.has(c)) };
+  return { run, left: [...left].filter(([, t]) => t.length).map(([reason, t]) => ({ reason, tests: t })), loose: changed.filter((c) => !met.has(c)), set };
 }
 
 module.exports = { changeOf, releaseOf, select, partsOf, refsOf, UNTOUCHED, UNPROVEN, UNASKED };

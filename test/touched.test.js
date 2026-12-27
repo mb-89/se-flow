@@ -198,3 +198,36 @@ test('R10.a: the change is what differs from the merge base with main, or with t
   assert.deepStrictEqual([r.code, r.ran], [1, []]);
   assert.match(r.said, /no common commit of HEAD and 0{40}; expected .*; remedy: /);
 });
+
+// The small set of the page's cases (R10.d): `one` runs p.js, and a second case is in it with no file of its own.
+const SET = { 'test/page/run.cjs': PAGE, 'src/page/q.js': '\n', 'src/page/look.css': 'a {}\n', 'test/page/set.json': JSON.stringify({ "one: opens, it's (all)": ['p.js'], 'three: goes up now': [] }) };
+
+test('R10.d: a change of the page, or of the set itself, runs the small set, and no other change does; a page file that no case of it runs is named as untested', () => {
+  const root = project(SET);
+  write(root, { 'src/page/p.js': '\n' });
+  const p = start(root);
+  assert.deepStrictEqual([p.code, p.ran], [0, ['one', 'three', 'three']], p.said);
+  says(p, 'The page or its small set changed: the 2 cases of the set run (test/page/set.json)\n');
+  assert.ok(!/untested/.test(p.said), p.said);
+  write(root, { 'src/page/q.js': '1;\n', 'src/page/look.css': 'b {}\n' });
+  const q = start(root);
+  says(q, '2 changed files of the page are untested, for no case of the small set runs them beyond the opening of the page: src/page/look.css, src/page/q.js\n');
+  says(q, '2 changed files that no test is proven to reach: src/page/look.css, src/page/q.js\n');
+  assert.deepStrictEqual(start(root, ['test/a.test.js']).ran, [], 'only where it is asked for');
+  sh(root, 'checkout', '-q', '.');
+  write(root, { 'src/page/look.css': 'b {}\n' });
+  assert.deepStrictEqual(start(root).ran, ['one', 'three', 'three'], 'the look is the page too');
+  sh(root, 'checkout', '-q', '.');
+  write(root, { 'src/a.js': '\n' });
+  assert.deepStrictEqual(start(root).ran, ['a'], 'a change beside the page');
+  sh(root, 'checkout', '-q', '.');
+  write(root, { 'test/page/set.json': JSON.stringify({ 'two: counts': [] }) });
+  assert.deepStrictEqual(start(root).ran, ['two'], 'the changed set');
+});
+
+test('R10.d: a set that names a case or a page file that is not there is refused, with cause, expectation and remedy', () => {
+  const root = project(SET);
+  const refused = (set, why) => { write(root, { 'test/page/set.json': JSON.stringify(set) }); const r = start(root); assert.deepStrictEqual([r.code, r.ran], [1, []], r.said); assert.match(r.said, why); };
+  refused({ 'two: count': [] }, /set\.json names the case "two: count".*; expected .*; remedy: /);
+  refused({ 'two: counts': ['gone.js'] }, /set\.json names src\/page\/gone\.js.*; expected .*; remedy: /);
+});

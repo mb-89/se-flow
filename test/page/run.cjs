@@ -11,6 +11,7 @@ const { tmp } = require('../tmp.js');
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
 const { createFake, renderMarkdown } = require('./fake-github.cjs');
+const { covered } = require('./cover.cjs');
 const ANSWERS = require('../../src/answers.js');
 const { blessedPart } = require('../../src/template/bless.js');
 const VERSION = require('../../package.json').version;
@@ -8138,6 +8139,37 @@ test('R5.d: each tab can be read in light and dark: the contrast of each word is
     await look('the settings');
     eq(outside.join(), '', 'no other host');
     await ctx.close();
+  }
+});
+
+test('R10.d: a case of the small set fails where the set names a page file that the case does not run beyond the opening of the page', async (b) => {
+  // A page of three modules, in the form of build.js: `early` runs at the opening, `late` at a tap, `never` not at all.
+  const mod = (name, code) => JSON.stringify('./page/' + name + '.js') + ': function (module, exports, require) {\n' + code + '\n}';
+  const code = '(function (s) { for (const k in s) s[k]({}, {}, null); })({\n' + [mod('early', 'const f = () => 1; f();'), mod('late', 'window.tap = () => 1;'), mod('never', 'window.no = () => 1;')].join(',\n') + '\n});';
+  const show = async (x) => { const page = await x.newPage(); await page.goto('about:blank'); await page.evaluate((c) => { new Function(c)(); }, code); return page; };
+  const says = async (files, tap = true) => {
+    const one = [{ name: 'a case', fn: async (x) => { const page = await show(x); if (tap) await page.evaluate(() => window.tap()); await page.context().close(); } }];
+    covered(one, { 'a case': files }, show);
+    return one[0].fn(b, null).then(() => 'fine', (e) => e.message);
+  };
+  eq(await says(['late.js']), 'fine', 'what it runs');
+  assert(/runs never\.js, and Chromium.*; expected .*; remedy: .* It runs late\.js$/.test(await says(['late.js', 'never.js'])), 'a file that it only loads');
+  assert(/runs early\.js, and Chromium/.test(await says(['early.js'])), 'a file that runs at the opening alone');
+  assert(/It runs none$/.test(await says(['late.js'], false)), 'a case that stopped running it');
+});
+
+// The small set (SPEC R10.d). Only its cases change here, so this has a name of its own, and no other case uses it.
+const SET = covered(tests, require('./set.json'), async (b) => {
+  for (const view of ['mvp', 'queues']) {
+    const fake = createFake({ owner: 'acme', repo: 'proj' });
+    await fake.start();
+    try {
+      seedStates(fake);
+      const { page, ctx } = await open(b, fake, { view });
+      await ready(page);
+      await until(async () => (await polls(page)) > 5, 5000, 'some polls');
+      await ctx.close();
+    } finally { await fake.stop(); }
   }
 });
 

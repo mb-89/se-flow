@@ -41,7 +41,7 @@ async function run(args, { base = os.tmpdir(), stdio = 'inherit', env = process.
 }
 
 // The lines that say what runs, what does not, and why. all: with the name of each case of the page's tests.
-function report({ run: chosen, left, loose }, { files }, ask, all) {
+function report({ run: chosen, left, loose, set }, { files }, ask, all) {
   const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
   const names = (tests) => (all
     ? tests.flatMap((t) => (t.cases ? t.cases.map((c) => `  ${t.file}: ${c.replace(/\\(.)/g, '$1')}`) : [`  ${t.file}`])).join('\n')
@@ -49,6 +49,8 @@ function report({ run: chosen, left, loose }, { files }, ask, all) {
   const total = new Set([...chosen, ...left.flatMap((l) => l.tests)].map((t) => t.file)).size;
   const out = [`${chosen.length} of ${total} test files run (asked: ${ask.join(', ') || 'all'}; ${count(files.length, 'changed file')})`];
   if (chosen.length) out.push(names(chosen));
+  if (set) out.push(`The page or its small set changed: the ${set.size} cases of the set run (${set.file})`);
+  if (set && set.untested.length) out.push(`${count(set.untested.length, 'changed file')} of the page ${set.untested.length === 1 ? 'is' : 'are'} untested, for no case of the small set runs ${set.untested.length === 1 ? 'it' : 'them'} beyond the opening of the page: ${set.untested.join(', ')}`);
   for (const l of left) out.push(`${l.tests.length} not run: ${l.reason}`, names(l.tests));
   if (loose.length) out.push(`${count(loose.length, 'changed file')} that no test is proven to reach: ${loose.join(', ')}`);
   if (left.length || loose.length) out.push('Every test runs in a release only.');
