@@ -759,3 +759,81 @@ test('R5.af: a note with a yes is answered also where the merge took the issue b
   h.issues.get(5).state = 'closed';
   assert.deepStrictEqual((await h.go()).start.filter((x) => /answer/.test(x.title)).map((x) => x.card), [5]);
 });
+
+// A made-up project with something in every kind. 1: its run is dead. 2: a design that the rule lets start. 3: a blessed result. 4 and 5: designs, 6: a build.
+// 7: a design that a second agent has yet to read. 8: a comment of the person. 9: its batch is out. 10: an answer that was cut short.
+function everyKind(o = {}) {
+  const rule = require('../src/design-rule.js');
+  const good = issue(0, []).body; const body = good.slice(0, good.indexOf('## Implementation')).replace(/^\| OP1 .*\n/m, '').replace('refs:', 'noticed: nothing\nrefs:');
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const wrote = [{ id: 1, ...me, body: `Claimed by it (design).\n\n<!-- flow:claim {"owner":"session:author"} --` + '>', created_at: ago(40) }, { id: 2, ...me, body: 'Handed in (wait-input).', created_at: ago(30) }];
+  const yes = (text) => ({ id: 9, ...me, body: bless.record({ tab: 'input', act: 'bless', body: text }), created_at: ago(20) });
+  const h = hub([
+    [1, ['se:design', 'se:runner'], { comments: [claimed('run:77/1')] }],
+    [2, ['se:wait-input'], { comments: [...wrote, { id: 3, ...me, body: require('../src/answers.js').marked(rule.lookRecord({ by: 'session:l', body: body.replace('id: ER1.4', 'id: ER2.4'), found: 'nothing', evidence: 'Only the log module.' })), created_at: ago(10) }] }],
+    [3, ['se:output-blessed']], [4, []], [5, HARD], [6, ['se:input-blessed'], { comments: [yes(good)] }],
+    [7, ['se:wait-input'], { comments: wrote.map((x) => ({ ...x })) }],
+    [8, ['se:wait-input'], { min: 5, comments: [{ id: 4, ...me, body: 'Why two?', created_at: ago(5) }] }],
+    [9, ['se:design', 'se:runner'], { comments: [claimed('run:31/1')] }],
+    [10, ['se:wait-input', 'se:input-blessed'], { comments: [yes(good)] }],
+  ], { api: true, lists: true, sweeps: [{ id: 31, name: 'flow-sweep 9', status: 'completed', conclusion: 'success', created_at: ago(400) }], ...o, settings: { merge: 'on', visible: 'README.md', max_workers: 4, ...o.settings } });
+  // The groups are apart: a mark of the person counts for its whole group.
+  for (const n of [2, 7]) Object.assign(h.issues.get(n), { title: `ER${n}.4 A card`, body: body.replace('id: ER1.4', `id: ER${n}.4`) });
+  h.events = labelled([['se:wait-input', 60], ['se:input-blessed', 20]]);
+  return { ...h, full: (more) => h.go({ rule: { unserved: () => '', hasCode: () => false }, ...more }) };
+}
+const begun = (h, r) => ({ starts: h.asked.filter(([w]) => w !== 'flow-merge.yml'), sessions: r.start.map((x) => [x.card, x.title, x.model]) });
+
+test('R6.g: a round with free does each step that starts no work, starts nothing else, and says what it left out; the full round after it starts what it would have', async () => {
+  const plain = everyKind();
+  const first = await plain.full(), want = begun(plain, first);
+  assert.ok(want.starts.length > 1 && want.sessions.length > 1, 'the full round has something to start: ' + JSON.stringify(want));
+  const h = everyKind();
+  const r = await h.full({ free: true });
+  assert.deepStrictEqual(h.asked, [['flow-merge.yml', {}]], 'the merge of what has its yes, and nothing else');
+  assert.deepStrictEqual(r.start, []);
+  const did = r.did.join('\n');
+  for (const x of [/\(#1\)/, /\(#2\): its design starts by the rule/, /\(#10\): the answer of the person .* was cut short/, /Started flow-merge\. It merges what the person blessed, .*\(#3\)/]) assert.match(did, x);
+  // What it left out is what the full round starts.
+  const out = r.left_out;
+  assert.deepStrictEqual(out.batch_out, [9]);
+  assert.deepStrictEqual([out.looks, out.answers], [[7], [8]]);
+  assert.deepStrictEqual(out.sessions, want.sessions.filter(([, t]) => !/\(/.test(t)).map(([n]) => n));
+  const runs = want.starts.filter(([, i]) => i.card).map(([, i]) => Number(i.card)), batch = want.starts.filter(([w, i]) => w === 'flow-sweep.yml' && !i.resume).flatMap(([, i]) => i.cards.split(' ').map(Number));
+  assert.deepStrictEqual([out.runs, out.batch], [runs, batch]);
+  assert.match(r.waits, /^This round started no work\. A full round would start now: .*A batch is out, for ER1\.4 \(#9\)/);
+  assert.match(r.then, /^Then call round with wait, free: it answers within a minute/);
+  assert.strictEqual(r.idle, false);
+  assert.match(first.waits, new RegExp(`^${out.later} more card`), 'as many wait for a place');
+  // The next one, once the merge is over: it waits for no start that never comes, and calls for no full round.
+  assert.match((await h.full({ free: true, now: () => NOW + 5 * 60000 })).then, /^flow-merge works on GitHub by itself, .*"flow-merge is on its way: ask for a round with free\."/);
+  h.asked.length = 0;
+  assert.deepStrictEqual(begun(h, await h.full()), want, 'nothing that it kept spoils the full round');
+});
+
+test('R6.g: a round with free names the batch that a full round would pay for, and leaves its issues free for it', async () => {
+  const h = hub(Array.from({ length: 12 }, (_, i) => [i + 1, []]), { api: true });
+  const r = await h.go({ free: true });
+  assert.deepStrictEqual([h.asked, h.writes], [[], []]);
+  assert.ok(r.left_out.batch.length > 10);
+  assert.match(r.waits, /would start now: \d+ issue\(s\) in a paid batch: .* and \d+ more\.$/);
+  await h.go();
+  assert.deepStrictEqual(h.asked, [['flow-sweep.yml', { cards: r.left_out.batch.join(' ') }]]);
+});
+
+test('R6.g: a round with free sends nobody into a loop, asks for no sign-in, and is no last round', async () => {
+  const h = hub([[1, []], [2, HARD]], { settings: { batch: 'off' }, api: null, says: 'signed-in' });
+  const r = await h.go({ free: true });
+  assert.deepStrictEqual([h.asked, h.writes, r.start], [[], [], []]);
+  assert.deepStrictEqual([r.left_out.sessions, r.left_out.sign_in], [[2], [1]]);
+  assert.match(r.waits, /first ask whether the runs have a sign-in, for 1 issue\(s\): ER1\.4 \(#1\)/);
+  assert.strictEqual(r.then, 'Your next round is with free too, until work may start again. No worker of yours is at work: end your turn, and set no timer.');
+  assert.strictEqual(checks(h).length, 0);
+  await assert.rejects(h.go({ free: true, last: true }), /free and last.*expected.*remedy: /s);
+  assert.deepStrictEqual((await h.go()).start.map((x) => x.card), [2], 'the full round is as ever');
+  assert.strictEqual(checks(h).length, 1);
+  assert.strictEqual((await hub([]).go({ free: true })).waits, 'This round started no work, and a full round would start none now.');
+  assert.strictEqual((await hub([]).go()).left_out, undefined, 'a full round leaves nothing out');
+  const { tool } = require('../src/commands/round.js');
+  assert.deepStrictEqual(tool.args({ free: true }), ['--free']);
+});

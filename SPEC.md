@@ -511,6 +511,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     each ready card: a session where it may need a person (`box_may_take`), the batch for a design that is not urgent,
     else a run or a session, whichever has fewer. It starts the runs, at most `max_workers` at once and within
     `day_budget_usd`. Where the API takes no work, sessions take the cards.
+  - With `free` it does only the steps that start no work: dead claims, a cut answer, the rule, and the merge. It
+    starts no session, run, batch, second look or test of the sign-in, and names what a full round would start now.
   - It answers with what only a session can do: the workers to start, the sessions to look at or archive, and what to
     tell the person, each once. A workflow that is red on main is one of these (told again when it was green in between).
   - Each answer says in `then` what comes next, and each call answers before a cloud session cuts it. A call that
