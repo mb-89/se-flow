@@ -565,3 +565,28 @@ test('R6.g: red runs that cannot be read stop no look and no round: a refused ri
   assert.strictEqual(none, null);
   assert.match(note, /^The runs on main were not read: /);
 });
+
+test('R3.a, R5.o: waiting names the blessed outputs that nobody has tested for the merge in one line, and counts them as work for an integrator', async () => {
+  const run = async (settings) => {
+    const w = begin(settings);
+    const i = [...w.h.issues.values()].find((x) => x.state === 'open' && x.labels.some((l) => l.name === 'se:wait-output'));
+    w.h.edit(i.number, { labels: i.labels.map((l) => ({ name: l.name === 'se:wait-output' ? 'se:output-blessed' : l.name })), issue_dependencies_summary: { blocked_by: 0, total_blocked_by: 0, blocking: 0, total_blocking: 0 } });
+    const there = https.fetch;
+    https.fetch = async (url, o) => (/\/git\/ref\/heads\/main$/.test(String(url)) ? new Response(JSON.stringify({ object: { sha: 'b'.repeat(40) } }), { status: 200 }) : there(url, o));
+    return [i.number, await w.run(['waiting', '--now'])];
+  };
+  const [n, said] = await run('depth: 2\nmerge: "on"\nmerge_test: "npm run near"\n');
+  assert.match(said, new RegExp(`^Blessed, and waiting for the test that the merge asks for: (?:#\\d+, )*#${n}\\. An integrator runs it`, 'm'));
+  assert.doesNotMatch((await run('depth: 2\nmerge: "on"\n'))[1], /waiting for the test/);
+  // One that is tested is work for the merge, no more for this.
+  const card = require('../src/card.js'), plan = require('../src/plan.js'), { workOf } = require('../src/commands/pull.js'), { defaults, testMark } = { ...require('../src/settings.js'), ...require('../src/merge.js') };
+  const { issue } = require('./fixtures/acts/github.js');
+  const work = (comments, more) => {
+    const all = [card.fromIssue(issue(1, ['se:output-blessed'], { updated_at: '2026-12-20T10:00:00Z' }), { repo: 'o/r', comments, blockedBy: [] })];
+    const api = async (method, p) => (/git\/ref/.test(p) ? { object: { sha: 'b'.repeat(40) } } : { workflow_runs: [{ id: 1, status: 'completed', conclusion: 'success', created_at: new Date().toISOString() }] });
+    const values = { ...defaults(), ...more };
+    return workOf({ plan: plan.build(all), api }, values, values);
+  };
+  const green = { id: 9, user: { login: 'person' }, author_association: 'OWNER', body: testMark({ base: 'b'.repeat(40), tree: 't', command: 'x', green: true }) };
+  assert.deepStrictEqual([Object.values(await work([], { merge_test: 'x' })), Object.values(await work([green], { merge_test: 'x' })), Object.values(await work([], {}))], [[1], [], []]);
+});

@@ -31,7 +31,7 @@ const trusted = (item) => gh.trusted.includes(item.author_association) || gh.bot
 // Each comment of the tool has a mark: of its claim, its release, its commit, or this one, which says nothing more. What an
 // agent or a person wrote into a comment of the tool cannot bring one (`unmarked`, src/card.js).
 const TOOL = '\n\n<!-- flow:tool --' + '>';
-const MARKS = /<!-- flow:(?:tool|claim|release|head|first)\b/;
+const MARKS = /<!-- flow:(?:tool|claim|release|head|first|tested)\b/;
 // The comments of the versions before that had no mark, each by its whole form.
 const BEFORE = /^(?:Claimed by [^\n]*\((?:design|build)\)|Handed in \((?:wait-input|wait-output)\)\.|Released: [^\n]*\((?:session|run):[\w/-]+\)\.|The check refused a hand-in with the points below\.)/;
 const ofTool = (c) => { const t = String(c.body || ''); return gh.bots.includes((c.user || {}).login) || MARKS.test(t) || BEFORE.test(t); };

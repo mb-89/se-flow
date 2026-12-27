@@ -293,6 +293,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     blessed output that is not merged frees no build. A blessed output with no branch keeps its yes, and `round` names
     it for the integrator. The comment of a merge names each other output that changes a file of this one too, but for
     the files of `shared_files`.
+  - The project's own test. Where the setting `merge_test` names a command, its record takes the place of
+    `runner_check`: without a green one for the join that the merge would make, nothing merges and the output stays
+    blessed. An integrator runs it (`tested`) on that join, in a clean checkout on their own machine. The record is a
+    comment on the issue, and counts only from a trusted writer, for the same files on the same base with the command
+    that the base names. Where the base moves or somebody changes the branch by hand, it is run again. A red one sends
+    the output back like a red check, but nothing runs it once more by itself. `round` and `waiting` name the outputs
+    that wait for it. It stops a slip and not a liar: who may write on the issue can write such a record by hand.
   - After the yes. A red check runs its failed jobs once more before the tool says anything. A conflict or a red check
     sends the card back, twice at most, with the tests that failed and a link to the run. Then it waits for the person
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an

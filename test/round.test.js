@@ -837,3 +837,29 @@ test('R6.g: a round with free sends nobody into a loop, asks for no sign-in, and
   const { tool } = require('../src/commands/round.js');
   assert.deepStrictEqual(tool.args({ free: true }), ['--free']);
 });
+
+test('R5.o, R6.g: a round names the blessed outputs that wait for the test of merge_test in one line, for the integrator and not for the person; with no setting it says nothing of it', async () => {
+  const { testMark, UNTESTED } = require('../src/merge.js');
+  const BASE = 'b'.repeat(40);
+  const by = (body) => ({ id: 9, body, user: { login: 'person' }, author_association: 'OWNER', created_at: ago(30) });
+  const test1 = (base) => by(`${testMark({ base, tree: 't', command: 'npm run near', green: true, code: 0 })}Tested.`);
+  const merges = [{ id: 71, status: 'completed', conclusion: 'success', created_at: ago(10) }];
+  const make = (settings) => {
+    const h = hub([[1, ['se:output-blessed']], [2, ['se:output-blessed'], { comments: [test1(BASE)] }], [3, ['se:output-blessed'], { comments: [test1('a'.repeat(40))] }], [4, ['se:output-blessed'], { on: [1] }], [5, ['se:wait-output']]], { merges, settings: { merge: 'on', ...settings } });
+    const { notes } = require('../src/node/runner/merge.js');
+    const lines = notes([{ card: 1, why: `${UNTESTED}: nobody has run it; remedy: x` }], '');
+    h.gh.annotations = async () => lines.map((l) => { const m = /^::notice title=([\w-]+)::(.*)$/.exec(l); return { title: m[1], message: m[2] }; });
+    h.gh.api = ((api) => async (m, p) => (/git\/ref\/heads\/main$/.test(p) ? { object: { sha: BASE } } : /compare/.test(p) ? { files: [] } : api(m, p)))(h.gh.api);
+    return h;
+  };
+  const r = await make({ merge_test: 'npm run near' }).go();
+  const named = r.did.filter((x) => /waiting for the test/.test(x));
+  assert.strictEqual(named.length, 1, r.did.join('\n'));
+  assert.match(named[0], /#1\).*#3\)\. .*node flow\.html tested <card>/);
+  assert.doesNotMatch(named[0], /#[245]\b/);
+  assert.match(r.then, /Run the test of one issue/);
+  assert.strictEqual(r.idle, false);
+  assert.doesNotMatch(r.tell.join('\n'), /waits for its test/);
+  const none = await make({}).go();
+  assert.doesNotMatch([...none.did, none.then].join('\n'), /[Tt]he test/);
+});

@@ -132,12 +132,12 @@ const RUNS = {
 
 // ---------- the run ----------
 
-// Runs a program to its end or to the end of its time, and what it left goes with it: { out, late, none }.
+// Runs a program to its end or to the end of its time, and what it left goes with it: { out, late, none, code }. `code`: null where a signal ended it.
 function ended([program, args, cwd], { env, ms }) {
   const group = process.platform !== 'win32';
   return new Promise((resolve) => {
     const child = spawn(program, args, { cwd, env, detached: group, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    let [out, err, late, waits] = ['', '', false, null];
+    let [out, err, late, waits, code] = ['', '', false, null, null];
     child.stdout.setEncoding('utf8').on('data', (d) => { if (out.length < MOST) out += d; });
     child.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-65536); });
     const kill = () => {
@@ -145,11 +145,11 @@ function ended([program, args, cwd], { env, ms }) {
       else spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
     };
     const timer = setTimeout(() => { late = true; kill(); }, ms);
-    const end = () => { clearTimeout(timer); clearTimeout(waits); child.stdout.destroy(); child.stderr.destroy(); resolve({ out: `${out}\n${err}`, late }); };
+    const end = () => { clearTimeout(timer); clearTimeout(waits); child.stdout.destroy(); child.stderr.destroy(); resolve({ out: `${out}\n${err}`, late, code }); };
     child.on('error', (e) => { clearTimeout(timer); resolve({ out: '', late: false, none: e.message }); });
     child.on('close', end);
     // A program that the tests left may hold the output open.
-    child.on('exit', () => { if (group) kill(); waits = setTimeout(end, 2000); });
+    child.on('exit', (c) => { code = c; if (group) kill(); waits = setTimeout(end, 2000); });
   });
 }
 
@@ -227,4 +227,4 @@ function startOf(dir, name, tip = 'HEAD') {
 
 const brief = (rows) => [...rows].sort((a, b) => (a.class === 'check') - (b.class === 'check')).slice(0, 100).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v).slice(0, 150)])));
 
-module.exports = { red, startOf, brief, RUNS };
+module.exports = { red, ended, startOf, brief, RUNS };

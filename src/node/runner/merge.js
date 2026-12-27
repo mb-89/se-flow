@@ -3,6 +3,9 @@
 //   0. an output with no yes gets the tool's, where the one rule accepts it (src/merge.js judge), or goes back to a worker: the rule reads the difference;
 //   1. the newest base is merged into the card's branch here, by git;
 //   2. the check (runner_check) runs on exactly that commit;
+//      Where the setting merge_test names the project's own test, that check is the record of it on the card, for exactly this join: an integrator runs
+//      it on their own machine (src/commands/tested.js), and without one nothing merges. Such a record stops a slip, not a liar: an agent that
+//      wants to cheat can write one by hand;
 //   3. green, and every line of the change has the yes of its issue (src/node/covered.js): its pull request is merged, for that commit alone. Where the base has moved, it starts again at 1. A rule of
 //      the base that asks for a pull request or for the check holds for the tool as for everybody. Then the card closes;
 //   4. a yes with changes goes back for the changes. A conflict or a red check: the card goes back for rework with the reason, at most TRIES times; then it waits for
@@ -19,6 +22,7 @@ const bless = require('../../template/bless.js');
 const { fromIssue, unmarked } = require('../../card.js');
 const { WORKFLOWS } = require('./workflows.js');
 const project = require('../project.js');
+const { fromFiles } = require('../../settings.js');
 const { chapter: textOf } = require('../../body.js');
 const checks = require('../../template/checks.js');
 const { isStep } = require('../../steps.js');
@@ -122,6 +126,9 @@ async function check(ctx, branch, commit) {
     await ctx.sleep(POLL_S * 1000);
   }
 }
+
+// The record of the project's own test, in the form of `check`.
+const recorded = ({ repo }, { green, record }) => ({ green, url: record.c.html_url || `https://github.com/${repo}/issues`, passed: [], failed: [], spare: [], once: null, cause: green ? '' : `The test ended with ${plain(record.code)}, and that comment has its last lines.` });
 
 // ---------- one card ----------
 
@@ -355,7 +362,7 @@ async function one(ctx, n, blocked = false) {
     if (stood && stood.out) return takenOut(stood.out);
     if (stood || said.by !== 'tool') return close(`It changes no file, ${stood ? `and its work is in \`${base}\` already: ${plainer(stood.why)}` : 'so there is nothing to merge'}.`);
   }
-  if (!settings.runner_check) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
+  if (!settings.runner_check && !settings.merge_test) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
   const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
   if (!pull) return waits(`Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });
 
@@ -423,13 +430,18 @@ async function one(ctx, n, blocked = false) {
       if (bare.length) return failed('is not what the yes was for', differ(bare));
     }
     if (m.conflicts) return failed(`conflicts with ${base}`, `In conflict: ${m.conflicts.slice(0, 20).map((f) => `\`${plain(f)}\``).join(', ')}. \`${base}\` was at \`${short(from)}\`.`, { conflict: true });
+    // The project's own test: its record is the verdict, and without one nothing is written.
+    const join = settings.merge_test ? { base: from, tree: repo.tree(m.commit), command: settings.merge_test, name: base } : null;
+    const verdict = join && merge.testOf(card.comments, join);
+    if (ctx.trial) { Object.assign(ctx.trial, { commit: m.commit, tree: join.tree, from, verdict }); return false; }
+    if (join && verdict.green === null) { say(`#${n}: ${merge.UNTESTED}: ${verdict.why}; remedy: an integrator runs node flow.html tested ${n} in a checkout of the project`); return false; }
     if (m.commit !== tip && !ctx.dryRun) {
       try { await (alone ? repo.replace(m.commit, branch, tip) : repo.push(m.commit, branch)); } catch (e) { if (e.fault) throw e; return byHand(e); }
       tip = m.commit;
     }
     if (ctx.dryRun) { say(`#${n}: a real look would check it with ${base} merged in, and merge it.`); return false; }
     let c;
-    try { c = await check(ctx, branch, tip); } catch (e) {
+    try { c = join ? recorded(ctx, verdict) : await check(ctx, branch, tip); } catch (e) {
       if (![403, 404, 422].includes(e.status)) throw e;
       return byHand(e, `The check is \`${settings.runner_check}\`. `);
     }
@@ -490,7 +502,8 @@ async function one(ctx, n, blocked = false) {
     await repo.fetch();
     let late = '';
     // However it was merged, the base holds what the check saw where the files are the same.
-    if (repo.tree(done.sha) !== repo.tree(tip)) {
+    if (repo.tree(done.sha) !== repo.tree(tip) && join) late = ` \`${base}\` moved in the same moment, so nobody has tested the two together: run the test on \`${base}\`.`;
+    else if (repo.tree(done.sha) !== repo.tree(tip)) {
       // Without the rule "up to date before merging", GitHub takes a merge into a base that has just moved.
       late = ` \`${base}\` moved in the same moment, so the check runs once more on \`${base}\`.`;
       await gh.dispatch(settings.runner_check, base, {}).catch((e) => say(`the check of ${base} did not start (${e.message.split(';')[0]}).`));
@@ -586,6 +599,34 @@ async function look(o) {
   }
 }
 
+// One blessed card as the merge would take it, up to its check: { git, commit, tree, base, from, command, verdict, folder }, with no `commit` where it does not come so
+// far, and `say` hears why. Nothing is written. What the project asks for is read on the base branch, never in the checkout or on the branch of the card.
+async function trial(o, n) {
+  const git = repository(o);
+  await git.fetch();
+  const base = o.settings.runner_base, tip = git.tip(base);
+  const folder = git.run(['rev-parse', '--show-prefix']);
+  const files = {};
+  for (const f of project.NAMES) try { files[f] = git.run(['show', `${tip}:${folder}${f}`]); } catch (e) { if (e.fault) throw e; }
+  const { values } = fromFiles(files);
+  if (!values.merge_test || values.runner_base !== base) throw new Error(`${values.merge_test ? `the settings on ${base} name the base ${values.runner_base}` : `the settings on ${base} name no merge_test, so the merge asks for no test`}; expected the test as a command in the setting merge_test there; remedy: ${values.merge_test ? 'bring this checkout up to date' : 'let the person set it, or leave the merge to runner_check'}`);
+  const at = { git, base, folder, command: values.merge_test };
+  const blocked = (await candidates(o.gh, o.repo)).filter((i) => (i.issue_dependencies_summary || {}).blocked_by > 0).map((i) => i.number);
+  const ctx = { left: new Set(), waited: new Set(), blocked: new Set(blocked), quiet: o.say, ...o, settings: values, git, dryRun: true, trial: at };
+  await one(ctx, n, ctx.blocked.has(n));
+  return at;
+}
+
+// The blessed outputs that wait for their test, by their comments and the newest base. `api`: the door; the cards have their comments.
+async function untested(api, repo, settings, cards) {
+  const done = settings.merge_test && settings.merge === 'on' ? cards.filter((c) => c.kind === 'card' && c.open && c.state === 'done') : [];
+  if (!done.length) return [];
+  const at = await api('GET', `repos/${repo}/git/ref/heads/${settings.runner_base}`).catch((e) => { if (e.passing) throw e; return null; });
+  return at ? done.filter((c) => merge.untested(c, settings, at.object.sha)) : [];
+}
+// The one line that names them. Each merge moves the base, and then the others need their test anew.
+const wantTest = (cards, base) => (cards.length ? `Blessed, and waiting for the test that the merge asks for: ${cards.map((c) => `#${c.number}`).join(', ')}. An integrator runs it in a checkout of the project, for one issue at a time: node flow.html tested <card>. Then a round merges it, and the next one is tested with the new ${base}.` : '');
+
 // What a look left goes to the round as annotations of its job: no read of a card holds it, and no comment on a card, which
 // would stand on the page and count as a change of the card. LEFT: a line for each card; TOOLS: the jobs and the sessions run
 // two different tools. GitHub takes ten annotations of a step, and some 4,000 letters in each.
@@ -666,4 +707,4 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
   }
 }
 
-module.exports = { takeBack, notes, told, look, due, start, candidates, isDone };
+module.exports = { trial, untested, wantTest, takeBack, notes, told, look, due, start, candidates, isDone };
