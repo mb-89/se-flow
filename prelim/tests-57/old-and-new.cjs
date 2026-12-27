@@ -125,10 +125,11 @@ async function one(browser, first, then, kind, cut) {
     await until(async () => (await kept(page)) === '[]', 'the entry that goes out: ' + await kept(page).catch(() => ''), 12000);
     await page.waitForSelector('body[data-ready="1"]');
     await page.waitForTimeout(150);
+    // What the sending asks for: the page reads comments for its rows too, at a time of its own, and never since a time.
     const said = (r) => r.method + ' ' + r.path;
     return {
       half, errors,
-      calls: fake.log.slice(n0).filter((r) => /\/issues\/[19](\/|$)/.test(r.path) && (r.method !== 'GET' || /\/(events|comments)$/.test(r.path))).map(said).join('\n'),
+      calls: fake.log.slice(n0).filter((r) => /\/issues\/[19](\/|$)/.test(r.path) && (r.method !== 'GET' || r.path.endsWith('/events') || r.query.since)).map(said).join('\n'),
       end: { store: await kept(page), results: plain(await results(page)), issues: [1, 9].map((i) => { const x = fake.issues.get(i); return { labels: x.labels, body: x.body, comments: x.comments.map((c) => [c.body, c.created_at]), at: x.updated_at }; }) },
       seen: await page.evaluate(() => [document.querySelector('#banner').textContent, document.querySelector('#lost').textContent, [...document.querySelectorAll('[data-item="1"]')].map((d) => [d.dataset.inQueue, d.querySelector('.mark').textContent, d.querySelector('.msg').textContent])]),
       writes: fake.log.filter((r) => r.method !== 'GET').map(said).join('\n'),
@@ -172,4 +173,5 @@ async function main([ref, old, now, filter = '']) {
   console.log(`${total} cuts of ${Object.keys(KINDS).length} kinds, ${shapes.size} shapes of the storage, ${runs} runs, ${bad.length} differ`);
   process.exitCode = bad.length ? 1 : 0;
 }
-main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });
+module.exports = { CALM, IN, L, until, kept, cutter, plain };
+if (require.main === module) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exitCode = 1; });
