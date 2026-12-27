@@ -1714,6 +1714,27 @@ function startCockpit() {
   const STATE_DB = 'se-flow-state';
   const OLD_KEY = 'se-flow.cache';
   const { stateDo } = STORE.open(STATE_DB);
+  // A browser may leave a question to its database without an answer for good, as Safari has done after a page came back from the
+  // background. Whatever an answer, a poll or the start of the page waits for ends after `ms`, and counts as refused: nobody can tell.
+  // Three seconds: a healthy database answers in some ms. While it is silent each question is still asked, but nobody waits for
+  // it; one that is answered in time ends the silence. act(store, late): late() says that nobody waits any more.
+  const DB_MS = pollFloorMs < 2000 && hash.has('db') ? Number(hash.get('db')) : 3000;
+  let dbSilent = false;
+  async function askDb(mode, act, ms = DB_MS) {
+    let from = Date.now(), late = dbSilent, t;
+    const asked = stateDo(mode, (st) => act(st, () => late)), heard = () => { dbSilent = late && Date.now() - from >= ms; };
+    asked.then(heard, heard);
+    const end = new Promise((ok, no) => {
+      const stop = () => {
+        // The browser had stopped the tab, and not the database: it has its time from now on.
+        if (!late && Date.now() - from > 2 * ms) { from = Date.now(); t = setTimeout(stop, ms); return; }
+        late = dbSilent = true;
+        no(new Error('the database of the browser does not answer'));
+      };
+      if (late) stop(); else t = setTimeout(stop, ms);
+    });
+    try { return await Promise.race([asked, end]); } finally { clearTimeout(t); }
+  }
   const CARD_KEY = 'card ';        // + the card's key; '!' is the next character after the space
   // key -> the parts of its record as saved, compared by identity, and the mark of the save that wrote it. The page's own record
   // names the mark of each card: so a page sees which cards another tab has written since.
@@ -1800,7 +1821,8 @@ function startCockpit() {
     try {
       // Both in one transaction, so no save of another tab comes between.
       let cards;
-      snap = await stateDo('readonly', (st) => { cards = st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')); return st.get('snap'); });
+      // The saved copy is large, and with no network it is all that the page has: it gets more time.
+      snap = await askDb('readonly', (st) => { cards = st.getAll(IDBKeyRange.bound(CARD_KEY, 'card!')); return st.get('snap'); }, 5 * DB_MS);
       if (snap && snap.shape === SHAPE) snap.cards = cards.result;
     } catch (e) { snap = null; }
     if (!snap) { try { snap = JSON.parse(localStorage.getItem(OLD_KEY) || 'null'); } catch (e) { snap = null; } }
@@ -2825,23 +2847,25 @@ function startCockpit() {
   const CLAIM = 'sending', TAB = Math.random().toString(36).slice(2);
   const CLAIM_MS = pollFloorMs < 2000 && hash.has('claim') ? Number(hash.get('claim')) : 90000, BEAT_MS = CLAIM_MS / 6;
   // Gives this tab the claim, or a new sign of it, where may(the claim that stands) says so: in one transaction, so no other tab
-  // comes between. Whether it did; undefined where the browser has no database.
+  // comes between. Whether it did; undefined where the browser has no database, or one that does not answer: a claim that comes late is none.
   async function claim(may) {
     let got = false;
-    try { await stateDo('readwrite', (st) => { const g = st.get(CLAIM); g.onsuccess = () => { got = may(g.result); if (got) st.put({ tab: TAB, at: Date.now() }, CLAIM); }; return g; }); return got; } catch (e) { return undefined; }
+    try { await askDb('readwrite', (st, late) => { const g = st.get(CLAIM); g.onsuccess = () => { got = !late() && may(g.result); if (got) st.put({ tab: TAB, at: Date.now() }, CLAIM); }; return g; }); return got; } catch (e) { return undefined; }
   }
   const isMine = (c) => !!c && c.tab === TAB;
-  // Whether another tab may have taken over: then this one leaves the answer to it.
-  const lostClaim = async () => (await claim(isMine)) === false;
+  // Whether another tab may have taken over: then this one leaves the answer to it. Where the database was silent when this tab
+  // began, no claim at all does not say so, and it takes the claim now.
+  let claimed = false;
+  const lostClaim = async () => { const got = await claim((c) => isMine(c) || (!c && !claimed)); claimed = claimed || !!got; return got === false; };
   async function oneTab(f) {
     let work = null, waits = true;
     const from = Date.now(), old = (at) => Math.abs(Date.now() - at) >= CLAIM_MS;
     const begin = () => { waits = false; work = (async () => {
-      await claim(() => true);
+      claimed = !!(await claim(() => true));
       const beat = setInterval(() => claim(isMine), BEAT_MS);
       try { return await f(); } finally {
         clearInterval(beat);
-        try { await stateDo('readwrite', (st) => { const g = st.get(CLAIM); g.onsuccess = () => { if (isMine(g.result)) st.delete(CLAIM); }; return g; }); } catch (e) { /* no database, no claim */ }
+        try { await askDb('readwrite', (st, late) => { const g = st.get(CLAIM); g.onsuccess = () => { if (!late() && isMine(g.result)) st.delete(CLAIM); }; return g; }); } catch (e) { /* no database, no claim */ }
       }
     })(); return work; };
     // Waits until the claim is free; true: this tab has it. `locked`: another tab holds the lock, so no claim at all is no sign either.
@@ -2877,9 +2901,9 @@ function startCockpit() {
   const isOut = (id) => (results.get(id) || {}).ok === true;
   const inSightNow = () => document.visibilityState === 'visible';
   // The list; undefined where the browser keeps none.
-  const readResults = async () => { try { return (await stateDo('readonly', (st) => st.get(RESULTS))) || []; } catch (e) { return undefined; } };
+  const readResults = async () => { try { return (await askDb('readonly', (st) => st.get(RESULTS))) || []; } catch (e) { return undefined; } };
   // Changed in one transaction, so no other tab comes between.
-  const changeResults = async (f) => { try { await stateDo('readwrite', (st) => { const g = st.get(RESULTS); g.onsuccess = () => st.put(f(g.result || []).slice(-200), RESULTS); return g; }); } catch (e) { /* no database: this tab alone knows */ } };
+  const changeResults = async (f) => { try { await askDb('readwrite', (st) => { const g = st.get(RESULTS); g.onsuccess = () => st.put(f(g.result || []).slice(-200), RESULTS); return g; }); } catch (e) { /* no database: this tab alone knows */ } };
   const fromOther = (r) => Object.assign({ other: true }, r);
   // This tab has sent an answer, and it is over.
   async function tellAll(e, r) {
