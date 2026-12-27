@@ -6,7 +6,8 @@
 //   draw(rows, session)       a number for it, that this chat has not had
 //   yesIn(rows, session)      the yes that stands: { number, words, at, question, gave(mark): whether the tool gave this question with that mark }
 //   backIn(rows, session, refs)      the word that takes the yes to these issues back: { words, at }
-// Both answer with a refusal (an Error) where there is none. What has no sure sign that a person typed it never counts.
+//   signsIn(rows, session)    how many messages have the sign of a typed one, and how many have no sure sign: for src/node/platform.js
+// yesIn and backIn answer with a refusal (an Error) where there is none. What has no sure sign that a person typed it never counts.
 // It stops a mistake, and no agent that cheats: a session may write into its own record.
 'use strict';
 
@@ -117,4 +118,10 @@ function backIn(rows, session, refs) {
   return { words: clean(text), at };
 }
 
-module.exports = { MOST, LEAST, TOP, question, says, plainly, clean, draw, yesIn, backIn };
+// Whether the record still has the signs by which this knows a typed message: { typed, unsure } of its messages that are no tool's and no program's.
+function signsIn(rows, session) {
+  const got = talkOf(rows, session).filter((m) => ['person', 'other', 'unknown'].includes(m.who));
+  return { typed: got.filter((m) => m.who === 'person').length, unsure: got.filter((m) => m.who === 'unknown').length };
+}
+
+module.exports = { signsIn, MOST, LEAST, TOP, question, says, plainly, clean, draw, yesIn, backIn };

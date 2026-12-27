@@ -53,6 +53,7 @@ const merge = require('./merge.js');
 const blockers = require('./blockers.js');
 const trivial = require('./template/trivial.js');
 const processSteps = require('./steps.js');
+const takeOut = require('./take-out.js');
 const tests = require('./template/tests.js');
 const built = require('./template/built.js');
 const { moved } = require('./moved.js');
@@ -447,6 +448,18 @@ const ACTS = {
     return { from: card.state, to: t.to, steps, act: 'take-back' };
   },
 
+  // The work of a merged issue goes out again: an urgent issue for it, with the yes that the person's second tap is. Until that stands, it only waits for them.
+  'take out'(card, o) {
+    const t = transition(null, 'take out', o.role);
+    if (card.open || !merge.standingYes({ ...card, state: 'done', comments: o.comments || [] })) throw refuse(`#${card.number} is ${card.open ? 'not merged yet' : 'closed without a yes of the person'}`, 'a merged result with their yes', card.open ? 'take the yes back: nothing of it goes in then' : 'write an issue by hand that says what goes out');
+    const body = takeOut.body(card, o);
+    mustHaveNoGaps(template.gaps(body, 'wait-input').concat(newGaps(body, o.role)), t.to, 'issue');
+    return { from: 'new', to: t.to, steps: [
+      { method: 'POST', path: 'issues', body: { title: takeOut.title(card), body, labels: [...newLabels('work-item', 'wait-input'), labelOf('urgent')] }, save: 'new' },
+      comment('{new.number}', bless.record({ tab: 'input', act: 'bless', body, text: `The person took their yes to #${card.number} back, and tapped a second time to take its work out.` })),
+      ...relabel('{new.number}', [labelOf(t.to)], [labelOf('wait-input')])] };
+  },
+
   park(card, o) { return mark(card, 'parked', o); },
   urgent(card, o) { return mark(card, 'urgent', o); },
 
@@ -613,7 +626,7 @@ const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r
 function steps(card, act, opts = {}) {
   const f = ACTS[act];
   if (!f) throw refuse(`no act "${act}"`, `one of ${Object.keys(ACTS).join(', ')}`, 'node flow.html help');
-  if (act !== 'create' && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
+  if (!['create', 'take out'].includes(act) && (!card || card.open === false)) throw refuse(`#${card && card.number} is closed`, 'an open card', 'reopen it first, or pick another card');
   return f(act === 'create' ? card : standing(card, act), opts);
 }
 

@@ -180,6 +180,16 @@
       "guard": "its file does not say backlog"
     },
     {
+      "from": "new",
+      "to": "input-blessed",
+      "act": "take out",
+      "by": [
+        "person"
+      ],
+      "guard": "it takes out merged work",
+      "new": true
+    },
+    {
       "from": "backlog",
       "to": "ready",
       "act": "plan",

@@ -935,6 +935,10 @@ button.t-box { cursor: pointer; }
 .stats .more li > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .stats .more a { color: var(--accent); }
 .stats .more span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#take-back ul { margin: 0; padding: 0; list-style: none; }
+#take-back li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#take-back li p { margin: 4px 0 8px; }
+#take-back li button { min-height: 44px; margin: 0 8px 8px 0; }
 </style>
 <!--LOOK-->
 <!--LOADER-->
@@ -957,6 +961,7 @@ button.t-box { cursor: pointer; }
       <button type="button" data-action="help">Help</button>
       <button type="button" data-action="settings">Settings</button>
       <button type="button" data-action="refresh">Read everything again</button>
+      <button type="button" data-action="take-back">Take back a yes</button>
       <button type="button" data-action="forget">Forget tokens</button>
       <a href="#docs" data-docs>The flow, drawn</a>
     </div>
@@ -1013,6 +1018,13 @@ button.t-box { cursor: pointer; }
   <div id="statistics" hidden></div>
 </main>
 
+<dialog id="take-back" aria-labelledby="take-back-title">
+  <div class="dlg-x"><button type="button" data-action="close" aria-label="Close" title="Close (Esc)">×</button></div>
+  <h2 id="take-back-title">Take back a yes</h2>
+  <p>Before the work is in, one tap ends your yes. After it, two taps write an urgent issue that takes the work out.</p>
+  <p class="msg" role="status"></p>
+  <ul></ul>
+</dialog>
 <dialog id="help" aria-labelledby="help-title">
   <div class="dlg-x"><button type="button" data-action="close" aria-label="Close help" title="Close (Esc)">×</button></div>
   <h2 id="help-title">Help</h2>
@@ -1143,6 +1155,9 @@ button.t-box { cursor: pointer; }
           what the agents wait for, parked issues included.</li>
       <li><b>Done work never shows:</b> a blessed design output (by you or by the integrator) and a closed issue are not
           shown, counted or checked. There is no Done count.</li>
+      <li><b>Take back a yes</b> (in the menu, and in the opened row of an issue with your yes): one tap ends your yes while the work is not
+          in yet. For work that is in, the first tap shows what goes out and what was built on it, and the second one writes an urgent
+          issue that takes it out.</li>
       <li><b>Being worked on:</b> issues an agent designs or builds now.</li>
       <li><b>Buffer:</b> work a free worker can start now: in the order in which workers get it (the first has the
           state "next"). A big buffer means you can step away. Open a row there to

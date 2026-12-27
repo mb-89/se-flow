@@ -221,3 +221,31 @@ test('R5.ah, R6.e: how tells the dispatcher of the yes in the chat only where th
   assert.ok(on.moves.some((m) => m.startsWith('yes in the chat')) && on.moves.some((m) => m.startsWith('take back')) && roles.text(on).includes('mcp__flow__chat_yes'));
   for (const role of ['agent', 'integrator']) assert.ok(!roles.text(roles.how(role, { ...defaults(), chat_yes: 'on' })).includes('chat_yes'), role);
 });
+
+test('R5.ah, R5.a: merged work goes out by an urgent issue with the yes of the second tap; what was built on it goes too, or is repaired', async () => {
+  const merged = (more = {}) => card.fromIssue({ ...issue(60, [L('done')], { body: handedIn, state: 'closed' }), ...more }, { repo: 'o/r', comments: [{ id: 1, user: { login: 'person' }, author_association: 'OWNER', ...yesTo('output', handedIn) }] });
+  const go = (c, o) => acts.steps(c, 'take out', { role: 'person', comments: c.comments, ...o });
+  for (const [o, says] of [[{}, null], [{ on: ['#61', '#62'], with: true }, /the work of #60, #61, #62 is out/], [{ on: ['#61'], with: false }, /What was built on it stays, and is repaired where it breaks: #61/]]) {
+    const calls = [];
+    await acts.perform(go(merged(), o).steps, async (method, path, body) => { calls.push({ method, path, body }); return { number: 71 }; });
+    const made = calls[0].body, c = card.fromIssue({ ...issue(71, []), title: made.title, body: made.body, labels: made.labels.map((name) => ({ name })) }, {});
+    assert.ok(c.state === 'wait-input' && c.marks.urgent && made.title.startsWith('Take out #60: '), 'until the yes stands it waits');
+    assert.ok(!says || says.test(made.body), made.body);
+    assert.deepStrictEqual(checks.problems({ ...issue(71, ['se:input-blessed']), body: made.body }, null), []);
+    assert.ok(calls[1].path === 'issues/71/comments' && bless.standsFor(made.body, answers.parse(calls[1].body)));
+    assert.deepStrictEqual(calls.slice(2).map((x) => [x.method, x.path]), [['POST', 'issues/71/labels'], ['DELETE', `issues/71/labels/${encodeURIComponent(L('wait-input'))}`]]);
+  }
+  assert.throws(() => go(merged({ state: 'open' })), /not merged yet/);
+  assert.throws(() => go({ ...merged(), comments: [] }), /without a yes of the person/);
+  assert.throws(() => acts.steps(merged(), 'take out', { role: 'dispatcher', comments: merged().comments }), /a move of person, not of dispatcher/);
+});
+
+test('R7.f, R5.ah: platform says whether the record of a session still shows a typed message, with counts and none of its words', async () => {
+  const platform = require('../src/node/platform.js');
+  const look = async (f) => { const w = world([design()]); f(w.s); fs.writeFileSync(path.join(w.env.CLAUDE_CONFIG_DIR, 'projects', 'p', `${SESSION}.jsonl`), w.s.rows.map((r) => JSON.stringify(r)).join('\n')); return (await platform.run({ only: ['session-typed-message'], env: w.env }))[0]; };
+  const good = await look((s) => s.person('my secret'));
+  assert.ok(good.state === 'holds' && !JSON.stringify(good).includes('secret'), good.why);
+  assert.strictEqual((await look((s) => s.person('x', { origin: undefined }))).state, 'broken');
+  assert.strictEqual((await look((s) => s.person('x', { origin: { kind: 'peer' } }))).state, 'not probed');
+  assert.strictEqual((await platform.run({ only: ['session-typed-message'], env: {} }))[0].state, 'not probed');
+});

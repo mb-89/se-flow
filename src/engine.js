@@ -41,6 +41,8 @@ function checked(ctx, name, c, target) {
 const guards = {
   'its file says backlog': (c) => (c && blockers.named(c.body).backlog ? null : 'its blocked_by does not say backlog'),
   'its file does not say backlog': (c) => (c && blockers.named(c.body).backlog ? 'its blocked_by says backlog' : null),
+  // The page alone makes such an issue, after two taps.
+  'it takes out merged work': (c) => (c && /^Take out #\d+: /.test(c.title || '') ? null : 'it takes no merged work out'),
   'a step of the process': (c) => (c && steps.isStep(c.body) ? null : 'it is no step of the process; remedy: write `template: step` for one'),
   'a step with its result': (c) => (c && steps.hasResult(c.body) ? null : 'it is no step of the process with the chapter Result'),
   // The pick rule is pull's filters; pull checks them (src/pull.js), and an act with a ctx.pick answer uses it.

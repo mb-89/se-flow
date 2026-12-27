@@ -192,7 +192,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 
 **R5 Review.** The tool shall keep the person's acts the person's:
 - a. Only a person blesses, sends back, parks, drops, marks urgent, plans and backlogs. What the tool passes or sends back
-  by itself (o, aa) is a record of the tool, and says so: nobody else's yes is ever written as the person's. (UC5, UC2)
+  by itself (o, aa) is a record of the tool, and says so: nobody else's yes is ever written as the person's. The one
+  yes that a session enters is the one that they typed in the chat, where they opened that (ah). (UC5, UC2)
 - b. Only a card that waits for a person can be parked. (UC5)
 - c. After an output's bless, the tool merges its branch, once the check passes on the merge (o). (UC5)
 - d. The page works on a phone: every act is one or two taps, and the page loads from a saved copy without asking
@@ -216,8 +217,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The numbers stay on the device. A part that GitHub does not give, or that a closed page cut off, keeps its old
     numbers with their day; one line says in plain words which numbers are old, and why. (UC5)
 - f. The versions of a card are a table at its top, newest first: the version, and the first six words of what
-  changed. The person's own answers stand among them as "Your action", and one that a session entered as "Entered by
-  a session for you", each above the version that waited when it was given, by the times of the hand-ins; where no
+  changed. The person's own answers stand among them as "Your action", one that a session entered as "Entered by
+  a session for you", and one from the chat (ah) as "Your word in the chat", each above the version that waited when it was given, by the times of the hand-ins; where no
   time tells, above the newest version it can belong to. A row opens to its date, event, author and the whole text. Each other table of a card shows one line for each row too, at every
   width: a tap on a row opens it whole, the next one folds it, and only a row that is cut has the sign for it. What
   changed is a label of at most six words: a hand-in or a new issue whose new row has more is refused, and an old row
@@ -281,7 +282,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The yes. An output needs the yes of the person. A session that writes it for them must quote their words and the
     number of the issue, for it writes with their token. The record says that a session wrote it (`by`: `session`).
     Its yes to a design lets the build start without a quote. But the result of such a design comes to the person,
-    whatever the settings say, unless a quotation in that yes names the issue.
+    whatever the settings say, unless a quotation in that yes names the issue, as the one of ah does. A yes that was
+    taken back is none: the merge looks at the newest answer right before it merges, and no rule lets that output in.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
     `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`). The tool judges
@@ -397,7 +399,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and
   `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Step: <step>` with the evidence that
   was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest checkpoint of the step on the branch. So SE reads
-  the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines. A squash drops the commits of
+  the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines. For one of the chat (ah) one
+  line more says so, `SE-Blessed-In: chat <session> <time>`, and the others keep their form. A squash drops the commits of
   the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output`
   and, where it has one, `SE-Review`), oldest first and before `SE-Issue`. (UC4, UC5)
 - y. Work does not stop for the review, where the setting `provisional` allows it: a session may build a design that
@@ -488,6 +491,35 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - ag. What an agent can do never waits for the person. A hand-in whose check or open point waits for a session of an
   agent is refused. The worker asks the integrator, which starts the session, and the result comes into the same
   hand-in. Where the integrator could not either, its words stand there, and the person hears it. (UC3, UC4, UC6)
+- ah. Where the person opened it (`chat_yes: on`), a yes that they type in the chat with the dispatcher counts like
+  their tap on Bless (`chat-yes`). It is off by default. Only the word `on` on the main branch opens it: no variable
+  and no copy of an agent does.
+  - The question. The tool makes it, and the agent sends it word for word, as its whole last message. It names each
+    issue (at most five) with its project, what it brings, each open question with the answer that the yes gives,
+    each row marked for the person or only partly met, and each deviation. It ends in fixed words: "To do it, type:
+    yes 47. A yes does this and nothing else." The number is drawn from 10 to 99. The same question keeps it, and no
+    number comes twice in a chat until all were used.
+  - What counts. The whole message of the person is "yes" or "ja" and the number, right after the question. The record
+    that Claude Code keeps of this session must show that they typed it. A tap, a paste, another session, a program, a
+    timer and a message with no sure sign never count. Whatever the person sends after the yes takes it back, also
+    where it still waits in the queue.
+  - The issue must be as it was in the question: its text, its commit and its newest comment. The tool knows its own
+    question by a mark in the record. One refusal stops all the issues of the call, and nothing is written. The same
+    call again writes nothing twice.
+  - What a question cannot say in full goes to the page: provisional work, a row that is not met, an open point that
+    waits for somebody else, a question with neither a proposal nor an answer of the person, a comment that takes the
+    place of the text.
+  - The record holds the question and the yes in quotation marks, the session and the time (`chat`). The labels move
+    as after a tap, and every later check stays. The chat takes no "no".
+  - Take back. A yes of the person ends before the merge by one tap on the page, or by a typed word like "take back
+    #12" with no condition in it. A design waits again, and a worker that builds it cannot hand in. A result waits
+    again. Where the result of a taken-back design waits already, the next yes is for both. A yes of the rule is not
+    theirs to take back.
+  - After the merge, on the page alone: the first tap shows what goes out and what was built on it, the second one
+    writes an urgent issue that takes the work out, with the yes. What was built on it goes out too, or a worker
+    repairs it, as they choose.
+  - It is a rule and no wall: every session writes with the token of the person, and could change its own record.
+    (UC5, UC6)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker
@@ -610,7 +642,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   error. A trace: `check` refuses, and the page names the cause. (UC8)
 - d. Agents call the commands as tools of an MCP server, `mcp`; people type them. The tools are the commands
   themselves, from the one table: one tool for each act, with what `flow.json` says of it, and whether it writes and
-  what. An act that is the person's (`reserved`) is no tool, and the server speaks for an agent whatever its
+  what. An act that is the person's (`reserved`) is no tool. One that a setting opens (`setting`: `chat-yes`) refuses
+  each call while that setting is off. The server speaks for an agent whatever its
   environment says. A tool that hands a file in reads it from the project or the temp folder only, and every tool
   works on the project's repository. A session that starts in a folder above several checkouts has no such server.
   There the dispatcher runs the commands of `how` in the shell, and the file of a checkout finds its project by its
@@ -638,7 +671,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   project of before holds goes on to work, and `setup` says that it can go. (UC6, UC9)
 - f. `setup --write` writes what the three agents of a project need: the server in `.mcp.json`, one agent file for
   each, and in `.claude/settings.json` an allow rule for each tool of the flow and each session tool their steps name
-  (none for the end of a session), and a deny rule for each command that is the person's act. It allows no program
+  (none for the end of a session), and a deny rule for each command that is the person's act. It denies `chat-yes` too,
+  as a tool and as a command, and puts that lock back while `chat_yes` is off; it never takes it away. It allows no program
   with a wildcard. It merges: what it did not write stays, but for the wildcard rules it once asked for and Auto mode
   drops. A file it cannot read or did not write it leaves, and says so. (UC9)
 - g. What each agent may do by itself is the person's statement. `setup --write` writes a draft of it into a file of

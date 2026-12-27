@@ -26,6 +26,8 @@ const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
 const OUTBOX = require('./outbox.js');
+const { takeBack } = require('./take-back.js');
+const MERGE = require('../merge.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
@@ -394,7 +396,8 @@ function startCockpit() {
   const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool' && !(r.design && r.tab === 'input'));
   // Who gave such an answer: a session writes with the token of the person, and its record says so.
   const ENTERED = 'Entered by a session for you';
-  const whose = (a, own) => (a.by === 'session' ? ENTERED : own);
+  const IN_CHAT = 'Your word in the chat';
+  const whose = (a, own) => (a.chat ? IN_CHAT : a.by === 'session' ? ENTERED : own);
   function repliesIn(comments) {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
@@ -1055,6 +1058,7 @@ function startCockpit() {
     try {
       const comments = await commentsOf(i);
       const a = personAnswers(comments).pop(), after = a ? repliesIn(comments) : [];
+      const yes = i.state === 'open' && MERGE.standingYes({ ...cardOf(i), comments }), stands = !!yes && yes.c.id === a.c.id;
       const show = (html) => {
         const says = JSON.stringify([a && [a.act, a.c.created_at, a.text], after.map((c) => c.body), html]);
         if (!here() || says === now.says) return;
@@ -1062,7 +1066,7 @@ function startCockpit() {
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
           el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
-          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '', ...(stands ? TAKE.button(i._repo, i.number) : [])) : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
       if (!was.says) show('');
@@ -1385,7 +1389,7 @@ function startCockpit() {
     }
     const mine = personAnswers(comments).filter((a) => HUMAN[a.tab] && HUMAN[a.tab][a.act]);
     const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
-      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text, who: whose(r, 'Your action'), note: r.by === 'session' ? 'What the session wrote' : 'Your note' }));
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text, who: whose(r, 'Your action'), note: r.chat ? 'What you said' : r.by === 'session' ? 'What the session wrote' : 'Your note' }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
@@ -2452,8 +2456,8 @@ function startCockpit() {
     const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s || ''));
     return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
   }
-  const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
-                  output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
+  const ANSWER_WORDS = { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', 'take-back': 'Yes taken back' };
+  const HUMAN = { input: ANSWER_WORDS, output: ANSWER_WORDS };
   // The person's answers per line, for the record of an answer. A work item: Bless only when no line waits; the answer
   // names each line (D2, D3). waits: the lines that keep a bless back.
   function lineOpts(k, issue, act) {
@@ -3102,6 +3106,9 @@ function startCockpit() {
     const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
     return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
   }
+  // The way back of a yes (src/page/take-back.js).
+  const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos, cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open'),
+    waits: (k) => !!outbox.find(k), wrote(repo, issue) { const k = keyOf(repo, issue.number); opened.delete(k); proof.delete(k); lineState.delete(k); merge(repo, [issue]); render(); saveSoon(); } });
   function enqueue(x, title) {
     const e = Object.assign({ title, id: x.k + '|' + Date.now() + '|' + Math.random().toString(36).slice(2, 7) }, x);
     move(e);
@@ -3209,7 +3216,7 @@ function startCockpit() {
     addTokens($('#t-token').value);
     await start();
   });
-  for (const dlg of [help, settings, $('#first'), $('#adding')]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
+  for (const dlg of [help, settings, $('#take-back'), $('#first'), $('#adding')]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
   $('#f-save').addEventListener('click', async () => {
     const list = parseRepos($('#f-repo').value);
     const tok = $('#f-token').value.trim();
@@ -3360,6 +3367,7 @@ function startCockpit() {
     const a = b.dataset.action;
     if (a === 'help') showHelp();
     else if (a === 'settings') showSettings();
+    else if (a === 'take-back') TAKE.show();
     else if (a === 'refresh') start(true);
     else if (a === 'forget') {
       setTokens([]);
