@@ -38,9 +38,9 @@ const SCENES = {
 const ROW = (x) => '[data-item="1"] > summary ' + x;
 const GIVES = {
   list: { view: 'queues', bless: (p) => p.click(ROW('button[data-act="bless"]')), park: (p) => p.click(ROW('button[data-act="park"]')),
-    'send back': async (p) => { await p.click(ROW('button[data-act="comment"]')); await p.fill(ROW('.bubble .answer-text'), 'Use the short name.'); await p.click(ROW('button[data-act="send-back"]')); } },
+    type: async (p) => { await p.click(ROW('button[data-act="comment"]')); await p.fill(ROW('.bubble .answer-text'), 'Use the short name.'); }, 'send back': (p) => p.click(ROW('button[data-act="send-back"]')) },
   MVP: { view: 'mvp', bless: (p) => p.keyboard.press('ArrowRight'), park: (p) => p.click('#sw-acts [data-act="park"]'),
-    'send back': async (p) => { await p.click('#sw-acts [data-act="comment"]'); await p.fill('#sw-text', 'Use the short name.'); await p.click('#sw-acts [data-act="send-back"]'); } },
+    type: async (p) => { await p.click('#sw-acts [data-act="comment"]'); await p.fill('#sw-text', 'Use the short name.'); }, 'send back': (p) => p.click('#sw-acts [data-act="send-back"]') },
 };
 const watch = () => {
   window.seen = [];
@@ -57,6 +57,7 @@ const watch = () => {
   };
   new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
   document.addEventListener('focusin', look);
+  look();
   const { fetch } = window;
   window.fetch = (url, o = {}) => { if ((o.method || 'GET') !== 'GET') window.seen.push(o.method + ' ' + new URL(url).pathname); return fetch(url, o); };
 };
@@ -77,6 +78,7 @@ async function play(browser, html, view, act, scene) {
     const page = await start(GIVES[view].view);
     if (view === 'list') { await page.click(ROW('.fold-btn')); await page.waitForSelector('[data-item="1"] .panel[data-loaded="1"]'); } else await page.waitForSelector('#sw-body .ticket');
     const two = scene.other && await start('queues');
+    if (act === 'send back') await GIVES[view].type(page);
     await page.waitForTimeout(300);
     if (scene.before) await scene.before(page, fake);
     if (scene.fail) fake.failFn = scene.fail;
@@ -99,6 +101,7 @@ async function main([ref, now, filter = '']) {
   const todo = Object.keys(GIVES).flatMap((v) => ['bless', 'send back', 'park'].flatMap((a) => Object.entries(SCENES).map(([s, x]) => [`${v}, ${a}: ${s}`, v, a, x]))).filter(([n]) => n.includes(filter));
   const total = todo.length;
   let steps = 0;
+  const luck = [];
   const works = async () => {
     for (let x = todo.shift(); x; x = todo.shift()) {
       const [name, ...how] = x, file = process.env.KEEP && path.join(process.env.KEEP, `same-${name.replace(/\W+/g, '-')}.json`);
@@ -107,13 +110,18 @@ async function main([ref, now, filter = '']) {
         if (file) fs.writeFileSync(file, want);
         const got = await play(browser, N, ...how);
         steps += JSON.parse(want).steps.length;
-        if (got !== want) { const [g, w] = [got.split('\n'), want.split('\n')], i = g.findIndex((l, n) => l !== w[n]); bad.push(`${name}:\n  got  ${g[i]}\n  want ${w[i]}`); }
+        // An answer and a poll that start together end in any order, in each build. The reference is the control: where it shows the same
+        // steps too in one of a few more plays, the build is no other one.
+        let same = got === want;
+        for (let n = 0; !same && n < 12; n += 1) if ((await play(browser, R, ...how)) === got) { same = true; luck.push(name); }
+        if (!same) { const [g, w] = [got.split('\n'), want.split('\n')], i = g.findIndex((l, n) => l !== w[n]); bad.push(`${name}:\n  got  ${g[i]}\n  want ${w[i]}`); }
       } catch (e) { bad.push(`${name}: ${e.message.split('\n')[0]}`); }
     }
   };
   await Promise.all(Array.from({ length: Number(process.env.WORKERS) || 6 }, works));
   await browser.close();
   console.log(bad.join('\n'));
+  if (luck.length) console.log(`the order is luck, and the reference shows the same steps at times: ${luck.join('; ')}`);
   console.log(`${total} scenes, ${steps} steps in the reference, ${bad.length} differ`);
   process.exitCode = bad.length ? 1 : 0;
 }
