@@ -270,7 +270,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   UC7)
   - The yes. An output needs the yes of the person. A session that writes it for them must quote their words and the
     number of the issue, for it writes with their token. The record says that a session wrote it (`by`: `session`).
-    Its yes to a design lets the build start without a quote.
+    Its yes to a design lets the build start without a quote. But the result of such a design comes to the person,
+    whatever the settings say, unless a quotation in that yes names the issue.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
     `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`). The tool judges

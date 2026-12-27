@@ -107,6 +107,20 @@ test('R3.a, R5.o: waiting sets an output apart that the merge has yet to look at
   assert.ok(again.counted < 5, `the comments that have not changed are asked for free: ${w.h.counted}`);
 });
 
+test('R3.a, R5.o: waiting says that a session let the design start without the person, and leaves that output to them', async () => {
+  const w = begin('depth: 2\nmerge: "on"\nvisible: "README.md"\n');
+  const bless = require('../src/template/bless.js');
+  const merge = require('../src/merge.js');
+  const said = (c, more) => [{ id: 1, body: bless.record({ tab: 'input', act: 'bless', body: c.body, ...more }), author_association: 'OWNER', user: { login: 'person' }, created_at: '2026-12-21T10:00:00Z' }];
+  const { cards } = await source.cardsFor({ repo: w.h.repo });
+  const out = cards.find((c) => c.state === 'wait-output' && merge.moves({ ...c, comments: said(c) }, { merge: 'on', visible: 'README.md' }));
+  w.h.edit(out.number, { comments: 1 });
+  w.h.comments.set(out.number, said(out, { by: 'session', text: 'They said "start what you can without me".' }));
+  const got = await w.run([...COMMANDS.waiting, '--now']);
+  assert.strictEqual(got.merge_first, undefined);
+  assert.strictEqual(got.order.find((x) => x.card.number === out.number).also[0], `${merge.UNREAD}.`);
+});
+
 test('R3.g: within a minute no command asks GitHub at all; later one asks only the lists, and no answer counts', async () => {
   const w = begin();
   await w.each();

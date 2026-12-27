@@ -21,7 +21,7 @@ const OWNER = { author_association: 'OWNER', user: { login: 'person' } }, BOT = 
 let id = 0;
 const T = () => { id += 1; return new Date(Date.now() - 3600e3 + id * 1000).toISOString(); };
 const says = (who, body) => ({ ...who, created_at: T(), id, body });
-const rec = (tab, act, body, by) => says(by === 'tool' ? BOT : OWNER, bless.record({ tab, act, body, ...(by ? { by } : {}), ...(act === 'bless' ? {} : { text: 'Do it another way.' }) }));
+const rec = (tab, act, body, by, words) => says(by === 'tool' ? BOT : OWNER, bless.record({ tab, act, body, ...(by ? { by } : {}), ...(act === 'bless' ? { text: words } : { text: 'Do it another way.' }) }));
 
 const CASES = [
   // the case, what differs from an output that nobody notices, whether it goes into main
@@ -33,7 +33,8 @@ const CASES = [
   ['the design changed after its yes', { pre: () => [rec('input', 'bless', PLAIN.replace('IDs', 'ids') + 'x')], body: PLAIN.replace(/^(\| D1 \|[^\n]*)/m, '$1 changed ') }, false],
   ['the mark with-person, set by the person', { pre: (b) => [rec('input', 'bless', b)], labels: ['se:with-person'] }, false],
   ['the design says that a person notices something, the person blessed it, the output changes only what no person sees', { body: SEEN, pre: (b) => [rec('input', 'bless', b)] }, true],
-  ['a session wrote the bless of the design (by: session); nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'session')] }, true],
+  ['a session wrote the bless of the design (by: session); nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'session')] }, false],
+  ['a session wrote the bless of the design with the words of the person about it; nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'session', 'They said "yes, build #7 as it is".')] }, true],
   ['a session wrote the bless of the OUTPUT (by: session), and it changes what a person sees', { pre: (b) => [rec('input', 'bless', b)], post: (b) => [rec('output', 'bless', b, 'session')], label: 'se:output-blessed', file: 'se/internal/cli/line.go' }, false],
   ['a session wrote the bless of the design, and the output changes what a person sees', { pre: (b) => [rec('input', 'bless', b, 'session')], file: 'se/internal/cli/line.go' }, false],
   ['the rule let the design start, nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'tool')] }, true],

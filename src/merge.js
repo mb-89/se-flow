@@ -77,9 +77,10 @@ const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.que
 const HELD = 'the base holds its work already';
 const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
+const UNREAD = 'A session let its design start, and nothing shows that you said yes to it: its comment quotes no words of yours that name this issue. Read the design with the result, then bless it or send it back';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
-//   accept  its design has the yes of the person or of the rule (`design` says whose: a session writes a yes to a design on a word of the person), each check of it is green, and nothing a person sees has changed;
+//   accept  its design has the yes of the person or of the rule (`design` says whose: 'session' is a yes that a session entered with the words of the person), each check of it is green, and nothing a person sees has changed;
 //           or it is a step of the process that says `bless: no`, and each check of it is green (`design`: 'step')
 //   same    it changes no file, and the base has its work already (`stood`: the commit, in words): it is closed, and nobody is asked
 //   back    a check that is not green, or no branch: a worker gets it back, once, for what it can do
@@ -118,6 +119,8 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
   const whose = step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person';
+  // No setting lets in a result whose design no person has read.
+  if (whose === 'session' && !answers.heardDesign(design, card.number)) return wait(UNREAD);
   if (byRule) return wait(byRule);
   // Nothing to read, and nothing to say yes to: the base has the work, or a worker did not see that it has not.
   if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(word), design: whose };
@@ -142,6 +145,8 @@ function moves(card, settings) {
   if (card.state === 'done' || cut(card) || yesBefore(card, settings)) return true;
   return judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNSEEN;
 }
+// The sentence for an output that waits because no person has read its design, or ''.
+const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNREAD ? `${UNREAD}.` : '');
 // Whether its comments may still say so: without them an output is not asked about in vain.
 const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
@@ -316,4 +321,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
