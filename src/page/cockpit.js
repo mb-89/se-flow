@@ -1,7 +1,7 @@
 // The page (SPEC R5.d): SE's cockpit, moved into flow.html. It shows the person's queues from the GitHub issues of one
 // or more repositories and writes the person's answers back. The markup and the styles are in src/page/index.html.
 // Its parts: the checks (src/template/checks.js, on labels: page-checks.js), the order (order.js), the writes
-// (outbox.js, entries.js, send.js, results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
+// (sending.js, with outbox.js, entries.js, send.js and results.js), Bless, Send back and Park (act-*.js, lines.js, answer.js), the saved cards (store.js) and the dictation (dictate.js). The rest is here, as one closure, as it was.
 'use strict';
 const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
@@ -12,9 +12,8 @@ const BLESS = require('./act-bless.js');
 const SEND_BACK = require('./act-send-back.js');
 const { PARK, UNPARK } = require('./act-park.js');
 const { makeAnswer, noSummary } = require('./answer.js');
-const { makeEntries } = require('./entries.js');
-const { makeResults } = require('./results.js');
-const { makeSend, CHANGED } = require('./send.js');
+const { makeSending, KEPT } = require('./sending.js');
+const { CHANGED } = require('./send.js');
 const { guardTaps } = require('./aim.js');
 const STORE = require('./store.js');
 const ANSWERS = require('../answers.js');
@@ -29,7 +28,6 @@ const { planDone } = require('./plan-done.js');
 const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
-const OUTBOX = require('./outbox.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
 const { forHuman, reviewOf } = require('../card.js');
@@ -698,13 +696,11 @@ function startCockpit() {
   }
   // While GitHub cannot be asked: what becomes of the answers that the person gives. Where the browser cannot keep them, always.
   function sayKept() {
-    const n = ['paused', 'offline'].includes(banner.dataset.kind) ? outbox.list().length : 0, was = $('.kept', banner);
-    const loose = outbox.unkept(), text = loose ? ' This browser has no room to keep your ' + (loose === 1 ? 'answer' : 'answers') + ': leave the page open until ' + (loose === 1 ? 'it is' : 'they are') + ' sent.' : n ? (n === 1 ? ' ' + KEPT : ' Your ' + n + ' answers are kept, and go out by themselves.') : '';
+    const kept = outbox.kept(['paused', 'offline'].includes(banner.dataset.kind)), text = kept && ' ' + kept, was = $('.kept', banner);
     if (was && was.textContent === text) return;
     if (was) was.remove();
     if (text) banner.append(el('span', { class: 'kept', text }));
   }
-  const KEPT = 'Your answer is kept, and goes out by itself.';
   // The row of a card whose answer did not go out at the first try says the same, until it is out.
   function signKept(d, kept) {
     const m = $('.msg', d);
@@ -869,7 +865,7 @@ function startCockpit() {
     placed.clear();
     ranked.forEach(([i, c], n) => placed.set(i._key, { rank: n + 1, c }));
     nextKey = (ranked.find(([i, c]) => c.q === 'buffer' && turn.has(i._key)) || [{}])[0]._key;
-    const shown = new Set(), kept = new Set(outbox.list().filter((e) => e.held).map((e) => e.k));
+    const shown = new Set(), kept = outbox.held();
     // A number that is not whole yet says so: 25+.
     const lacking = !allRead() || unjudged > 0;
     for (const g of table.groups(ranked.map(([i]) => i), lacking || pending > 0)) {
@@ -2712,49 +2708,32 @@ function startCockpit() {
     const a = ROW_ACTS.find((x) => x.key && x.key === e.key);
     if (a) { e.preventDefault(); swAct(a.id); }
   });
-  // ---------- The answers on their way: the outbox (src/page/outbox.js, SPEC R5.l) ----------
-  // What an entry is, what it writes, and how the browser keeps the list of them: entries.js.
-  const { planOf, hasRecord, waitState, ...entries } = makeEntries({ acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text) });
+  // ---------- The answers on their way (src/page/sending.js, SPEC R5.l) ----------
   function move(e) {
-    overrides.set(e.k, Object.assign(planOf(e).ov, { id: e.id }));
-    if (hasRecord(e.act)) proof.set(e.k, ownProof());
+    overrides.set(e.k, Object.assign(outbox.planOf(e).ov, { id: e.id }));
+    if (outbox.hasRecord(e.act)) proof.set(e.k, ownProof());
   }
   // The proof of an answer that the page itself gave: its record is not read yet.
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
-  // An answer that met a fault of GitHub: the top of the page says so until it is over.
-  function overLate(e) { if (banner.dataset.kind === 'late' && !outbox.list().some((x) => x.late && x.id !== e.id)) setBanner(''); }
-  const outbox = OUTBOX.makeOutbox({
-    read: entries.read, write: entries.write,
-    now: () => Date.now(), send: async (e) => { const r = await sendAnswer(e); if (!r.wait && !r.later) overLate(e); return r; }, changed: () => { sayKept(); renderSoon(); }, alone: oneTab, ended: (e, r) => tellAll(e, r),
-    over: (id) => whatOf(id),
+  const outbox = makeSending({
+    acts: ROW_ACTS, load: () => load(KEY.outbox), store: (text) => store(KEY.outbox, text), db: stateDo,
+    lock: (how, f) => navigator.locks.request(KEY.outbox, how, f), within, now: () => Date.now(), pausedUntil: () => pausedUntil,
+    gh, repoPath, nextLink, rateLimited, inSight: () => document.visibilityState === 'visible',
+    // What the page does with an answer on its way, and with what became of it.
+    page: {
+      move, changed: () => { sayKept(); renderSoon(); },
+      hides: (k, id) => (overrides.get(k) || {}).id === id,
+      unmove(k, id) { if ((overrides.get(k) || {}).id === id) { overrides.delete(k); proof.delete(k); } },
+      unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
+      moved(k, repo, issue) { overrides.delete(k); merge(repo, [issue]); },
+      answered(k, record) { if (record) review.forget(k); opened.delete(k); },
+      words(k, text) { if (k !== swTop && !swTexts.has(k)) swTexts.set(k, text); },
+      lost: sayLost, sayAtTop, mayWrite, failed: handleError, save: saveSoon,
+      said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
+      draw: render, drawSoon: renderSoon,
+    },
   });
-  // The tabs of a browser share the answers on their way, and one of them sends at a time. Where the browser has no locks, as
-  // for a page from the disk, or a tab that the phone has stopped holds the lock, it goes on without: the read before each
-  // write still holds.
-  async function oneTab(f) {
-    let on = false;
-    try { return await within(30000, (signal) => navigator.locks.request(KEY.outbox, { signal }, () => { on = true; return f(); })); } catch (e) { if (on) throw e; return f(); }
-  }
-  // What the page does with an answer on its way (send.js), and with what became of it (results.js).
-  const onPage = {
-    hides: (k, id) => (overrides.get(k) || {}).id === id,
-    unmove(k, id) { if ((overrides.get(k) || {}).id === id) { overrides.delete(k); proof.delete(k); } },
-    unmoveAll(keep) { let back = false; for (const [k, ov] of [...overrides]) if (!keep(ov.id)) { overrides.delete(k); proof.delete(k); back = true; } return back; },
-    moved(k, repo, issue) { overrides.delete(k); merge(repo, [issue]); },
-    answered(k, record) { if (record) review.forget(k); opened.delete(k); },
-    words(k, text) { if (k !== swTop && !swTexts.has(k)) swTexts.set(k, text); },
-    lost: (r) => sayLost(r), sayAtTop, mayWrite, failed: handleError, save: saveSoon,
-    said: () => ({ kind: banner.dataset.kind, text: banner.textContent }), say: setBanner,
-    draw: () => render(), drawSoon: () => renderSoon(),
-  };
-  // One answer goes to GitHub: send.js.
-  const sendAnswer = makeSend({ gh, repoPath, nextLink, rateLimited, paused: () => Date.now() < pausedUntil, note: (e, more) => outbox.note(e, more), entries: { planOf, waitState, hasRecord }, page: onPage });
-  // What became of the answers, for every tab: results.js.
-  const { tell: tellAll, hear: hearOthers, over: whatOf, isOut } = makeResults({
-    db: stateDo, inSight: () => document.visibilityState === 'visible', hasRecord,
-    box: { mine: (id) => outbox.mine(id), list: () => outbox.list(), hear: (id, r) => outbox.hear(id, r) },
-    page: onPage,
-  });
+  const { add: enqueue, hear: hearOthers, isOut } = outbox;
   window.addEventListener('storage', (ev) => { if (ev.key === KEY.outbox) hearOthers(); });
   // An answer that is thrown away (CHANGED): it stands in the card; where the card is gone, at the top of the page.
   function sayLost(e) {
@@ -2764,12 +2743,6 @@ function startCockpit() {
   $('#lost > button').addEventListener('click', () => location.reload());
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
-  function enqueue(x, title) {
-    const e = entries.make(x, title, Date.now());
-    move(e);
-    renderSoon();
-    return outbox.add(e);
-  }
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
   window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (running || document.body.dataset.ready) lookNow(); });
