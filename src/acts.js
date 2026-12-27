@@ -455,7 +455,7 @@ const ACTS = {
     const t = transition(card.state, 'pass', 'tool');
     unchanged(card, o);
     if (provisional.is(asked(card, o))) throw refuse(`#${card.number} is provisional`, 'the yes of the person: no rule accepts it', 'nothing: it waits for them');
-    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
+    return { from: card.state, to: t.to, steps: [byTool(card, 'bless', o.text, { stands: o.stands, reader: o.reader }), ...relabel(card.number, [labelOf(t.to)], gone(card, o))] };
   },
   // The yes of `stands`, the id of its comment, holds on: the tool took its own send-back back, or the words of that yes are settled.
   'yes stands'(card, o) {
@@ -483,7 +483,8 @@ const ACTS = {
   },
   'merge waits'(card, o) {
     const t = transition(card.state, 'merge waits', 'tool');
-    const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
+    // `none`: it asks nothing, for the output is only judged anew.
+    const text = `${o.none ? '' : merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to), again(card, o)], gone(card, o)))] };
   },

@@ -31,7 +31,7 @@ const held = require('./held.js');
 const provisional = require('../../provisional.js');
 const { moved, plain: placed } = require('../../moved.js');
 const { trailers } = require('../../release-note.js');
-const { narrowed, groupOf } = require('../../design-rule.js');
+const { narrowed, groupOf, readerOf } = require('../../design-rule.js');
 const { FILE } = require('../../manifest.js');
 const { causeIn } = require('./cause.js');
 const { repository, MOST_FILES } = require('../repository.js');
@@ -133,6 +133,57 @@ const recorded = ({ repo }, { green, record }) => ({ green, url: record.c.html_u
 // ---------- one card ----------
 
 const byTheRule = (card) => (isStep(card.body) ? 'the step says that it needs no bless' : 'nothing visible changed');
+// Who let a result in, for the message of its merge. `yes`: the newest answer; `said`: the one of the person that it goes on with, or itself.
+const whoSays = (card, yes, said) => {
+  const read = yes.reader ? `a second agent (${yes.reader}) read` : '';
+  if (said.by === 'tool') return read ? `not read by the person: ${read} it, and found what they had said yes to` : `accepted by the rule: ${byTheRule(card)}`;
+  return `${said.by === 'session' ? `on the word of the person in a chat: ${answers.wordsOf(said)}` : 'blessed by the person'}${read ? `; ${read} what changed since` : ''}`;
+};
+
+// ---------- the setting judgement ----------
+
+// What agents said of an output at the commit `head`, where the setting judgement holds for it, else null: then all goes as without it.
+function readerFor({ settings }, card, head, files) {
+  if (!merge.judging(settings) || narrowed(settings.judgement, files && files.length ? files.map((f) => f.file) : whereOf(card), groupOf(card), 'judgement')) return null;
+  return readerOf(card, head);
+}
+// Why a result waits for the person though nothing of it needs them, or '': they sent another open issue of its group back, so they are looking at it.
+// The comments of the group are read once for each look, and only where something would else go in without them.
+async function groupHeld(ctx, card) {
+  const g = groupOf(card);
+  if (!g) return '';
+  ctx.groups = ctx.groups || new Map();
+  if (!ctx.groups.has(g)) {
+    const all = [];
+    for (let page = 1; ; page += 1) {
+      const got = (await ctx.gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(def.github.card)}&per_page=100&page=${page}`)) || [];
+      all.push(...got.filter((i) => i && !i.pull_request && groupOf(fromIssue(i, { repo: ctx.repo })) === g));
+      if (got.length < 100) break;
+    }
+    const back = [];
+    for (const i of all) if (answers.records(await ctx.gh.comments(i.number)).some((r) => !r.bad && !r.integrator && r.by !== 'tool' && r.act === 'send-back')) back.push(i.number);
+    ctx.groups.set(g, back);
+  }
+  const other = ctx.groups.get(g).find((n) => n !== card.number);
+  return other ? `the person sent back #${other} of its group ${g}, and that is not done yet` : '';
+}
+// What holds a card for the integrator (merge.STUCK) or for a click of a person in GitHub (merge.HAND): said on the card once, for else each look would try it anew.
+async function hold(ctx, card, kind, why, detail = '') {
+  const n = card.number;
+  ctx.say(`#${n}: ${kind}${plainer(why)}`);
+  if (!ctx.dryRun && !merge.stopped(card.comments)) await ctx.request('POST', `issues/${n}/comments`, { body: answers.marked(`${kind}${plainer(why)}${detail ? `\n\n${detail}` : ''}`) });
+  return false;
+}
+// A card goes back to a worker. Each rework is a paid run: a project's old cards go back a few at a time, and a later round takes the next ones.
+async function toWorker(ctx, card, why, text, o = {}) {
+  const [n, { settings, say }] = [card.number, ctx];
+  const out = (await ctx.gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
+  if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${why}`); return false; }
+  say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${why}`);
+  if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text });
+  return !ctx.dryRun;
+}
+const REPAIR = (why) => `Not ready: ${why}. Repair it, and hand it in again. This is the word of the tool, and no answer of the person.`;
 
 const read = async (ctx, n) => fromIssue(await ctx.gh.issue(n), { comments: await ctx.gh.comments(n) });
 const waitsFor = async (ctx, n) => ((await ctx.gh.api('GET', `repos/${ctx.repo}/issues/${n}/dependencies/blocked_by?per_page=100`)) || []).filter((i) => i.state === 'open' && String(i.repository_url || '').toLowerCase().endsWith(`/${ctx.repo.toLowerCase()}`)).map((i) => i.number);
@@ -191,7 +242,7 @@ function shown(ctx, card) {
 const whereOf = (card) => checks.listOf(checks.workItem(card.body).front.where || []).map(String);
 
 // An output that comes back after a yes of the person: 'stands' where that yes holds over the join, 'asks' where the person hears
-// what is new, each said on the card; '' where there is nothing of the kind to say (src/merge.js yesBefore, standing).
+// what is new, each said on the card; 'back' where a worker has it again, 'left' where it stays as it is, for a second agent or the integrator (the setting judgement); '' where there is nothing of the kind to say (src/merge.js yesBefore, standing).
 async function overJoin(ctx, card, branch) {
   const [{ settings, git: repo }, n] = [ctx, card.number];
   const base = settings.runner_base;
@@ -205,9 +256,18 @@ async function overJoin(ctx, card, branch) {
   S.look();
   const beside = S.of(n).length > 0 || S.stands(tip);
   const byHand = !beside && head && tip.startsWith(head) && before.head ? repo.byHand(before.head, tip, repo.tip(base)) : null;
-  const got = merge.standing(card, before, byHand, { visible: settings.visible, base, narrow: (files) => narrowed(settings.by_rule, files, groupOf(card)) });
+  const reader = readerFor(ctx, card, head, head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null);
+  const got = merge.standing(card, before, byHand, { visible: settings.visible, base, narrow: (files) => narrowed(settings.by_rule, files, groupOf(card)), reader, ours: beside ? 'it stands beside provisional work' : '' });
+  // An answer that asks nobody comes only where the setting judgement is on.
+  if (reader && ['look', 'back', 'stuck'].includes(got.to) || got.reader) {
+    const theirs = got.to === 'look' || got.reader ? await groupHeld(ctx, card) : '';
+    if (theirs) Object.assign(got, { to: 'ask', asks: true, reader: null, text: `Bless it again: ${theirs}.` });
+    else if (got.to === 'look') { ctx.say(`#${n}: ${merge.READER}: ${plainer(got.text)}`); return 'left'; }
+    else if (got.to === 'back') return (await toWorker(ctx, card, plainer(got.text), REPAIR(got.text))) ? 'back' : 'left';
+    else if (got.to === 'stuck') { await hold(ctx, card, merge.STUCK, got.text); return 'left'; }
+  }
   ctx.say(`#${n}: ${ctx.dryRun ? 'a real look would say: ' : ''}${got.text}`);
-  if (!ctx.dryRun) await (got.asks ? act(ctx, card, 'merge waits', { text: got.text, head: tip }) : act(ctx, card, 'pass', { text: got.text, stands: before.yes.id }));
+  if (!ctx.dryRun) await (got.asks ? act(ctx, card, 'merge waits', { text: got.text, head: tip }) : act(ctx, card, 'pass', { text: got.text, stands: before.yes.id, reader: (got.reader || {}).by }));
   return got.asks ? 'asks' : 'stands';
 }
 
@@ -243,7 +303,8 @@ async function one(ctx, n, blocked = false) {
   await repo.fetch();
   if (card.state === 'wait-output' && card.marks.parked) return false;
   const over = await overJoin(ctx, card, branch);
-  if (over && (ctx.dryRun || over === 'asks')) return !ctx.dryRun;
+  if (over === 'left') return false;
+  if (over && (ctx.dryRun || over !== 'stands')) return !ctx.dryRun;
   if (over) card = await read(ctx, n);
   if (card.state === 'wait-output') {
     const head = merge.handedHead(card.comments);
@@ -252,18 +313,21 @@ async function one(ctx, n, blocked = false) {
     const files = head && tip.startsWith(head) ? repo.difference(repo.tip(base), tip) : null;
     const there = await inBase(ctx, card, branch, tip || head);
     const stood = files && !files.length && !(there && there.out) ? shown(ctx, card) : null;
-    const got = merge.judge(card, { files, stood: (stood && stood.why) || '', settings, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '', byRule: narrowed(settings.by_rule, stood && stood.files ? stood.files : files && !files.length ? whereOf(card) : (files || []).map((f) => f.file), groupOf(card)) });
+    const reader = readerFor(ctx, card, head, files);
+    let got = merge.judge(card, { reader, unfit: !!tip, files, stood: (stood && stood.why) || '', settings, visible: settings.visible, branch: !!tip, marked, held: there && there.held ? there.why : '', byRule: narrowed(settings.by_rule, stood && stood.files ? stood.files : files && !files.length ? whereOf(card) : (files || []).map((f) => f.file), groupOf(card)) });
+    const kept = reader && ['look', 'accept', 'same'].includes(got.to) ? await groupHeld(ctx, card) : '';
+    if (kept) got = { to: 'wait', why: kept };
     if (got.to === 'held') { say(`#${n}: ${merge.HELD}: ${got.why}`); return false; }
     // Nothing proves it, and something speaks for it: that is no reason to build it again.
-    if (there && got.to !== 'same' && (!tip || (files && !files.length) || ['back', 'ask'].includes(got.to))) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
+    if (there && got.to !== 'same' && !got.fault && (!tip || (files && !files.length) || ['back', 'ask'].includes(got.to))) { say(`#${n}: ${merge.UNPROVEN}: ${there.why}`); return false; }
     const o = { unmark: marked === 'tool' };
     if (got.to === 'wait') { ctx.quiet(`#${n}: waits for the person: ${files ? got.why : got.why.replace('only the merge looks at what it changes', 'its hand-in does not name the commit its branch is at')}.`); return false; }
-    if (got.to === 'back') {
-      // Each rework is a paid run: a project's old cards go back a few at a time, and a later round takes the next ones.
-      const out = (await gh.api('GET', `repos/${ctx.repo}/issues?state=open&labels=${encodeURIComponent(`${def.github.card},${REWORK}`)}&per_page=100`)).filter((i) => i && i.number !== n).length;
-      if (out >= settings.max_workers) { say(`#${n}: goes back to a worker later, ${out} cards wait for their rework already (max_workers is ${settings.max_workers}): ${got.why}`); return false; }
-      say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} back to a worker: ${got.why}`);
-      if (!ctx.dryRun) await act(ctx, card, 'merge fails', { ...o, text: `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, end the Evidence of that row with "${IN_WAY} <why>.": the person reads it then.` });
+    if (got.to === 'look') { say(`#${n}: ${merge.READER}: ${plainer(got.why)}`); return false; }
+    if (got.to === 'stuck') return hold(ctx, card, merge.STUCK, got.why);
+    if (got.to === 'back') return toWorker(ctx, card, got.why, reader ? REPAIR(got.why) : `Not ready for the person: ${got.why}. Make it so, and hand it in again. Where it cannot be done now, end the Evidence of that row with "${IN_WAY} <why>.": the person reads it then.`, o);
+    if (got.to === 'ask' && got.reader) {
+      say(`#${n}: ${ctx.dryRun ? 'would wait' : 'waits'} for the person, with the question of a second agent: ${plainer(got.why)}`);
+      if (!ctx.dryRun) await act(ctx, card, 'merge waits', { ...o, text: got.why.replace(/\s+/g, ' '), detail: `A second agent (${got.reader.by}) read it, and this is the one point for you.`, head: tip || head });
       return !ctx.dryRun;
     }
     if (got.to === 'ask') {
@@ -284,10 +348,17 @@ async function one(ctx, n, blocked = false) {
     }
     const names = files.map((f) => `- \`${plain(f.file)}\``);
     const why = byTheRule(card);
+    if (got.reader) {
+      const text = `Accepted without the person: a second agent (${got.reader.by}) read it, and found what they said yes to. This is the word of the tool, and no yes of the person.\n\n${unmarked(got.reader.evidence)}\n\n${WHOSE[got.design] || 'The person blessed its design'}, its checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
+      say(`#${n}: ${ctx.dryRun ? 'would go' : 'goes'} in without the person: a second agent (${got.reader.by}) read it.`);
+      if (ctx.dryRun) return false;
+      await act(ctx, card, 'pass', { ...o, text, reader: got.reader.by });
+    } else {
     const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${WHOSE[got.design] || 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
     if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: ${why} (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
     await act(ctx, card, 'pass', { ...o, text });
     say(`#${n}: accepted by the rule: ${why}.`);
+    }
     card = await read(ctx, n);
   }
   if (!card.open || card.state !== 'done') return false;
@@ -297,13 +368,22 @@ async function one(ctx, n, blocked = false) {
     if (!ctx.dryRun) await act(ctx, card, 'merge waits', { text, ...o });
     return true;
   };
+  const now = repo.tip(branch);
+  const reader = readerFor(ctx, card, merge.handedHead(card.comments), now && merge.judging(settings) ? repo.difference(repo.tip(base), now) : null);
+  // A yes that does not count: with a reader the output is judged like one with no yes, at the next look.
+  const noYes = async (text) => {
+    if (!reader) return waits(text);
+    say(`#${n}: its yes does not count, so it is judged as one with none: ${text}`);
+    if (!ctx.dryRun) await act(ctx, card, 'merge waits', { none: true, text: `The yes does not count, so the tool looks at this output as at one with no yes. ${text.replace(/^[^:]*: /, 'Why: ')}` });
+    return !ctx.dryRun;
+  };
   const yes = answers.newest(card.comments);
-  if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
+  if (!yes || yes.integrator) return noYes('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   // A yes of the tool that goes on with one of the person is theirs, and Git names them.
   const said = answers.behind(card.comments, yes);
   if (provisional.unblessed(card, said)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
-  if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
-  if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return waits('Read its output again and bless it: its text has changed since your yes.');
+  if (!answers.heard(yes, n)) return noYes('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
+  if (yes.tab !== 'output' || !bless.standsFor(card.body, yes)) return noYes('Read its output again and bless it: its text has changed since your yes.');
   if (yes.design && yes.act === 'bless' && yesOf(card).why) return waits(`Read it again and bless it: ${yesOf(card).why}.`);
 
   // What the person wrote with their yes may ask for work, for a talk, or for nothing. No program knows that: the integrator says it (words).
@@ -330,8 +410,20 @@ async function one(ctx, n, blocked = false) {
   // Nothing to merge is no question to the person, who said yes already. The card stays done, so the integrator finds it in the
   // round's list of what stands still (src/stands.js).
   if (!start) { say(`#${n}: ${there && there.held ? merge.HELD : merge.UNPROVEN}: ${there ? there.why : `there is no branch ${branch}, and no commit names the card`}`); return false; }
-  if (!head) return waits('Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
-  if (!same) return waits('Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
+  // A fault that agents know goes back, also where a yes came meanwhile: whoever said that yes did not know it, or nobody would have asked for a repair.
+  if (reader && reader.word && reader.word.found === 'fix') {
+    const f = merge.faulty(reader);
+    return f.to === 'back' ? toWorker(ctx, card, plainer(f.why), REPAIR(f.why)) : hold(ctx, card, merge.STUCK, f.why);
+  }
+  const kept = reader && merge.stopped(card.comments);
+  if (kept) { say(`#${n}: ${kept.who === 'person' ? merge.HAND : merge.STUCK}${kept.why}`); return false; }
+  // The hand-in and the branch do not fit: with a reader that is a worker's, and the yes may stand for what comes back.
+  const refit = (why, text, o) => {
+    if (!reader) return waits(text, o);
+    return merge.tries(card.comments) > merge.TRIES ? hold(ctx, card, merge.STUCK, why) : toWorker(ctx, card, why, REPAIR(why));
+  };
+  if (!head) return refit('its hand-in does not say which commits it is', 'Bless it once more: its hand-in did not say which commits it is, so the tool does not know what you said yes to.', { detail: `The branch \`${branch}\` is at \`${short(start)}\`.`, head: start });
+  if (!same) return refit('commits came to its branch after the hand-in that had the yes', 'Look at its branch and bless it once more: commits came to it after the hand-in you blessed.', { detail: `You blessed \`${short(head)}\`, and the branch \`${branch}\` is at \`${short(start)}\`: https://github.com/${ctx.repo}/compare/${head}...${start}`, head: start });
   // The issues that must go in first: the person sees them as one group with this one.
   const group = async (first, why, blessed = []) => {
     ctx.waited.add(n);
@@ -362,26 +454,29 @@ async function one(ctx, n, blocked = false) {
     if (stood && stood.out) return takenOut(stood.out);
     if (stood || said.by !== 'tool') return close(`It changes no file, ${stood ? `and its work is in \`${base}\` already: ${plainer(stood.why)}` : 'so there is nothing to merge'}.`);
   }
-  if (!settings.runner_check && !settings.merge_test) return waits('Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
+  // What only a click in GitHub can do is no question about a result: the round says it once for the project.
+  const click = (why, text, o) => { if (!reader) return waits(text, o); say(`#${n}: ${merge.HAND}${plainer(why)}`); return false; };
+  if (!settings.runner_check && !settings.merge_test) return click('name the check that the merge asks for, in the setting runner_check', 'Merge its pull request yourself: the project names no check (the setting runner_check), and the tool merges nothing unchecked.', { head: start });
   const pull = ((await gh.api('GET', `repos/${ctx.repo}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${ctx.repo.split('/')[0]}:${branch}`)}`)) || [])[0];
-  if (!pull) return waits(`Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });
+  if (!pull) return refit(`its branch ${branch} has no pull request into ${base}`, `Open a pull request from ${branch} into ${base}, then bless it once more: it has none, and the tool merges by it.`, { head: start });
 
   ctx.ways = ctx.ways || await ways(gh, ctx.repo, base);
-  if (!ctx.ways.ways.length) return waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): no way of merging is left to the tool, for ${ctx.ways.why}.`, { head: start });
+  if (!ctx.ways.ways.length) return click(`allow a way of merging that is left to the tool: ${ctx.ways.why}`, `Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): no way of merging is left to the tool, for ${ctx.ways.why}.`, { head: start });
   // Where the branch holds the work of others, its group says which must go first.
   const meeting = alone ? [] : meets(ctx, card, start);
   if (meeting.length) say(`#${n}: goes in first. ${meeting.join('; ')}: after it, with the new ${base} merged in.`);
   let tip = was;
   // A merge that did not go: rework while one is left, else the person.
   const failed = async (what, detail, { conflict, red } = {}) => {
-    if (merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or ${red ? 'bless it to let the tool try once more' : merge.ONCE_MORE}.`, { detail, head: tip });
+    if (reader && merge.tries(card.comments) > merge.TRIES) return hold(ctx, card, merge.STUCK, `the tool had it reworked ${merge.TRIES + 1} times, and it still ${what}. Is there another way, or is it dropped? Only that is a question to the person`, detail);
+    if (!reader && merge.tries(card.comments) >= merge.TRIES) return waits(`The tool had it reworked ${merge.TRIES} times, and it still ${what}. Send it back with a word on how to go on, or ${red ? 'bless it to let the tool try once more' : merge.ONCE_MORE}.`, { detail, head: tip });
     say(`#${n}: ${what}; back for rework.`);
     const rest = S.of(n).length ? 'The yes of the person ends with this: they read the output once more and bless it again. So write down what differs from what they blessed, as a row of Deviations.'
-      : 'Write the join into the table Versions. A row of Deviations is only for what the result now does in another way. The yes of the person stands where the join changes nothing that they see and brings no new choice; else they read the output once more.';
+      : `Write the join into the table Versions. A row of Deviations is only for what the result now does in another way. The yes of the person stands where the join changes nothing that they see and brings no new choice; else ${reader ? 'a second agent reads what changed' : 'they read the output once more'}.`;
     if (!ctx.dryRun) await act(ctx, card, 'merge fails', { text: `The merge into \`${base}\` did not go: it ${what}. Bring the branch up to date with \`${base}\`, keep what the card asks for, and hand it in again.\n\n${detail}\n\n${rest}`, conflict });
     return true;
   };
-  const byHand = (e, detail = '') => waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip });
+  const byHand = (e, detail = '') => (reader ? hold(ctx, card, merge.HAND, `merge the pull request ${pull.html_url || `#${pull.number}`}, or let the tool do it (setup says how); GitHub says: ${plain(e.message)}`) : waits(`Merge its pull request yourself (${pull.html_url || `#${pull.number}`}): GitHub does not let the tool do it.`, { detail: `GitHub says: ${plain(e.message)}\n\n${detail}\`node flow.html setup\` says what the merge needs.`, head: tip }));
 
   const differ = (bare) => `These lines differ: ${inWords(bare)}. Take back what is not its own; what is its own, and what it lacks, write in a commit of its own.`;
 
@@ -481,7 +576,7 @@ async function one(ctx, n, blocked = false) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them, and holds the checkpoints.
         const tail = cards.map((x, k) => trailers({ body: x.card.body, id: acts.idOf(x.card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' || k ? [] : repo.authors(from, tip), yes: k ? answers.newest(x.card.comments) : said, issue: `${ctx.repo}#${x.card.number}`, steps: k ? [] : repo.steps(from, tip), squash: way === 'squash' })).reverse().filter(Boolean).join('\n');
         try {
-          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${said.by === 'tool' ? `accepted by the rule: ${byTheRule(card)}` : said.by === 'session' ? `on the word of the person in a chat: ${answers.wordsOf(said)}` : 'blessed by the person'}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
+          done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${whoSays(card, yes, said)}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
           break;
         } catch (e) {
           if (!refusesWay(e)) throw e;
@@ -557,6 +652,13 @@ async function look(o) {
   const word = {};
   for (const k of ['say', 'quiet']) { const to = ctx[k]; ctx[k] = (t) => { const m = /^#(\d+): ([\s\S]*)$/.exec(t); if (m) word[m[1]] = m[2]; to(t); }; }
   const leave = (n) => { if (word[n]) { ctx.left.add(n); out.left = [...ctx.left].map((x) => ({ card: x, why: word[x] })); } };
+  // The setting judgement counts only as it stands on the base: no variable, no checkout and no branch of an agent switches it on.
+  if (merge.judging(ctx.settings)) {
+    await ctx.git.fetch();
+    let on = 'off';
+    try { on = onBase(ctx.git, ctx.settings.runner_base).values.judgement; } catch (e) { if (e.fault) throw e; ctx.say(`The setting judgement counts as off: the settings on ${ctx.settings.runner_base} cannot be read (${e.message}).`); }
+    ctx.settings = { ...ctx.settings, judgement: on };
+  }
   if (ctx.settings.merge !== 'on') { ctx.say('The setting merge is off: the tool merges nothing.'); return out; }
   const began = ctx.now();
   const seen = new Set();
@@ -599,16 +701,20 @@ async function look(o) {
   }
 }
 
+// The settings as they stand on the base branch: { values, folder }, with the folder of the project in the repository.
+function onBase(git, base) {
+  const folder = git.run(['rev-parse', '--show-prefix']), files = {};
+  for (const f of project.NAMES) try { files[f] = git.run(['show', `${git.tip(base)}:${folder}${f}`]); } catch (e) { if (e.fault) throw e; }
+  return { values: fromFiles(files).values, folder };
+}
+
 // One blessed card as the merge would take it, up to its check: { git, commit, tree, base, from, command, verdict, folder }, with no `commit` where it does not come so
 // far, and `say` hears why. Nothing is written. What the project asks for is read on the base branch, never in the checkout or on the branch of the card.
 async function trial(o, n) {
   const git = repository(o);
   await git.fetch();
-  const base = o.settings.runner_base, tip = git.tip(base);
-  const folder = git.run(['rev-parse', '--show-prefix']);
-  const files = {};
-  for (const f of project.NAMES) try { files[f] = git.run(['show', `${tip}:${folder}${f}`]); } catch (e) { if (e.fault) throw e; }
-  const { values } = fromFiles(files);
+  const base = o.settings.runner_base;
+  const { values, folder } = onBase(git, base);
   if (!values.merge_test || values.runner_base !== base) throw new Error(`${values.merge_test ? `the settings on ${base} name the base ${values.runner_base}` : `the settings on ${base} name no merge_test, so the merge asks for no test`}; expected the test as a command in the setting merge_test there; remedy: ${values.merge_test ? 'bring this checkout up to date' : 'let the person set it, or leave the merge to runner_check'}`);
   const at = { git, base, folder, command: values.merge_test };
   const blocked = (await candidates(o.gh, o.repo)).filter((i) => (i.issue_dependencies_summary || {}).blocked_by > 0).map((i) => i.number);

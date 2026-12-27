@@ -7,7 +7,8 @@
 //     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }],
 //     rows?: of a send back by the tool after a yes: rowsOf the text that had the yes; conflict?: true where it
 //     conflicts with the base; stands?: of a yes by the tool: the id
-//     of the comment with the yes of the person that it goes on with;
+//     of the comment with the yes of the person that it goes on with; reader?: of a yes by the tool: the second agent that read the
+//     output in place of the person (the setting judgement);
 //     design?: the hash of the design that an output's bless covers too }
 // The marker keeps SE's name, so the records SE's cards hold today stay readable. src/answers.js reads it.
 'use strict';
@@ -60,6 +61,7 @@ function record(a) {
   if (a.rows) rec.rows = a.rows;
   if (a.conflict) rec.conflict = true;
   if (a.stands) rec.stands = a.stands;
+  if (a.reader) rec.reader = a.reader;
   if (a.forwards && a.forwards.length) rec.forwards = a.forwards;
   const both = a.both && /^bless/.test(a.act);
   if (both) rec.design = sha256(blessedPart(a.body, 'input'));

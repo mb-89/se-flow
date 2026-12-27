@@ -28,18 +28,41 @@ const FOUND = {
 };
 const MARK = 'flow:look';
 const LOOK = new RegExp(`^<!-- ${MARK} (\\{.*?\\}) --` + '>');
-const lookRecord = ({ by, body, found, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), found })} --` + `>\n**A second look at the design** (${by}): ${FOUND[found][claims(body) ? 0 : 1]}.\n\n${unmarked(String(evidence).trim())}`;
+// The word on a finished output (the setting judgement) names its commit too, and the text of the whole issue: it counts for that one text and that one commit,
+// and is never a yes of the person. `changed`: what the reader found changed, a line each, with its file or row.
+const RESULT = {
+  nothing: 'it is what the person said yes to, and nothing of it needs them',
+  seen: 'one point of it is the person\'s to say',
+  fix: 'it has a fault, so it goes back to a worker',
+};
+const CHANGED = '\n\nWhat changed:\n\n';
+const wholeOf = (body) => sha256(['input', 'output'].map((tab) => bless.blessedPart(body, tab)).join('\n'));
+const lookRecord = ({ by, body, found, evidence, head, changed }) => (head
+  ? `<!-- ${MARK} ${JSON.stringify({ v: 1, by, head, part: wholeOf(body), found })} --` + `>\n**A second agent read the result** (${by}, at ${head.slice(0, 7)}): ${RESULT[found]}.\n\n${unmarked(String(evidence).trim())}${changed ? `${CHANGED}${unmarked(String(changed).trim())}` : ''}`
+  : designRecord({ by, body, found, evidence }));
+const designRecord = ({ by, body, found, evidence }) => `<!-- ${MARK} ${JSON.stringify({ v: 1, by, part: partOf(body), found })} --` + `>\n**A second look at the design** (${by}): ${FOUND[found][claims(body) ? 0 : 1]}.\n\n${unmarked(String(evidence).trim())}`;
 function looks(card) {
   return (card.comments || []).filter(answers.trusted).flatMap((c) => {
     const m = LOOK.exec(String(c.body || ''));
     if (!m) return [];
     // A look of the first days said only whether it found nothing.
     const read = (r) => ({ ...r, found: FOUND[r.found] ? r.found : r.nothing ? 'nothing' : 'seen' });
-    try { return [{ ...read(JSON.parse(m[1])), evidence: c.body.split('\n\n').slice(1).join('\n\n').trim() }]; } catch (e) { return []; }
+    try { return [{ ...read(JSON.parse(m[1])), evidence: c.body.replace(/\r\n/g, '\n').split(CHANGED)[0].split('\n\n').slice(1).join('\n\n').replace(/<!-- flow:tool -{2}>\s*$/, '').trim(), c }]; } catch (e) { return []; }
   });
 }
+// What agents said of the output at the commit `head`: { word, fixes }, for src/merge.js. `word`: the newest question or fault, else the newest `nothing`,
+// or null. A `nothing` takes no fault away, for that would be the easy way out; a question to the person does, for then they decide it knowingly. No worker
+// of the issue may say that it is right, and each agent may say that it is broken. `fixes`: at how many commits a fault was found since the person last answered.
+function readerOf(card, head) {
+  const all = looks(card).filter((l) => l.head && RESULT[l.found]);
+  const workers = claimOwner.ownersOf(card.comments);
+  const at = head ? all.filter((l) => (l.head.startsWith(head) || head.startsWith(l.head)) && l.part === wholeOf(card.body) && (l.found === 'fix' || (l.by && !workers.includes(l.by)))) : [];
+  const last = answers.records(card.comments).filter((r) => !r.bad && !r.integrator && r.by !== 'tool').pop();
+  const since = last ? card.comments.indexOf(last.c) : -1;
+  return { word: at.filter((l) => l.found !== 'nothing').pop() || at.pop() || null, fixes: new Set(all.filter((l) => l.found === 'fix' && card.comments.indexOf(l.c) > since).map((l) => l.head)).size };
+}
 // The look at the text as it stands, or null.
-const lookAt = (card) => looks(card).filter((l) => l.part === partOf(card.body)).pop() || null;
+const lookAt = (card) => looks(card).filter((l) => !l.head && l.part === partOf(card.body)).pop() || null;
 // How often a second agent's word sent the design back to a worker.
 const fixes = (card) => answers.records(card.comments).filter((r) => !r.bad && r.by === 'tool' && r.tab === 'input' && r.act === 'send-back').length;
 // Who wrote the design: the owner of the claim before its last hand-in, '' where nobody is named.
@@ -141,4 +164,4 @@ function byRule(card, ctx) {
   return { to: 'pass', why: '', by: look, serves: to };
 }
 
-module.exports = { FOUND, claims, fixes, judge, narrowed, documents, lookRecord, lookAt, authorOf, groupOf, whereOf, serves, partOf };
+module.exports = { FOUND, claims, fixes, judge, narrowed, documents, lookRecord, lookAt, readerOf, RESULT, authorOf, groupOf, whereOf, serves, partOf };

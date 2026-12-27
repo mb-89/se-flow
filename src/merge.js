@@ -22,6 +22,14 @@ const WAITS = 'Waits for you: ';
 // What the question promises where no rework is left and only a worker can help (tries). After a red check the tool itself tries once more.
 const ONCE_MORE = 'bless it to let a worker try once more';
 
+// How the look says of an output that a second agent reads before anybody else (the setting judgement); the round starts that reader.
+const READER = 'a second agent reads it first';
+// How a comment of the tool starts that holds an output for the integrator, or for a click in GitHub that only a person can make; one sentence follows.
+// Neither is a question about the output. ONCE ends it: the merge looks again.
+const STUCK = 'For the integrator: ';
+const HAND = 'Only a person can do this in GitHub: ';
+const ONCE = 'Once more: ';
+
 const byTool = (r) => r.by === 'tool';
 const ofPerson = (r) => !r.bad && !r.integrator && !byTool(r);
 const saysYes = (r) => r.act === 'bless' || r.act === 'bless-with-changes';
@@ -55,6 +63,14 @@ function visible(files, setting) {
   });
 }
 
+// What always comes to the person where the setting judgement is on, whatever `visible` or a reader says: the settings of the flow, what its agents may do,
+// the tool's own file and the workflows. Of se.yaml any change counts, not only its flow part: in doubt it is theirs.
+const LOCKS = ['**/flow.yaml', '**/se.yaml', '**/.claude/**', '**/.flow/**', '**/.github/workflows/**'].map(glob);
+const locksOf = (files) => (files || []).map((f) => f.file).filter((f) => LOCKS.some((re) => re.test(f)));
+const isOn = (x) => !['', 'off'].includes(String(x || '').trim());
+// Whether the setting judgement is on for anything. `by_rule: off` switches it off too.
+const judging = (settings) => isOn(settings.judgement) && isOn(settings.by_rule);
+
 // ---------- one rule ----------
 
 const MARKED = def.marks['with-person'].label;
@@ -70,7 +86,7 @@ function markedBy(card, events) {
 }
 
 const asks = (l) => l.kind === 'point' && !['deviations', 'choices', 'records'].includes(l.shape) && checks.colourOf(l) === 'r' && (l.shape !== 'open points' || l.needs === 'decision' || String(l.disp || '').trim().toLowerCase() === 'person');
-const word = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
+const rowText = (l) => `${l.id}: ${String(l.text || l.answer || l.evidence || l.question || '').replace(/\s+/g, ' ').trim().slice(0, 200)}`;
 
 // Why an output waits where nobody gave the difference.
 // How the look says of an output that nobody builds it again; the round gathers these cards by it.
@@ -78,6 +94,11 @@ const HELD = 'the base holds its work already';
 const UNPROVEN = 'not proven, look by hand';
 const UNSEEN = 'only the merge looks at what it changes';
 const UNREAD = 'A session let its design start, and nothing shows that you said yes to it: its comment quotes no words of yours that name this issue. Read the design with the result, then bless it or send it back';
+
+// A fault that an agent found in an output, with its evidence: a worker's, and from the second one on the integrator's. No such word is an answer of the person.
+const faulty = ({ word, fixes }) => ({ to: fixes > 1 ? 'stuck' : 'back', why: `an agent (${word.by || 'not named'}) found a fault in it: ${word.evidence.replace(/\s+/g, ' ')}`, notes: [], fault: word });
+// Whether an issue is a release: that goes out with the yes of the person alone.
+const isRelease = (card) => String(checks.workItem(card.body).front.kind || '').trim().toLowerCase() === 'release';
 
 // What happens to an output that waits, by one rule: { to, why, notes }.
 //   accept  its design has the yes of the person or of the rule (`design` says whose: 'session' is a yes that a session entered with the words of the person), each check of it is green, and nothing a person sees has changed;
@@ -87,26 +108,41 @@ const UNREAD = 'A session let its design start, and nothing shows that you said 
 //   ask     the same once more, or each such row says already what stands in the way (`stands`): the person gets it, with why
 //   held    the base holds its work already (`held`: the proof): nobody builds it again
 //   wait    it waits for the review of the person: a change they see, a question to them, their own mark with-person
+// Only with a `reader` (the setting judgement; what src/design-rule.js `readerOf` found on the card), who reads what else would wait for the person:
+//   look    a second agent has to read it, and why
+//   stuck   it is the integrator's
+//   accept  has `reader` too, where one read it; ask is then the one point that the reader has for the person, and back the fault that an agent found
 // The worker does not say so: `files` is the difference of the build. `notes`: what the worker did on its own (choices,
 // deviations, open points), a line each, for the record. `branch`: whether the card's branch is there. `marked`: markedBy.
 // `byRule`: why the setting by_rule leaves it to the person, or ''. `settings`: the project's, for who does a step.
-function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '', settings, stood = '' } = {}) {
+// `unfit`: the look has the branch, and the hand-in does not name its commit, so there is no difference to read.
+function judge(card, { files = null, visible: setting = '', branch = true, marked = 'person', held = '', byRule = '', settings, stood = '', reader = null, unfit = false } = {}) {
   const wait = (why) => ({ to: 'wait', why, notes: [] });
   const step = steps.isStep(card.body);
   if ((card.marks.withPerson && (step || marked !== 'tool')) || steps.withYou(card.body, settings)) return wait('it has the mark with-person');
+  // Reworks that are left: one before the person is asked. A reader's project gives two, then one to a stronger worker, and then it is the integrator's.
+  const left = tries(card.comments) < (reader ? TRIES + 1 : 1);
+  const stuck = (why) => ({ to: 'stuck', why, notes: [] });
+  const rework = (why) => (left ? { to: 'back', why, notes: [] } : stuck(why));
+  const word = reader && reader.word;
+  if (word && word.found === 'fix' && !held) return faulty(reader);
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
   if (held) return { to: 'held', why: held, notes: [] };
-  if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
+  if (word && word.found === 'seen') return { to: 'ask', why: word.evidence, notes: [], reader: word };
+  if (reader && stopped(card.comments)) return stuck(stopped(card.comments).why);
+  const none = 'it is no work item, so nothing says whether its checks are green';
+  if (!checks.isWorkItem(card.body)) return reader ? rework(none) : wait(none);
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
   const red = lines.filter((l) => l.kind !== 'point' && l.kind !== 'field' && !l.fact && l.met !== 'yes');
   // What is missing comes first: what is met would fill the line.
   const says = (l) => { const s = String(l.evidence || ''); return l.met === 'partly' && checks.partsOf(s) ? s.slice(s.indexOf(PARTLY[1])) : s; };
   const bad = (rows) => rows.map((l) => `${l.id} is not green (${l.met || 'no answer'}: ${says(l).slice(0, 200)})`).concat(branch ? [] : ['it has no branch, so there is nothing to merge']).join('; ');
   const undone = red.filter((l) => !checks.inWay(l.evidence));
-  if ((undone.length || !branch) && !tries(card.comments)) return { to: 'back', why: bad(undone), notes: [] };
+  if ((undone.length || !branch) && left) return { to: 'back', why: bad(undone), notes: [] };
   // The person reads all of a provisional output, so what stands in its way is no question of its own.
   const ahead = 'it is provisional: the person reviews its design, its decisions and its result together';
   if ((card.marks.provisional || answers.ahead(card.comments)) && branch && !undone.length) return wait(ahead);
+  if (reader && (red.length || !branch)) return stuck(bad(red));
   if (red.length || !branch) return { to: 'ask', why: bad(red), notes: [], stands: undone.length || !branch ? [] : red.map((l) => `${l.id}: ${checks.inWay(l.evidence)}`) };
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
@@ -115,23 +151,35 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   // The yes to the design: the person's, or the tool's by the rule (src/design-rule.js), whichever came last.
   const design = said.filter((r) => !r.bad && !r.integrator && r.tab === 'input').pop();
   if (!step && (!design || !saysYes(design))) return wait('neither the person nor the rule let its design start');
-  if (!step && !bless.standsFor(card.body, design)) return wait('its design has changed since its yes');
+  const whose = step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person';
+  const changed = !step && !bless.standsFor(card.body, design) && 'its design has changed since its yes';
+  if (changed && (!reader || whose === 'rule')) return wait(changed);
+  if (reader && loose.length) return rework(`there is a text under ${loose[0].list} that is no row`);
   const questions = lines.filter(asks).map((l) => l.id).concat(loose.map((l) => `a text under ${l.list}`));
   if (questions.length) return wait(`${questions.join(', ')} asks the person`);
-  const whose = step ? 'step' : byTool(design) ? 'rule' : design.by === 'session' ? 'session' : 'person';
   // No setting lets in a result whose design no person has read.
   if (whose === 'session' && !answers.heardDesign(design, card.number)) return wait(UNREAD);
   if (byRule) return wait(byRule);
+  const locks = reader ? locksOf(files) : [];
+  if (locks.length) return wait(`it changes a setting or a lock: ${locks.slice(0, 5).join(', ')}`);
+  if (reader && isRelease(card)) return wait('it is a release, and that goes out with the yes of the person');
+  // What a reader has to say even where nobody would notice the result.
+  const first = !reader || word ? '' : changed ? 'its Design is not the one that the person blessed' : whose === 'session' ? 'a session entered the yes to its design: are its words about this issue?' : '';
+  if (first && files) return { to: 'look', why: first, notes: [] };
   // Nothing to read, and nothing to say yes to: the base has the work, or a worker did not see that it has not.
-  if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(word), design: whose };
+  if (files && !files.length && stood) return { to: 'same', why: stood, notes: lines.map(rowText), design: whose };
   if (files && !files.length && !tries(card.comments)) return { to: 'back', why: `it changes nothing, and its Implementation names no commit that has its work: write "${IN_BASE} <commit>" there. The commit is newer than the issue, changed a file of its \`where\`, and was not taken out again`, notes: [] };
-  if (!step && !String(setting).trim()) return wait('the project does not say what a person sees (the setting visible)');
-  if (!files) return wait(UNSEEN);
-  if (!files.length) return wait('it changes nothing, so the person says whether that is right');
+  const unsaid = !step && !String(setting).trim();
+  if (unsaid && !reader) return wait('the project does not say what a person sees (the setting visible)');
+  if (!files) return reader && unfit ? rework('its hand-in does not name the commit that its branch is at') : wait(UNSEEN);
+  if (!files.length) return reader ? stuck('it changes nothing, and no commit that it names has its work') : wait('it changes nothing, so the person says whether that is right');
   // The project said that the step decides nothing, so what it changes asks nobody, but for what runs with the rights of the tool.
-  const seen = visible(files, step ? '!**' : setting);
-  if (seen.length) return wait(`a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`);
-  return { to: 'accept', why: '', notes: lines.map(word), design: whose };
+  const seen = unsaid ? files.map((f) => f.file) : visible(files, step ? '!**' : setting);
+  const may = `a person may see what it changes: ${seen.slice(0, 5).join(', ')}${seen.length > 5 ? ` and ${seen.length - 5} more` : ''}`;
+  if (seen.length && !reader) return wait(may);
+  if (seen.length && whose === 'rule') return wait(`${may}; and they have read neither its design nor the result`);
+  if (seen.length && !word) return { to: 'look', why: may, notes: [] };
+  return { to: 'accept', why: '', notes: lines.map(rowText), design: whose, ...(word ? { reader: word } : {}) };
 }
 
 // A card with two labels of a state, one of them that of an output: a move was cut short.
@@ -143,12 +191,12 @@ const comes = (card) => card.open && (card.state === 'done' || cut(card) || (car
 function moves(card, settings) {
   if (settings.merge !== 'on' || !comes(card) || card.blockedBy.length) return false;
   if (card.state === 'done' || cut(card) || yesBefore(card, settings)) return true;
-  return judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNSEEN;
+  return judge(card, { visible: settings.visible, marked: 'tool', settings, reader: judging(settings) ? { word: null, fixes: 0 } : null }).why === UNSEEN;
 }
 // The sentence for an output that waits because no person has read its design, or ''.
 const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(card, { visible: settings.visible, marked: 'tool', settings }).why === UNREAD ? `${UNREAD}.` : '');
 // Whether its comments may still say so: without them an output is not asked about in vain.
-const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
+const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim() || judging(settings));
 
 // ---------- the commit ----------
 
@@ -296,6 +344,15 @@ function waitsFor(comments) {
   return all[i].body.slice(WAITS.length).split('\n')[0].trim();
 }
 
+// What holds an output for the integrator or for a hand in GitHub: { who, why }, or null where an answer, a hand-in or one more try came since.
+function stopped(comments) {
+  const all = (comments || []).filter((c) => answers.trusted(c));
+  const kind = (c) => (answers.ofTool(c) ? [STUCK, HAND, ONCE].find((k) => String(c.body || '').startsWith(k)) : '');
+  const i = all.findLastIndex(kind);
+  if (i < 0 || kind(all[i]) === ONCE || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c))) return null;
+  return { who: kind(all[i]) === HAND ? 'person' : 'integrator', why: all[i].body.slice(kind(all[i]).length).split('\n')[0].trim() };
+}
+
 // ---------- a yes that outlives a join ----------
 
 // The yes of the person that an output had when the tool sent it back for its merge, and that may still stand now that a worker
@@ -324,8 +381,21 @@ function sentForMerge(comments) {
 // `byHand`: the files that differ from git's own merge of the blessed commit with the `base` that was joined, as `visible` reads
 // them, each with `same`: whether the card changes the same lines of it as before; null where git cannot say it.
 // `narrow(files)`: why the setting by_rule leaves them to the person, or ''.
-function standing(card, before, byHand, { visible: setting, base, narrow = () => '' }) {
-  const ask = (why) => ({ asks: true, text: `Bless it again: ${why.replace(/\.$/, '')}.` });
+// With a `reader` (as in judge) the answer has `to` as well: stands, ask (the person), look (a second agent reads what changed first), back (a worker) or stuck
+// (the integrator). `ours`: why it is the person's all the same, whatever anybody reads, or ''.
+function standing(card, before, byHand, { visible: setting, base, narrow = () => '', reader = null, ours = '' }) {
+  const word = reader && reader.word;
+  const theirs = (why) => ({ asks: true, ...(reader ? { to: 'ask' } : {}), text: `Bless it again: ${why.replace(/\.$/, '')}.` });
+  // Who hears of a change: today the person. A reader's project knows what is a fault of the hand-in, and what a second agent can say.
+  const ask = (why, to = 'look') => {
+    if (!reader || to === 'ask') return theirs(why);
+    if (to === 'back') return { asks: false, to: tries(card.comments) > TRIES ? 'stuck' : 'back', text: why };
+    if (word) return { asks: false, to: 'stands', reader: word, text: `Your yes stands: ${why}. A second agent (${word.by}) read what changed, and nothing of it needs you: ${word.evidence.replace(/\s+/g, ' ')}` };
+    return { asks: false, to: 'look', text: why };
+  };
+  if (word && word.found === 'fix') { const f = faulty(reader); return { asks: false, to: f.to, text: f.why, fault: word }; }
+  if (word && word.found === 'seen') return { asks: true, to: 'ask', text: word.evidence.replace(/\s+/g, ' ') };
+  if (reader && ours) return theirs(ours);
   // The words of a worker bring no mark and no line of their own into the sentence.
   const name = (list, q = '') => `${list.slice(0, 3).map((x) => q + x.replace(/[\x00-\x1f\x7f<>`]+/g, ' ') + q).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`;
   if (!byHand) return ask('the tool cannot say what changed since, for its branch is not at the commit of the hand-in, or does not hold the one that you blessed, or it stands beside provisional work');
@@ -333,28 +403,34 @@ function standing(card, before, byHand, { visible: setting, base, narrow = () =>
   if (now.design !== before.rows.design) return ask('its Design is not the one that you blessed');
   const w = checks.workItem(card.body);
   const { lines } = checks.bottomLine(w, 'implementation');
+  const open = reader ? lines.filter((l) => asks(l) && now[l.id] !== before.rows[l.id]) : [];
+  if (open.length) return theirs(`${name(open.map((l) => l.id))} asks you`);
   const points = Object.values(w.chapters).flatMap((c) => c.points).filter((p) => now[p.id] !== before.rows[p.id]);
-  if (points.length) return ask(`the worker decided something new, ${name(points.map(word))}`);
+  if (points.length) return ask(`the worker decided something new, ${name(points.map(rowText))}`);
   const lost = Object.keys(before.rows).filter((id) => !now[id]);
-  if (lost.length) return ask(`${name(lost)} is gone from its text`);
+  if (lost.length) return ask(`${name(lost)} is gone from its text`, 'back');
   const red = lines.filter((l) => l.kind === 'question' && !l.fact && l.met !== 'yes' && now[l.id] !== before.rows[l.id]);
-  if (red.length) return ask(`${name(red.map((l) => l.id))} is not green any more`);
-  if (w.loose.length) return ask(`there is a text under ${w.loose[0].list} that is no row`);
+  if (red.length) return ask(`${name(red.map((l) => l.id))} is not green any more`, 'back');
+  if (w.loose.length) return ask(`there is a text under ${w.loose[0].list} that is no row`, 'back');
   const files = (list) => name(list.map((f) => f.file), '`');
-  const open = byHand.filter((f) => !f.same);
-  const seen = open.filter((f) => visible([f], setting).length);
-  if (seen.length) return ask(`the join with ${base} changed ${files(seen)} by hand, and you may see that`);
+  const locks = reader ? locksOf(byHand) : [];
+  if (locks.length) return theirs(`the join with ${base} changed ${name(locks, '`')} by hand, and that is a setting or a lock`);
+  const other = byHand.filter((f) => !f.same);
+  const seen = other.filter((f) => visible([f], setting).length);
   const left = byHand.length ? narrow(byHand.map((f) => f.file)) : '';
-  if (left) return ask(`the join with ${base} changed ${files(byHand)} by hand, and ${left}`);
-  const how = !open.length ? 'the issue changes the same lines there as before' : open.length < byHand.length ? 'nobody sees that, or it is the same change as before' : 'nobody sees that';
-  return { asks: false, text: `Your yes stands: the join with ${base} changed ${byHand.length ? `only ${files(byHand)} by hand, and ${how}` : 'nothing by hand'}.` };
+  if (left && reader) return theirs(`the join with ${base} changed ${files(byHand)} by hand, and ${left}`);
+  if (seen.length) return ask(`the join with ${base} changed ${files(seen)} by hand, and you may see that`);
+  if (left) return theirs(`the join with ${base} changed ${files(byHand)} by hand, and ${left}`);
+  const how = !other.length ? 'the issue changes the same lines there as before' : other.length < byHand.length ? 'nobody sees that, or it is the same change as before' : 'nobody sees that';
+  return { asks: false, ...(reader ? { to: 'stands' } : {}), text: `Your yes stands: the join with ${base} changed ${byHand.length ? `only ${files(byHand)} by hand, and ${how}` : 'nothing by hand'}.` };
 }
 
 // The sentence for an output that waits for a second yes, because the tool sent it back after the first; '' for any other, and
 // while the merge has yet to look whether the first one stands. It says why, and what is different since: the newest row of its
 // Versions, and each deviation from what was blessed.
 function again(card, settings) {
-  if (card.state !== 'wait-output' || !checks.isWorkItem(card.body) || yesBefore(card, settings)) return '';
+  // With the setting judgement on the merge says itself who is asked, and a second agent may read it first.
+  if (card.state !== 'wait-output' || !checks.isWorkItem(card.body) || yesBefore(card, settings) || judging(settings)) return '';
   const said = answers.records(card.comments).filter((r) => !r.bad && r.tab === 'output');
   const yes = said.findLastIndex((r) => !byTool(r));
   const back = said.slice(yes + 1).filter((r) => r.act === 'send-back').pop();
@@ -365,4 +441,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { READER, STUCK, HAND, ONCE, stopped, judging, faulty, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
