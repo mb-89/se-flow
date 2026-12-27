@@ -150,10 +150,18 @@ const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(c
 // Whether its comments may still say so: without them an output is not asked about in vain.
 const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
-// Whether a yes to a step of the process is not enough, for a session wrote it down (SPEC R5.o): a step takes only the person's own. `yes`: the answer that lets it in, the one
-// behind a yes of the tool that goes on with it. Every other issue takes a session's yes with their words.
-const needsOwn = (card, yes) => steps.isStep(card.body) && !steps.needsNoBless(card.body) && answers.giver(yes) === 'session';
-const OWN = 'a session wrote this yes, and a step of the process takes only your own';
+// Why the newest answer to a step of the process is not the person's own press for it as it stands, or '' (SPEC R5.o). A step takes nothing else: no yes that a session wrote
+// down, none of the tool that goes on with an earlier press, and none for another text, its front matter too, for that says which step it is. Every other issue, and a step that needs
+// no bless, has none of this. A comment that was changed later counts for nothing: a session can change the person's own.
+const ownStep = (card) => steps.isStep(card.body) && !steps.needsNoBless(card.body);
+function notOwn(card) {
+  const yes = ownStep(card) && answers.newest(card.comments);
+  if (!yes || !saysYes(yes)) return '';
+  const who = answers.giver(yes);
+  if (who !== 'person') return `${who === 'tool' ? 'the tool went on with an earlier yes' : 'a session wrote this yes'}, and a step of the process takes only your own`;
+  if (yes.c.updated_at && yes.c.updated_at !== yes.c.created_at) return 'the comment of this yes was changed after it was written';
+  return bless.fits(card.body, { body_sha256: yes.body_sha256 }) ? '' : 'its text has changed since your yes';
+}
 
 // ---------- the commit ----------
 
@@ -307,6 +315,8 @@ function waitsFor(comments) {
 // handed it in again: { yes: its comment, rows, head: the commit that had it }, or null. The merge looks (standing). Null too
 // where nothing could let it stand: a yes with changes, the mark with-person or provisional, a project that does not say what a person sees.
 function yesBefore(card, settings) {
+  // No yes goes on over a rework of a step: they press again.
+  if (ownStep(card)) return null;
   if (card.state !== 'wait-output' || settings.merge !== 'on' || !String(settings.visible || '').trim() || card.marks.withPerson || card.marks.provisional || answers.ahead(card.comments) || !checks.isWorkItem(card.body) || waitsFor(card.comments)) return null;
   const said = answers.records(card.comments).filter((r) => !r.bad);
   const [had, back] = said.slice(-2);
@@ -370,4 +380,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { needsOwn, OWN, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { ownStep, notOwn, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };

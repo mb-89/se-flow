@@ -25,6 +25,7 @@ estimate_min: 60
 
 | Version | Date | Event | By | What changed |
 | --- | --- | --- | --- | --- |
+| v3 | 2026-12-27 | Design |  | Three ways past it are closed |
 | v2 | 2026-12-27 | Design |  | The smallest form, built provisionally |
 | v1 | 2026-12-27 | Card |  | SE asked for it |
 
@@ -34,7 +35,8 @@ estimate_min: 60
 
 **What changes for you.**
 
-- An agent writes down your yes from a chat on such a step? It does not count. The step waits, and says that you have to press Bless.
+- A yes that an agent writes down for you does not count there. The step waits, and asks for your press.
+- The step changes after your press, or its check fails? Then you press once more.
 - For every other issue your yes from a chat counts as before.
 - A risk stays: an agent on your own computer that uses your GitHub token looks like you.
 
@@ -52,7 +54,7 @@ Bottom line: one question about a yes, asked in one place, for steps alone.
 
 ## Design
 
-`giver` in `src/answers.js` says who wrote an answer down: the tool, a session or the person. `needsOwn` in `src/merge.js` asks it for a step, unless the step says `bless: no`. The merge, the look at the other issues of a group, and `close` ask `needsOwn`. The message of the merge gets the line `SE-Blessed-By: person` or `SE-Blessed-By: session`, right behind `SE-Blessed`, for a step alone.
+`giver` in `src/answers.js` says who wrote an answer down: the tool, a session or the person. `notOwn` in `src/merge.js` says for a step why its newest answer is not the person's own press for its text as it stands, the front matter too. A step that says `bless: no` is not asked. The merge, the look at each issue of a group, and `close` ask `notOwn`, and no yes goes on over a rework of a step. The message of the merge gets the line `SE-Blessed-By: person` right behind `SE-Blessed`, for a step alone. Its evidence is the one at the commit of the hand-in before the press.
 
 | ID | Question | Met | ! | Evidence |
 | --- | --- | --- | --- | --- |
@@ -67,8 +69,10 @@ Bottom line: one question about a yes, asked in one place, for steps alone.
 
 - A session that leaves its mark `by: session` out looked like the person. GitHub names the app that wrote a comment for an account (`performed_via_github_app`). All 250 answers in SE were read on 27 December: 130 have neither mark, 96 have both, and 14 have GitHub's mark alone. The other 10 are the tool's.
 - The page writes with a token of the person, which is no app. Somebody who signs in to the page with the token of an app could not bless a step. No such case is known.
-- A yes of the tool that goes on with an earlier one counts as the earlier one: a session's stays a session's.
+- SE's readers found three ways past the first form, and each was true in a test: a session writes a record as the tool that names an earlier press; the tool goes on with a press over a rework; the front matter names another step after the press. All three are closed by one rule: the newest answer must be the person's own, for this very text.
+- A fourth way is closed too: a session can change the person's own comment, and then GitHub names no app. A comment that was changed later does not count. All 130 presses in SE were never changed.
+- What stays open: a session with the person's token can delete a comment, such as a send back, and nothing shows it.
 - SE asked for the line behind every `SE-Blessed`. It stands for a step alone, so the messages of all other issues stay as they are.
-- In a group, the message takes the newest answer of the other issues, not the one behind it. Where that is a yes of the tool that goes on, their lines `SE-Blessed` are missing, as before this change. A step there would not pass in SE, though the person blessed it. That is on the safe side, and a repair would change the messages of other issues too.
+- Not repaired, and no matter of steps: for an ordinary issue the tool takes a record "as the tool" from anybody whose word counts. So a session can let a result in as if the rule had accepted it. It needs an issue of its own.
 
 Bottom line: a step asks whose yes it was, and nothing else changes.

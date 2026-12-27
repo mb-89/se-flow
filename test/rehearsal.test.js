@@ -296,17 +296,19 @@ test('R5.o, R5.w: a step is not merged by a yes that a session wrote, with their
     w.pulls.push('work/5.2');
     w.issues[1].notes.push({ id: 900, body: `Handed in (wait-output).${require('../src/merge.js').headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
     const last = () => w.issues[1].notes.findLast((c) => /se:answer/.test(c.body));
-    for (const make of [(c) => { c.body = `${c.body.replace('"act":"bless"', '"act":"bless","by":"session"')}\n\nThe person said "yes, #1 is good".`; }, (c) => { c.performed_via_github_app = { slug: 'claude' }; }]) {
+    for (const make of [(c) => { c.body = `${c.body.replace('"act":"bless"', '"act":"bless","by":"session"')}\n\nThe person said "yes, #1 is good".`; }, (c) => { c.performed_via_github_app = { slug: 'claude' }; },
+      (c) => { w.issues[1].notes.push({ ...c, id: 5000, performed_via_github_app: { slug: 'claude' }, body: c.body.replace('"act":"bless"', `"act":"bless","by":"tool","stands":${c.id}`) }); },
+      () => { w.issues[1].body = w.issues[1].body.replace('step: 5.2', 'step: gate-6'); }]) {
       await w.answer(1, 'bless');
       make(last());
       await w.look();
       assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'sorted.md'], w.git)], [OUTPUT, ''], w.lines.join('\n'));
-      assert.match(w.issues[1].notes.at(-1).body, /Waits for you: Press Bless yourself if it is good: a session wrote this yes, and a step of the process takes only your own\./);
+      assert.match(w.issues[1].notes.at(-1).body, /Waits for you: Press Bless yourself if it is good: .*(?:takes only your own|its text has changed since your yes)/);
     }
     await w.answer(1, 'bless');
     await w.look();
     assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
-    assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /SE-Issue: \S+#1\nSE-Blessed: person \S+Z\nSE-Blessed-By: person\nSE-Step: 5\.2/);
+    assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /SE-Issue: \S+#1\nSE-Blessed: person \S+Z\nSE-Blessed-By: person\nSE-Step: gate-6/);
   } finally { await w.close(); }
 });
 
