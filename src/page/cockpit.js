@@ -1509,6 +1509,8 @@ function startCockpit() {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
     return [el('p', { class: 'parts-head', text: head.replace(/^\S+ /, '') }), el('ul', { class: 'parts record' }, ...rest.map((x) => el('li', { text: x.replace(/^- /, '') })))];
   }
+  // The text of a cell with its links, such as to a picture of the options.
+  const linked = (text) => String(text || '').replace(/`/g, '').split(/(\[[^\]]+\]\(https:\/\/[^\s)]+\))/).map((x) => { const m = /^\[(.+)\]\((https:.+)\)$/.exec(x); return m ? el('a', { href: m[2], target: '_blank', rel: 'noopener noreferrer', text: m[1] }) : x; });
   // `plain`: in a text that opens for the person, a question says only what they need to answer it.
   function lineDetail(l, repo, plain) {
     const box = el('div', { class: 'detail' });
@@ -1524,8 +1526,8 @@ function startCockpit() {
         box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
         box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
       } else if (l.shape === 'open points' && plain && l.needs === 'decision') {
-        if (l.problem) box.append(el('p', { text: l.problem }));
-        for (const [head, text] of [['You can say:', l.whyNot], ['Bless takes this:', l.proposal]]) box.append(el('p', { class: 'parts-head', text: head }), el('p', { text: (text || '').replace(/`/g, '') }));
+        if (l.problem) box.append(el('p', {}, ...linked(l.problem)));
+        for (const [head, text] of [['You can say:', l.whyNot], ['Bless takes this:', l.proposal]]) box.append(el('p', { class: 'parts-head', text: head }), el('p', {}, ...linked(text)));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
         if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));

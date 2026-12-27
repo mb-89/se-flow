@@ -2206,7 +2206,7 @@ test('T72t a step to do shows on a phone what it asks for, and that it is for th
 // A text that opens for the person (src/template/reader.js): `lists` in place of the points of its Design.
 const OPENING = (name, body) => body.replace('## ' + name + '\n', '## ' + name + '\n\n**What it is.** The log of SE.\n\n**What changes for you.**\n\n- Each error has a number.\n- Not yet: a search; it comes next.\n\n**What you decide.** Your yes counts.\n');
 const TABLE_OF = (name, head, rows) => '### ' + name + '\n\n| ' + head.join(' | ') + ' |\n|' + head.map(() => '---').join('|') + '|\n' + rows.map((r) => '| ' + r.join(' | ') + ' |\n').join('') + '\n';
-const ONE_ASK = TABLE_OF('Open points', ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], [['OP1', 'How long do numbers stay?', 'Today nothing stays.', 'decision', '`a week` or `a year`', 'A week.', '']]);
+const ONE_ASK = TABLE_OF('Open points', ['ID', 'Point', 'Problem', 'Needs', 'Why not you', 'Proposal', 'Disposition'], [['OP1', 'How long do numbers stay?', 'Today nothing stays. [See both](https://example.org/both).', 'decision', '`a week` or `a year`', 'A week.', '']]);
 const ONE_CHOICE = TABLE_OF('Choices', ['ID', 'Choice', 'Instead of', 'Why'], [['CH1', 'Numbers in English', 'In your language', 'The log is English.']]);
 const DESIGN_OF = (lists) => { const cut = WI_BODY.replace('trivial? | no | ! |', 'trivial? | no | |').slice(0, WI_BODY.indexOf('## Implementation')), at = cut.indexOf('### ', cut.indexOf('## Design')); return cut.slice(0, at) + '### For the builder\n\n- One merge, instead of several.\n\n' + lists + 'Bottom line: one table of IDs.\n'; };
 const SMALL = { poll: 60000, viewport: { width: 360, height: 780 }, touch: true };
@@ -2218,8 +2218,9 @@ test('R5.j: a design that opens for the person shows that first at 360 px, then 
   await openItem(page, 1);
   const seen = await inSight(page, 1);
   assert(/^What it is\. The log of SE\. What changes for you\. .*What you decide\. Your yes counts\./.test(seen), 'the opening first: ' + seen);
-  assert(/How long do numbers stay\?.*Today nothing stays\. You can say: a week or a year Bless takes this: A week\./.test(seen), 'the question whole: ' + seen);
+  assert(/How long do numbers stay\?.*Today nothing stays\. See both\. You can say: a week or a year Bless takes this: A week\./.test(seen), 'the question whole: ' + seen);
   assert(seen.includes('Numbers in English') && !/One merge|green|Is it one thing|disposition|`/.test(seen), 'and nothing of the builder: ' + seen);
+  eq(await page.getAttribute('[data-item="1"] .lines a', 'href'), 'https://example.org/both', 'a picture of the options is one tap away');
   eq(await page.$eval('[data-item="1"] .for-builder', (d) => d.open + ' ' + d.querySelectorAll('details.chapter').length), 'false 5', 'the chapters are there, folded');
   eq(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'nothing scrolls to the side');
   assert(await page.isDisabled(rowBless(1)), 'Bless waits for the question');
