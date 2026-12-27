@@ -299,7 +299,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows. Every other
     step waits for the person.
   - The commit that a yes is for is the one of the hand-in before it, or the one that the bot of GitHub named since. A mark
-    of a commit in any other comment counts for nothing, and neither does one in a hand-in that was changed later.
+    of a commit in any other comment counts for nothing, and neither does one in a comment that was changed later, the bot's too.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
   - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the
@@ -407,8 +407,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     changed since. (UC2, UC5)
 
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and
-  `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Blessed-By: person`, or `session` where
-  a session wrote the yes down (o), and `SE-Step: <step>` with the evidence that
+  `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Blessed-By: person` where they
+  pressed for the whole text as it stands, also with `bless: no`, or `session` where a session wrote the yes down (o), and `SE-Step: <step>` with the evidence that
   was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest checkpoint of the step on the branch. So SE reads
   the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines. A squash drops the commits of
   the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output`

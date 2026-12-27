@@ -154,8 +154,8 @@ const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !c
 // of the tool that names it, as where its words are settled: no send back, and no hand-in. The press is for the whole text of today, its front matter too, for that says which step it is.
 // Every other issue, and a step that needs no bless, has none of this. A comment that was changed later counts for nothing: a session can change the person's own.
 const ownStep = (card) => steps.isStep(card.body) && !steps.needsNoBless(card.body);
-function notOwn(card) {
-  if (!ownStep(card)) return '';
+const notOwn = (card) => (ownStep(card) ? notPressed(card) : '');
+function notPressed(card) {
   const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad), last = said[said.length - 1];
   if (!last || !saysYes(last)) return '';
   const only = 'and a step of the process takes only your own';
@@ -165,7 +165,8 @@ function notOwn(card) {
   if (press.c.updated_at && press.c.updated_at !== press.c.created_at) return 'the comment of this yes was changed after it was written';
   if (all.slice(all.indexOf(press.c) + 1).some(answers.handedIn)) return 'it was handed in again since your yes';
   // A session can change a comment: the hand-in that they read, or a send back that they wrote after their yes, which then is none any more.
-  if (all.some((c) => !byBot(c) && changed(c) && c.updated_at > press.c.created_at)) return 'a comment here was changed since your yes';
+  // The gate alone changes a comment of its own (src/node/act.js).
+  if (all.some((c) => changed(c) && c.updated_at > press.c.created_at && !(byBot(c) && String(c.body).startsWith('Template check:')))) return 'a comment here was changed since your yes';
   return bless.fits(card.body, { body_sha256: press.body_sha256 }) ? '' : 'its text has changed since your yes';
 }
 
@@ -180,10 +181,10 @@ const HEAD = new RegExp(`<!-- ${MARK} \\{"sha":"([0-9a-f]{40})"\\} --` + '>');
 // The runner's report names the branch and the start of the commit, after the words of the agent.
 const REPORTED = /Branch `[^`\n]+` at `([0-9a-f]{7,40})`/g;
 
-// Whether a comment may say which commit waits: a hand-in, as it was written, or a word of the bot of GitHub, such as the question that names where the branch is now. A session writes
-// with the person's token, so its mark in any other comment, or one that it put in later, would bring work under their yes that they never saw.
+// Whether a comment may say which commit waits: a hand-in, or a word of the bot of GitHub, such as the question that names where the branch is now, each as it was written. A session writes
+// with the person's token, and may change each comment, the bot's too. So its mark in any other comment, or one that it put in later, would bring work under their yes that they never saw.
 const changed = (c) => !!c.updated_at && c.updated_at !== c.created_at;
-const saysHead = (c) => answers.trusted(c) && (byBot(c) || (answers.handedIn(c) && !changed(c)));
+const saysHead = (c) => answers.trusted(c) && !changed(c) && (byBot(c) || answers.handedIn(c));
 
 // The commit the newest yes to the output was for, or its first letters; '' where nothing names it. A yes of the tool that a session wrote, and that names an earlier one, is for the
 // commit of that one: it only says that it stands. One that the bot wrote may go on over a join.
@@ -393,4 +394,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { ownStep, notOwn, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { ownStep, notOwn, notPressed, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
