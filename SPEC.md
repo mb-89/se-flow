@@ -301,6 +301,27 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     step waits for the person.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
+  - A reader (the setting `judgement`: `off`, `on`, or paths and groups as in `by_rule`; it starts as `off`, and then
+    every sentence here holds as if this point were not there). With it on, a result waits for the person only where
+    they have something to decide, or would notice what they never read. A second agent reads each result that they may
+    see and whose design they blessed (`look`): `nothing` (it is what they said yes to) lets it in, `seen` asks them
+    that one point, and `fix` gives it to a worker. In doubt, and in a matter of taste, it is `seen`. The word is for
+    one text and one commit, comes from no worker of the issue, stands in the name of the tool and is never a yes of the
+    person. A `nothing` without the list of what changed is refused. The setting counts only as it stands on the base
+    branch; no variable sets it, and `by_rule: off` switches it off too.
+  - Always the person's, whatever a reader or a setting says: a result that they would notice and of which they read
+    neither the design nor the result; a result whose design only a session let start; a change of the flow's settings,
+    `.claude/`, `.flow/` or the workflows; a release (`kind: release`); provisional work; and what is theirs above. One
+    that they sent back holds its whole group for them until it is done. The words of a yes that a session entered
+    count only where the reader finds them to be about this issue.
+  - With a reader, nothing red asks the person. A check that is not green, a text that is no row or a hand-in that does
+    not fit its branch goes to a worker, after two reworks to a stronger one, and then to the integrator (`round`, in
+    `released`; `again` has it tried once more). What only a click in GitHub can do is said once for the project. A yes
+    that does not count is no question: the result is judged as one with none.
+  - A known fault. With a reader, any agent that finds a fault in a result that waits says so with its evidence (`look`
+    with `fix`): it goes back to a worker in the name of the tool. A yes that came meanwhile does not put it in, and may
+    stand for what comes back. No `nothing` takes a fault away. The second fault goes to the integrator.
+  - The list in the cockpit says in one folded line on top what went in without the person since yesterday.
   - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the
     person with the reason. A row that ends with `In the way: <why>` goes to the person at once, for a worker could do
     no more. What is `Missing:` alone is no reason, and neither is the text of the template. At most `max_workers`
@@ -328,7 +349,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     with one sentence. A bless there runs a red check once more, and gives a conflict to a worker once more. Only an
     answer of the person starts the count again; a plain comment does not. The yes stands where the rework changed
     nothing that the person sees, no Design, and no row of Choices, Deviations or Open points; else the tool asks
-    again and names what changed. A conflict over which the yes stood counts no rework; a red check does. Provisional
+    again and names what changed. With `judgement` on a second agent reads that first, and only its question asks them.
+    A conflict over which the yes stood counts no rework; a red check does. Provisional
     work always asks again. So does work that stands on the shared branch (z).
   - A yes ends only with a reason. Where the check that sent an output back is green in a later attempt, and neither
     the text nor the branch has changed since the yes, `round` takes that send-back back. A yes with changes stands
@@ -341,7 +363,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     built again. Its output waits for the yes of the person. After a yes the integrator closes with a proof (`close`).
     Words prove little: a commit that names the card counts only where it changes a file of the card, and what the
     card added is still in the base or was taken out on purpose.
-- p. An output that went back to a worker after its yes needs a second one only where the first does not stand (o).
+- p. An output that went back to a worker after its yes needs a second one only where the first does not stand (o). With
+  `judgement` on the measure is the one of a new result: lost rows and red checks go to a worker, what changed goes to a
+  second agent, and only a question, a setting or a lock goes to the person.
   While the merge has not looked yet, nobody is asked; then `round` names the card with the sentence of the tool, or
   with why it went back, what the worker did since, and each deviation. `round` names each card that stands still,
   with one sentence that says what sets it going again. The page does not show it. (UC6)
@@ -457,11 +481,14 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - Every other new design gets the second look (`design_look`): first as the person, from the opening, the questions and
     the choices alone, who must be able to say what they decide and what changes for them; then for fit and gaps. A gap goes back once; then the
     remark stands on the issue, and the person decides. They may answer before the look. A design that says `noticed:
-    nothing` and still waits is named with the reason. The build is judged as every other (o). (UC4, UC5, UC7)
+    nothing` and still waits is named with the reason. The build is judged as every other (o). `judgement` changes
+    nothing for designs: each one that the person would notice comes to them first. (UC4, UC5, UC7)
 - ab. The person keeps the brake. `retro` counts what went in by the rule and names each case that the person changed
   afterwards (sent back, reopened, or corrected by a card that says so with `corrects`), with the kind of decision;
   and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off
-  or narrows it by path or group, for designs and builds, from the next round on. (UC5)
+  or narrows it by path or group, for designs and builds, from the next round on. With `judgement` it also counts the
+  words of the readers and the yeses that stood over a join, names each such result that the person changed, and shows
+  three `nothing` by chance in full. (UC5)
 - ac. A release is written from Git. Where the build of a card changes something a person sees (`visible`, as in o),
   the message of its merge ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`,
   for a merge commit and a squash alike. Another build has none. It stands in the last paragraph with the other

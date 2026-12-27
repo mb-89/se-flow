@@ -143,3 +143,16 @@ test('R5.ab: the retro counts what went in by the rule, and names what the perso
   comments[5].body = comments[5].body.replace('"act":"send-back"', '"act":"send-back","by":"session"');
   assert.strictEqual((await count(api, 'o/r', { now: Date.parse('2026-12-22T12:00:00Z') })).changed[0].how, 'sent back, entered by a session for you,', 'not a word that they gave themselves');
 });
+
+test('R5.ab: the retro counts what the readers of results said, also a yes that stood over a join, names what the person changed, and shows three by chance in full', async () => {
+  const note = (n, card_, body, login = 'person') => ({ ...at(n), issue_url: `https://api.github.com/repos/o/r/issues/${card_}`, body, user: { login }, author_association: login === 'person' ? 'OWNER' : 'NONE' });
+  const pass = (n, c, more) => note(n, c, bless.record({ tab: 'output', act: 'bless', by: 'tool', body: 'x', text: 'ok', ...more }), 'github-actions[bot]');
+  const word = (n, c, found) => note(n, c, answers.marked(rule.lookRecord({ by: 'session:r', body: 'x', head: 'a'.repeat(40), found, evidence: `Read number ${c}.`, changed: `f${c}.md: one line` })));
+  const comments = [...[1, 2, 3, 4].map((c) => word(1, c, 'nothing')), word(1, 5, 'seen'), word(1, 6, 'fix'), ...[1, 2, 3].map((c) => pass(2, c, { reader: 'session:r' })), pass(2, 4, { reader: 'session:r', stands: 9 }), pass(2, 7, { stands: 9 }), pass(2, 8),
+    note(4, 2, bless.record({ tab: 'output', act: 'send-back', body: 'x', text: 'not so' })), note(4, 7, bless.record({ tab: 'output', act: 'send-back', body: 'x', text: 'not so' }))];
+  const r = await count(async (m, p) => (/comments\?/.test(p) ? comments : []), 'o/r', { now: Date.parse('2026-12-22T12:00:00Z'), random: () => 0 });
+  assert.deepStrictEqual([r.builds, r.read, r.stood, r.words], [1, 4, 1, { nothing: 4, seen: 1, fix: 1 }]);
+  assert.deepStrictEqual(r.changed.map((c) => c.card), [2, 7]);
+  assert.deepStrictEqual(r.shown.map((x) => x.card), [1, 2, 3]);
+  assert.match(r.shown[0].text, /^\*\*A second agent read the result\*\*[\s\S]*Read number 1\.[\s\S]*f1\.md: one line$/);
+});

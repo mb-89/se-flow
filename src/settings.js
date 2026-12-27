@@ -65,7 +65,7 @@ const LISTS = ['runner_check_jobs', 'contracts', 'shared_files'];
 // The settings that take one of two words, and those that take a word, or paths and groups (src/design-rule.js `narrowed`). A path has a
 // slash, a star or a dot: a bare word is a slip.
 const SWITCHES = ['merge', 'design_look', 'red_tests', 'batch', 'bless_frees', 'voice'];
-const NARROWED = ['by_rule', 'provisional'];
+const NARROWED = ['by_rule', 'judgement', 'provisional'];
 function check(id, value, dflt) {
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {

@@ -10,11 +10,11 @@ const MARK = 'flow:claim';
 const mark = (owner) => (owner ? `\n\n<!-- ${MARK} ${JSON.stringify({ owner })} --` + '>' : '');
 
 const isClaim = (c) => /^Claimed by /.test(c.body || '');
-// The owner of a card's newest claim, from its comments. A claim comment with no mark that names its run by the run's
+// The owners of a card's claims, from its comments, oldest first. A claim comment with no mark that names its run by the run's
 // address counts too.
-function ownerOf(comments) {
-  const c = (comments || []).filter((x) => trusted(x) && isClaim(x)).pop();
-  if (!c) return '';
+const ownersOf = (comments) => (comments || []).filter((x) => trusted(x) && isClaim(x)).map(namedIn);
+const ownerOf = (comments) => ownersOf(comments).pop() || '';
+function namedIn(c) {
   const m = new RegExp(`<!-- ${MARK} (\\{.*?\\}) --` + '>').exec(c.body);
   if (m) try { return String(JSON.parse(m[1]).owner || ''); } catch (e) { return ''; }
   const run = /\/actions\/runs\/(\d+)/.exec(c.body);
@@ -27,4 +27,4 @@ function runOf(owner) {
   return m && { id: m[1], attempt: m[2] ? Number(m[2]) : null };
 }
 
-module.exports = { mark, isClaim, ownerOf, runOf };
+module.exports = { mark, isClaim, ownerOf, ownersOf, runOf };

@@ -284,6 +284,38 @@ package flow
 	settings: [...{id: string, value: _, source: string, does: string}]
 }
 
+// `look <card> --json`: what a second agent reads. A design; or, where the setting judgement is on, a finished result, which has `head`, the commit it is.
+#LookAsk: {
+	number: int
+	title:  string
+	comments: [...{...}]
+	visible: string
+	ask:     string
+	then:    string
+	{reads: string, design: string} | {head: string, base: string, branch: string, result: string}
+}
+// `look <card> --found ... --json`: the word that was written. `head` for a finished result alone.
+#LookSaid: {number: int, found: "nothing" | "seen" | "fix", by: string, dry: bool, head?: string}
+
+// `retro --json`: what went in without the person, and what they changed of it afterwards.
+#Retro: {
+	repo:      string
+	by_rule:   string
+	judgement: string
+	days:      number
+	designs:   int
+	builds:    int
+	// The results that went in because a second agent read them, and the yeses of the person that stood over a join.
+	read:  int
+	stood: int
+	// What the readers of results found, and three of their `nothing` by chance, in full.
+	words: {nothing: int, seen: int, fix: int}
+	shown: [...{card: int, by: string, text: string}]
+	// How often a second agent sent a design back to a worker.
+	fixes: int
+	changed: [...{card: int, went: "design" | "build", how: string, kind: string, at: string}]
+}
+
 // `check <file|-> --json`: one card, or a list for a list of issues.
 #CheckOne: {number: int | null, title: string | null, problems: [...string], warnings?: [...string]}
 #Check: #CheckOne | [...#CheckOne]

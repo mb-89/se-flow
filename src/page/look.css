@@ -104,6 +104,8 @@ button.dictate { border-radius: 50%; color: var(--muted); }
 :is(.ticket, .reply) .stacked tbody tr:hover > td { background: none; }
 
 /* List */
+#without-you { margin-bottom: var(--space-2); color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+#without-you > details > summary { cursor: pointer; padding-block: var(--space-2); }
 #queues { --tint: var(--raised); background: var(--surface); border: var(--hair) solid var(--edge); border-radius: var(--round-control); }
 .list-head { background: var(--surface); border-bottom-color: var(--edge); border-radius: var(--round-control) var(--round-control) 0 0; color: var(--muted); }
 .list-col { font-size: var(--text-sm); }
