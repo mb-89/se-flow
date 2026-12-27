@@ -416,3 +416,23 @@ test('R5.o: judgement on: what only a click in GitHub can do is said once, asks 
   await w.look();
   assert.ok(w.into());
 });
+
+test('R5.p: judgement on: after a join by hand a second agent reads what changed, and the yes of the person stands with its word', async () => {
+  const w = await read58({ post: (b) => [rec('output', 'bless', b), says(BOT, bless.record({ tab: 'output', act: 'send-back', by: 'tool', body: b, text: 'It conflicts.', rows: bless.rowsOf(b), conflict: true }))] });
+  git(w.tree, 'checkout', '-q', 'work/ER1.4');
+  fs.writeFileSync(path.join(w.tree, SHOWN), 'package cli\n\nfunc B() int { return 3 }\n');
+  git(w.tree, 'commit', '-qam', 'join main'); git(w.tree, 'push', '-q', 'origin', 'work/ER1.4');
+  const tip = git(w.tree, 'rev-parse', 'HEAD');
+  git(w.tree, 'checkout', '-q', 'main');
+  w.comments.push(says(OWNER, `Handed in (wait-output).${merge.headMark(tip)}`));
+  const n = w.comments.length;
+  assert.match(await w.look(), /#7: a second agent reads it first: the join with main changed .*line\.go.* by hand, and you may see that/);
+  assert.deepStrictEqual([w.into(), w.comments.length], [false, n], 'nobody is asked');
+  w.word('nothing', 'The join takes the number of main.', 'session:worker', tip);
+  assert.match(await w.look(), /a second agent reads it first/, 'the word of its own worker counts for nothing');
+  w.word('nothing', 'The join takes the number of main.', 'session:reader', tip);
+  const said = await w.look();
+  assert.ok(w.into(), said);
+  assert.ok(w.comments.some((c) => /Your yes stands: .*A second agent \(session:reader\) read what changed/.test(c.body)));
+  assert.match(w.puts[0].commit_message, /blessed by the person; a second agent \(session:reader\) read what changed since/);
+});
