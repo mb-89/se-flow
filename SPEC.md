@@ -622,7 +622,13 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   file that it uses. Only what stands at the top of the file is a helper. A parameter, a variable inside a function, a key, a
   property, a text and a comment are no use of one.
 - b. run every test only in a release: on the branch `release`, or on the tag of a release. Elsewhere it refuses the ask.
-- c. name each test that did not run, with its reason, and each changed file that no test is proven to reach.
+- c. name each test that did not run, with its reason, and each changed file that no test is proven to reach. Of the page's
+  cases that it chose it says why, equal reasons together.
+- d. start nothing where the choice holds more than a set share of the page's cases: a wrong choice then costs no time. It
+  says how many, why each was chosen, how to see them all, and how to run single ones, and it ends as a failure. Only the
+  run of every test in a release (b) is free of this.
+- e. run single cases of the page's tests by a part of their name, also where the change does not reach them. It says first
+  which ones start. The share of (d) holds here too. It refuses an empty name, and one that fits no case.
 
 ## 4. Out of scope for the first version
 

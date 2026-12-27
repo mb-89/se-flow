@@ -42,7 +42,7 @@ test("two: counts", () => { open(); return twice(B); });
 for (const how of ['up', 'down']) {
   test(\`three: goes \${how}\` + ' now', () => { twice(1); });
 }
-
+${Array.from({ length: 27 }, (_, k) => `test('filler ${k + 1}', () => {});`).join('\n')}
 for (const t of tests) nodeTest('page: ' + t.name, () => { fs.appendFileSync(process.env.RAN, t.name.split(':')[0] + '\\n'); t.fn(); });
 `;
 
@@ -140,7 +140,7 @@ test('R10.a, R10.c: of the page\'s tests the cases run that the change reaches; 
   write(root, { 'src/page/p.js': '\n' });
   const p = start(root);
   assert.deepStrictEqual([p.code, p.ran], [0, []], p.said);
-  says(p, `2 not run: ${UNPROVEN}\n  test/page/run.cjs (2 of 3 cases), test/run.test.js\n`);
+  says(p, `2 not run: ${UNPROVEN}\n  test/page/run.cjs (2 of 30 cases), test/run.test.js\n`);
   says(p, '1 changed file that no test is proven to reach: src/page/p.js\n');
   write(root, { 'src/b.js': 'module.exports = 5;\n' });
   assert.deepStrictEqual(start(root).ran, ['b', 'two'], 'a case that uses what the changed file gives');
@@ -148,7 +148,6 @@ test('R10.a, R10.c: of the page\'s tests the cases run that the change reaches; 
   const changed = (from, to) => { write(root, { 'test/page/run.cjs': PAGE.replace(from, to) }); return start(root).ran; };
   assert.deepStrictEqual(changed('open(); });', 'open(); open(); });'), ['one'], 'a changed case');
   assert.deepStrictEqual(changed('n * 2', 'n + n'), ['three', 'three', 'two'], 'a changed helper: the cases that use it, and each one of a loop');
-  assert.deepStrictEqual(changed("'page: '", "'the page: '"), ['one', 'three', 'three', 'two'], 'a part without a name belongs to every case');
 });
 
 // The cases that a change of the page's test file from `was` to `now` chooses, by their names.
@@ -297,6 +296,73 @@ test('R10.c: --list names each test and each case, and runs none', () => {
   assert.deepStrictEqual([r.code, r.ran], [0, []], r.said);
   says(r, '  test/page/run.cjs: two: counts\n');
   says(r, '  test/page/run.cjs: one: opens, it\'s (all)\n');
+});
+
+test('R10.d: a choice of more than a set share of the page\'s cases starts nothing, also no other test, and says why, how to see them and how to run single ones', () => {
+  const root = project({ 'test/page/run.cjs': PAGE });
+  const uses = (n) => { let k = 0; return PAGE.replace('n * 2', 'n + n').replace(/=> \{\}\);/g, (x) => (k++ < n ? '=> { twice(1); });' : x)); };
+  write(root, { 'test/page/run.cjs': uses(1) });
+  const most = start(root);
+  assert.deepStrictEqual([most.code, most.ran], [0, ['filler 1', 'three', 'three', 'two']], `3 of 30 are a tenth: ${most.said}`);
+  says(most, '  3 cases: it uses twice, which changed\n  1 case: its own text changed\n');
+  write(root, { 'test/page/run.cjs': uses(2), 'src/a.js': '\n' });
+  const r = start(root);
+  assert.deepStrictEqual([r.code, r.ran], [1, []], r.said);
+  says(r, '2 of 5 test files chosen (');
+  says(r, 'tests: nothing was started: 4 of 30 page cases would start. Why they were chosen; one case can have more than one reason:\n  4 cases: it uses twice, which changed\n  2 cases: its own text changed\nexpected at most 3 in one run (10 %); remedy:\n');
+  says(r, '  node run-tests.js --list ');
+  says(r, '  node run-tests.js --case "part of its name" ');
+  says(r, '  node run-tests.js test/a.test.js   runs the other tests');
+  assert.deepStrictEqual(start(root, ['test/a.test.js']).ran, ['a'], 'the way that it names');
+  const list = start(root, ['--list']);
+  assert.deepStrictEqual([list.code, list.ran], [0, []], '--list says it, and is no failure');
+  says(list, '  test/page/run.cjs: filler 2\n');
+  says(list, 'Without --list nothing would start: 4 of 30 page cases would start; expected at most 3 in one run (10 %).');
+  write(root, { 'test/page/run.cjs': PAGE.replace("'page: '", "'the page: '") });
+  const every = start(root);
+  assert.deepStrictEqual([every.code, every.ran], [1, []], 'a part without a name belongs to every case');
+  assert.match(every.said, /30 cases: line \d+ belongs to every case, and changed/);
+});
+
+test('R10.d: the count is of what starts by the names: a case whose whole name is a variable would start each one', () => {
+  const page = PAGE.replace('\nfor (const how', "\nfor (const name of ['x', 'y']) test(name, () => {});\nfor (const how");
+  const root = project({ 'test/page/run.cjs': page });
+  write(root, { 'test/page/run.cjs': page.replace("test(name, () => {});", 'test(name, () => { open(); });') });
+  const r = start(root);
+  assert.deepStrictEqual([r.code, r.ran], [1, []], r.said);
+  says(r, '31 of 31 page cases would start');
+});
+
+test('R10.d: a release is the only exception, and only where every test is asked for', () => {
+  const root = project({ 'test/page/run.cjs': PAGE });
+  sh(root, 'checkout', '-q', '-b', 'release');
+  assert.strictEqual(start(root, ['--every', 'test/page/run.cjs']).ran.length, 31);
+  write(root, { 'test/page/run.cjs': PAGE.replace("'page: '", "'the page: '") });
+  for (const args of [[], ['--case', 'filler']]) { const r = start(root, args); assert.deepStrictEqual([r.code, r.ran], [1, []], r.said); }
+});
+
+test('R10.e: --case runs the cases that it names, touched or not, says first which, and falls under the same share', () => {
+  const root = project({ 'test/page/run.cjs': PAGE });
+  const r = start(root, ['--case', "opens, it's (all)"]);
+  assert.deepStrictEqual([r.code, r.ran], [0, ['one']], r.said);
+  assert.ok(r.said.startsWith("1 case of 30 in test/page/run.cjs by name, touched or not; one in a loop counts once:\n  one: opens, it's (all)\n"), r.said);
+  assert.deepStrictEqual(start(root, ['--case=two', '--case', 'one:']).ran, ['one', 'two'], 'more than one');
+  assert.deepStrictEqual(start(root, ['--case', 'page: three: goes up now']).ran, ['three', 'three'], 'a whole name as a run shows it: the loop of this case');
+  const list = start(root, ['--list', '--case', 'two']);
+  assert.deepStrictEqual([list.code, list.ran], [0, []]);
+  says(list, '  two: counts\n');
+  const many = start(root, ['--case', 'filler']);
+  assert.deepStrictEqual([many.code, many.ran], [1, []], many.said);
+  says(many, 'nothing was started: 27 of 30 page cases would start');
+  says(many, '  27 cases: you named it\n');
+  const refused = (args, what) => { const x = start(root, args); assert.deepStrictEqual([x.code, x.ran], [1, []], x.said); assert.match(x.said, what); };
+  refused(['--case', ''], /--case has no name; expected .*; remedy: .*--list/);
+  refused(['--case', ' '], /--case has no name/);
+  refused(['--case='], /--case has no name/);
+  refused(['--case'], /--case has no name/);
+  refused(['--case', 'two', '--case', 'nope'], /--case "nope" fits no case; expected .*; remedy: .*--list/);
+  refused(['--case', 'two', 'test/a.test.js'], /--case stands beside test\/a\.test\.js; expected .*; remedy: /);
+  refused(['--case', 'two', '--every'], /--case stands beside --every; expected .*; remedy: /);
 });
 
 test('R10.b: every test runs only in a release, on its branch or its tag; elsewhere the ask is refused, with cause, expectation and remedy', () => {

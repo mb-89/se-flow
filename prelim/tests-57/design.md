@@ -6,7 +6,7 @@ This is a draft for the person. Nothing here is blessed. The build on this branc
 
 | ID | Question | Met | ! | Evidence |
 | --- | --- | --- | --- | --- |
-| D1 | Are all interfaces named? | yes | | `npm test [-- <file or folder>]`, `node run-tests.js --list`, `node run-tests.js --every`, the variable `FLOW_TESTS_BASE`. Inside: `changeOf`, `releaseOf` and `select` of `touched.js` |
+| D1 | Are all interfaces named? | yes | | `npm test [-- <file or folder>]`, `node run-tests.js --case "<part of a name>"`, `node run-tests.js --list`, `node run-tests.js --every`, the variable `FLOW_TESTS_BASE`. Inside: `changeOf`, `releaseOf`, `select` and `named` of `touched.js`; `read` and `bound` of `names.js` |
 | D2 | Does it change a contract? | yes | | no: `contract/flow.cue` stays as it is |
 | D3 | Which traps could sink the implementation? | partly | ! | Met: a deleted source, a push to main, a shallow clone, a start of node with no file (it would run every test). Missing: a change of the page goes nearly untested into main (OP1) |
 | D4 | Will the implementation be trivial? | no | | all sources end in one file |
@@ -26,6 +26,60 @@ stands in the log with its reason. Each changed file that no test is proven to r
 
 The page's tests are one file with 364 cases. There each case is tied by itself: by its own text, and by the helpers and files
 that it uses. So a change of one case runs that case and not 8 minutes of others.
+
+### Which names a case uses
+
+**What went wrong.** A helper got a parameter with a default, `f = null`. The runner searched the text with patterns. It took `f` for a name of the
+file, and `f` stands nearly everywhere. So it chose all 339 cases and started them.
+
+**Now** `names.js` reads the words, the brackets and the scopes. Only what stands at the top of the file is a name of it. A use counts only where no
+inner name hides it. With that helper the choice is the 6 cases that use it. (339 and 340 count the same file: the second case of a loop was not seen before.)
+
+Taken wrongly for a name of the file, or for a use of one:
+
+- a parameter with a default, taken apart, or after `...`; a variable of a function, a loop or a catch; a function in a function
+- a key, a method, a member of a class, a label, the own name of a function
+- a word in a text, a comment or a pattern; the key of what is taken apart
+
+Missed, though it was a real use or a real change:
+
+- the second case in a loop; a helper after `...`; the second statement of a line
+- a helper that the change took away; a part of every case that it took away
+
+A comment and a space are no change any more. For whole files, `require` and `path.join` in a comment or a text count no more. On the last 20 commits this
+changes no choice of a whole file.
+
+**How sure.** On the 297 script files of se-flow, and on 962 files of other packages, `names.js` finds the same names and the same uses as the parser inside node. That
+was a check by hand and is no test, for node does not offer its parser. A file that `names.js` cannot read is refused with its line.
+
+**What stays rough:**
+
+- Two names in one statement, `const A = 1, B = 2;`, are one part. A change of `A` runs the users of `B` too.
+- A function that runs in the browser, `page.evaluate(() => open())`, may mean the `open` of the browser. The runner takes it for the helper `open`.
+- A folder with a variable, `path.join(DIR, f)`, still names each file of it that stands in quotes anywhere in the test file.
+
+### The brake
+
+The runner prints its choice first. Where more than a tenth of the page's cases would start, it starts nothing, also no other test. It ends as a failure, and says how
+many, why, and the ways on. It counts what node would start by the names, not only what it chose. A case in a loop counts once.
+
+- `--list` shows the whole choice, and says that a run would be refused.
+- `--case "<part of a name>"` runs single cases, touched or not. Before, workers called `run()` of `run-tests.js` for this. That call still goes round the brake: a test
+  needs it, and `CLAUDE.md` forbids it.
+- The refusal gives the command that runs the other tests that the change reaches.
+- Only `--every` in a release is free of it. The share stands in `run-tests.js`, as `MOST`.
+
+What the last 20 commits of main would have hit (c5176f3 back to ea7735e, each against the one before):
+
+| Page cases chosen | Commits | At a tenth |
+| --- | --- | --- |
+| 0 to 6 | 13 | run |
+| 10 of 340 (3 %) | 1: c5176f3 | runs |
+| 31 of 328 (9 %) | 1: f1d2e83, for `answers.js` and `card.js` | runs |
+| all, 315 to 333 | 5: 907e6a3, f87227b, 7f72c71, 204ba9f, ea7735e | nothing starts |
+
+Before, 7 of the 20 chose all of them: c5176f3 and f1d2e83 did so by mistake. The other 5 are true by the rule: they change `flow.json`, or the fake GitHub, which every
+case loads. There the brake makes the worker choose by hand (OP11).
 
 ### What cannot be tied
 
@@ -78,6 +132,8 @@ The times are the sums over the tests, from GitHub's check of 552c821 on 27 Dece
 | C1 | What a test reaches is read from the test at each run | a list by hand | A list grows old, and nobody sees it |
 | C2 | A run of `flow.html` alone is no proof | it reaches every source | That would run the battery at each change |
 | C3 | The page's tests are tied by case | by file | By file, one changed helper module runs all 364 |
+| C5 | Names are read by scope, with a small reader of our own | patterns; the parser inside node; a library | Patterns took parameters for names. Node does not offer its parser. se-flow takes no dependency |
+| C6 | Too large a choice is a failure | a warning; run the first tenth | A warning is not read before the start. A part of the choice would look green |
 | C4 | The start on Windows and the examples of the contract always run | they follow the rule too | They are no test files, and take 31 s and 2 s |
 
 ### The modules of the page (OP1): a provisional design, nothing of it is built
@@ -229,6 +285,7 @@ cases (opens with no network); R5.x Answer opens MVP; R5.t whatever moves the pa
 | OP8 | How a drawing is tested alone: `Chromium with this module only` \| `a small DOM made for the tests` \| `only the decisions` | node has no DOM, and se-flow takes no dependency | person | It sets how fast and how true these tests are | `Chromium with this module only`. The test loads the module with `require()` too, so the reach is proven. How long it takes is not measured | |
 | OP9 | How the parts are collected: `the build collects a folder` \| `a list with one line each` | A list is a file that everybody touches | person | It is your rule for the structure | `the build collects a folder`: a new part is a new file, and no other file changes. The build puts every file of `src/` into flow.html already, so the browser needs no more than a module that the build writes, with the parts by name. The cost is in node: a test that loads the sources has no such module, for it is made by the build, and the page may not read a folder. So the test of one part loads that part, and only what starts all parts loads the collected ones. A file that is put into the folder by mistake is in the page at once. Not tried yet; Bless alone needs neither | |
 | OP10 | What guards a cut until the release: `all page cases before the merge of each cut` \| `only the new test` | A cut touches `cockpit.js`, and the rule runs 3 page cases for it | person | Only you ask for a full run, about 8 minutes each | `all page cases before the merge of each cut`. It is an exception to your rule, for these issues only | |
+| OP11 | Which share of the page's cases may start in one run: `a tenth` \| `a twentieth` \| `a third` | You want no run of all page cases outside a release. The cases take about 1.3 s each, so a tenth is about 45 s. In the last 20 commits no choice lies between 9 % and all: a tenth and a third stop the same 5 commits, a twentieth stops f1d2e83 too | person | It sets how long a worker may wait, and how often one must choose by hand | `a tenth`. It is built so, and it is one value | |
 
 Bottom line: the runner keeps your rule. A change of the page is hardly tested before a release, and stays so until its part is a module with its own test. Bless is
 the first, in three issues.

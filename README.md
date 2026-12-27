@@ -154,4 +154,4 @@ command. It installs Node when it is missing.
 - [CLAUDE.md](CLAUDE.md): the rules for agents that work here.
 - [contract/](contract/): what flow.html guarantees (`flow.cue`), its examples and its consumers.
 
-Build and test: `npm test` builds `flow.html` and runs the tests that your change reaches. Every test runs in a release.
+Build and test: `npm test` builds `flow.html` and runs the tests that your change reaches. `npm test -- --case "part of its name"` runs single cases of the page's tests. Every test runs in a release.
