@@ -184,6 +184,20 @@ function handedHead(comments) {
 const UNTESTED = 'waits for its test';
 // The record of a test, at the head of its comment: what stands further down may be words of the test. Nothing in it can end the mark.
 const testMark = (r) => `<!-- flow:tested ${JSON.stringify(r).replace(/[<>]/g, (x) => `\\u00${x.charCodeAt(0).toString(16)}`)} --` + '>\n';
+// What a run of the test proves: { green, ran, passed, failed, not_run, why, none }. An exit of 0 alone proves nothing, for a command that chose no test ends
+// so too. `result`: the counts that the command wrote, as text. `none`: why it is no result, neither green nor red. `why`: the command's own words on
+// why no test uses the change; only with them nothing that ran is green.
+function proves(code, result) {
+  const none = (text, more = {}) => ({ ...more, green: null, none: text });
+  let r;
+  try { r = JSON.parse(result); } catch (e) { r = null; }
+  if (!r || typeof r !== 'object') return none('it gave no counts of its tests (FLOW_RESULT)');
+  const { ran, passed, failed, not_run } = r, n = { ran, passed, failed, not_run };
+  if (!Object.values(n).every((x) => Number.isSafeInteger(x) && x >= 0) || passed + failed !== ran) return none('its counts do not fit each other');
+  const why = typeof r.why === 'string' ? r.why.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  if (!ran && (code !== 0 || !why)) return none(code === 0 ? 'nothing ran, and it does not say why' : 'nothing ran', n);
+  return { ...n, ...(ran ? {} : { why }), green: code === 0 && !failed };
+}
 const TESTED = new RegExp('^<!-- flow:tested (\\{[^\\n]*\\}) --' + '>\\n');
 function tests(comments) {
   return (comments || []).filter(answers.trusted).flatMap((c) => {
@@ -197,8 +211,10 @@ function tests(comments) {
 function testOf(comments, { base, tree = '', command, name = 'the base' }) {
   const said = tests(comments).filter((r) => r.command === command && r.base === base && (!tree || r.tree === tree)).pop();
   const yes = answers.newest(comments);
+  const at = `${name} at ${base.slice(0, 7)}`;
+  if (said && said.none) return { green: null, why: `its test with ${at} has no result: ${String(said.none).slice(0, 100)}` };
   if (said && (said.green === true || !yes || comments.indexOf(said.c) > comments.indexOf(yes.c))) return { green: said.green === true, record: said };
-  const last = tests(comments).pop(), at = `${name} at ${base.slice(0, 7)}`;
+  const last = tests(comments).pop();
   const but = said ? 'its newest test is red, and from before the newest yes' : !last ? '' : last.command !== command ? 'its newest test was of another command' : last.base !== base ? `its newest test was with ${name} at ${String(last.base).slice(0, 7)}` : 'its branch has changed since its newest test';
   return { green: null, why: `nobody has run the test of the setting merge_test on it with ${at}${but ? ` (${but})` : ''}` };
 }
@@ -349,4 +365,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
