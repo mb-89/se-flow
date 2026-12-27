@@ -354,10 +354,10 @@ async function one(ctx, n, blocked = false) {
       if (ctx.dryRun) return false;
       await act(ctx, card, 'pass', { ...o, text, reader: got.reader.by });
     } else {
-    const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${WHOSE[got.design] || 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
-    if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: ${why} (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
-    await act(ctx, card, 'pass', { ...o, text });
-    say(`#${n}: accepted by the rule: ${why}.`);
+      const text = `Accepted by the rule: ${why}. ${got.design === 'step' ? 'Its' : `${WHOSE[got.design] || 'The person blessed its design'}, its`} checks are green, and it changes only these files:\n\n${some(names)}${mine}\n\nIt goes into \`${base}\` once the check is green on the merge. To stop it, send it back.`;
+      if (ctx.dryRun) { say(`#${n}: would be accepted by the rule: ${why} (${files.map((f) => plain(f.file)).join(', ')}).`); return false; }
+      await act(ctx, card, 'pass', { ...o, text });
+      say(`#${n}: accepted by the rule: ${why}.`);
     }
     card = await read(ctx, n);
   }
@@ -804,7 +804,7 @@ async function start({ gh, repo, ref, settings, say, dryRun, mine = null, ended 
     }
     const r = dryRun ? null : await gh.dispatch(WORKFLOWS.merge.file, ref);
     // What the look does with each: it merges what has the yes, and only looks at what has none, for that waits for the person at the same moment.
-    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name}.${yes ? ` It merges what the person blessed, once its check is green: ${yes}.` : ''}${none ? ` It only looks at ${none}, which nobody has blessed: such an output waits for the person, and goes in without them only where the rule lets it (its checks are green, and nothing that they see has changed).` : ''}`);
+    say(`${dryRun ? 'A real round would start' : 'Started'} ${WORKFLOWS.merge.name}.${yes ? ` It merges what the person blessed, once its check is green: ${yes}.` : ''}${none ? ` It only looks at ${none}, which nobody has blessed: such an output waits for the person, and goes in without them only where the rule lets it (its checks are green, and nothing that they see has changed)${merge.judging(settings) ? ', or where a second agent read it (the setting judgement)' : ''}.` : ''}`);
     return dryRun ? null : { id: (r && (r.workflow_run_id || r.id)) || null };
   } catch (e) {
     if (![403, 404].includes(e.status)) throw e;

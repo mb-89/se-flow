@@ -863,3 +863,56 @@ test('R5.o, R6.g: a round names the blessed outputs that wait for the test of me
   const none = await make({}).go();
   assert.doesNotMatch([...none.did, none.then].join('\n'), /[Tt]he test/);
 });
+
+// ---------- the setting judgement ----------
+
+test('R5.o, R6.g: judgement on: the round starts one agent for the results that the merge left to it, never the person\'s word for it, and tells the integrator what is theirs', async () => {
+  const merge = require('../src/merge.js'), rule = require('../src/design-rule.js'), answers = require('../src/answers.js'), { TIERS } = require('../src/model.js');
+  const me = { user: { login: 'person' }, author_association: 'OWNER' };
+  const sha = (n) => String(n).repeat(40);
+  const handed = (n) => ({ id: 1, ...me, body: `Handed in (wait-output).${merge.headMark(sha(n))}`, created_at: ago(90) });
+  const held = (kind, why) => ({ id: 2, ...me, body: answers.marked(`${kind}${why}`), created_at: ago(80) });
+  const cards = () => [[1, ['se:wait-output'], { comments: [handed(1)] }], [2, ['se:wait-output'], { comments: [handed(2)] }], [3, ['se:wait-output'], { comments: [handed(3), held(merge.STUCK, 'reworked 3 times, and it still fails its check')] }],
+    [4, ['se:output-blessed'], { comments: [handed(4), held(merge.HAND, 'let the tool merge')] }], [5, ['se:output-blessed'], { comments: [handed(5), held(merge.HAND, 'let the tool merge')] }]];
+  const make = (settings) => {
+    const h = hub(cards(), { settings: { merge: 'on', visible: 'README.md', ...settings }, merges: [{ id: 50, status: 'completed', conclusion: 'success', created_at: ago(20), run_started_at: ago(20), updated_at: ago(19) }] });
+    h.gh.annotations = async (id) => (id === 50 ? [{ title: 'flow-left', message: [1, 2].map((n) => `#${n}: ${merge.READER}: a person may see what it changes: README.md`).join('\n') }] : []);
+    for (const i of h.issues.values()) i.updated_at = ago(60);
+    return h;
+  };
+  const h = make({ judgement: 'on' });
+  const first = await h.go();
+  assert.deepStrictEqual(first.start.map((x) => [x.card, x.title, x.model]), [[1, 'worker o/r#1 (second look at a result)', TIERS.sonnet]]);
+  assert.match(first.start[0].prompt, /For each of the cards 1, 2:[\s\S]*mcp__flow__look[\s\S]*never their yes[\s\S]*session_boss/);
+  assert.deepStrictEqual(first.released.map((x) => [x.card, /waits for you, and not for the person: reworked 3 times/.test(x.why)]), [[3, true]]);
+  const click = first.tell.filter((t) => /Only you can do this in GitHub/.test(t));
+  assert.ok(click.length === 1 && /let the tool merge\. It holds up .*#4.*#5/.test(click[0]), 'once for the project, and not for each issue');
+  assert.ok(!first.tell.some((t) => /#[123]\b/.test(t)), first.tell.join('\n'));
+  assert.deepStrictEqual((await h.go({ started: '1=session_r' })).start, [], 'one session at a time');
+  for (const n of [1, 2]) h.notes.get(n).push({ id: 9, ...me, body: answers.marked(rule.lookRecord({ by: 'session:r', body: h.issues.get(n).body, head: sha(n), found: 'nothing', evidence: 'As the design says.', changed: 'README.md' })), created_at: ago(1) });
+  const next = await h.go();
+  assert.deepStrictEqual([next.start, next.archive.map((x) => x.session)], [[], ['session_r']]);
+  assert.match(next.archive[0].why, /its reading of a result is over/);
+  // What waits for the integrator starts again by their word alone.
+  const more = await h.go({ again: '3 4' });
+  assert.match(last(h, 3), /"by":"tool"[\s\S]*The integrator asks for one more try: reworked 3 times[\s\S]*no answer of the person/);
+  assert.match(last(h, 4), /^Once more: the merge looks again\./);
+  assert.ok(!more.released.some((x) => x.card === 3));
+  // Off: the same issues, and nothing of it.
+  const off = make({});
+  const r = await off.go();
+  assert.deepStrictEqual([r.start, r.released, off.writes], [[], [], []]);
+});
+
+test('R5.o: judgement on: after two reworks a stronger worker gets the result', async () => {
+  const bot = { user: { login: 'github-actions[bot]' }, author_association: 'NONE' };
+  const at = async (k, judgement) => {
+    const h = hub([[1, ['se:sent-back'], { comments: [] }]], { settings: { batch: 'off', judgement }, api: null });
+    const { body } = h.issues.get(1);
+    for (let i = 0; i < k; i += 1) h.notes.get(1).push({ id: i + 1, ...bot, body: require('../src/template/bless.js').record({ tab: 'output', act: 'send-back', by: 'tool', body, text: 'red' }), created_at: ago(90 - i) });
+    return (await h.go({ wrote: { sign_in: false, at: ago(30) } })).start[0].model;
+  };
+  const [two, three, off] = [await at(2, 'on'), await at(3, 'on'), await at(3, 'off')];
+  assert.strictEqual(two, off);
+  assert.notStrictEqual(three, two);
+});

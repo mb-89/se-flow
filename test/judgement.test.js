@@ -148,3 +148,39 @@ test('R5.o: what holds a result for the integrator or for a hand in GitHub ends 
   assert.strictEqual(merge.waitsFor([handed(3), held(merge.STUCK)]), '', 'it asks the person nothing');
   assert.match(why(base([held(merge.STUCK)])), /^stuck: it is red\./);
 });
+
+test('R5.o, R5.aa: look reads a finished result where judgement is on: the commit, the list of what changed and another agent than its worker; a fault takes any agent\'s word, also after the yes', async () => {
+  const https = require('../src/node/https.js'), { tmp } = require('./tmp.js'), look = require('../src/commands/look.js');
+  const fs = require('node:fs'), path = require('node:path');
+  const [real, log, env, said, posted] = [https.fetch, console.log, { ...process.env }, [], []];
+  const dir = (text) => { const d = tmp(); fs.mkdirSync(path.join(d, '.git')); fs.writeFileSync(path.join(d, 'flow.yaml'), text); return d; };
+  const [on, off] = [dir('judgement: "on"\nvisible: README.md\n'), dir('visible: README.md\n')];
+  let state = 'se:wait-output';
+  const notes = [yes(PLAIN), claim('session:worker', 2), handed(3)];
+  https.fetch = async (url, init) => { if (init.method === 'POST') posted.push(JSON.parse(init.body).body); return { status: 200, ok: true, headers: { get: () => null }, text: async () => JSON.stringify(/comments/.test(url) ? notes : issue(7, [state], { body: PLAIN })) }; };
+  const run = (me, ...a) => { Object.assign(process.env, { GH_TOKEN: 'x', GITHUB_ACTIONS: '', CLAUDE_CODE_REMOTE_SESSION_ID: '', CLAUDE_CODE_SESSION_ID: me }); return look.run(['7', '--repo', 'o/r', ...a]); };
+  const nothing = ['--found', 'nothing', '--head', SHA, '--evidence', 'It is built as D1 says, and no text changed.', '--changed', 'src/a.js: one function more'];
+  const without = (k) => nothing.filter((x, i, all) => x !== k && all[i - 1] !== k);
+  console.log = (t) => said.push(t);
+  try {
+    process.env.FLOW_PROJECT = off;
+    await assert.rejects(run('reader', ...nothing), /#7 is wait-output; expected a design that waits/);
+    process.env.FLOW_PROJECT = on;
+    await run('reader', '--json');
+    const gave = JSON.parse(said.pop());
+    assert.deepStrictEqual([gave.head, gave.branch, gave.design], [SHA, 'work/ER1.4', undefined]);
+    assert.match(gave.ask, /What changed since their yes[\s\S]*matter of taste[\s\S]*You doubt\? Then: seen/);
+    await assert.rejects(run('reader', ...without('--changed')), /nothing says what changed; .*remedy: /);
+    await assert.rejects(run('reader', ...without('--head')), /waits at a{40}; expected the commit that you have read/);
+    await assert.rejects(run('worker', ...nothing), /session:worker worked on this issue itself/);
+    assert.deepStrictEqual(posted, []);
+    await run('reader', ...nothing);
+    const x = c(PLAIN, [...notes, { ...OWNER, ...at(4), body: posted[0] }]);
+    assert.strictEqual(got(x).to, 'accept');
+    assert.match(posted[0], /\*\*A second agent read the result\*\* \(session:reader, at aaaaaaa\)[\s\S]*What changed:\n\nsrc\/a\.js/);
+    state = 'se:output-blessed';
+    await assert.rejects(run('reader', ...nothing), /expected a design that waits/);
+    await run('worker', '--found', 'fix', '--evidence', 'On Windows it ends with exit 3.');
+    assert.match(posted[1], /it has a fault, so it goes back to a worker[\s\S]*exit 3/);
+  } finally { https.fetch = real; console.log = log; for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k]; Object.assign(process.env, env); }
+});

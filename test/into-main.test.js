@@ -55,6 +55,7 @@ async function world(o) {
   git(tree, 'config', 'user.name', 'w'); git(tree, 'config', 'user.email', 'w@example.com');
   fs.mkdirSync(path.join(tree, 'se/internal/hub'), { recursive: true }); fs.mkdirSync(path.join(tree, 'se/internal/cli'), { recursive: true });
   fs.writeFileSync(path.join(tree, 'se/internal/hub/a.go'), 'package hub\n'); fs.writeFileSync(path.join(tree, 'se/internal/cli/line.go'), 'package cli\n');
+  for (const [f, t] of Object.entries(o.files || {})) fs.writeFileSync(path.join(tree, f), t);
   git(tree, 'checkout', '-q', '-b', 'main'); git(tree, 'add', '-A'); git(tree, 'commit', '-qm', 'base'); git(tree, 'push', '-q', 'origin', 'main');
   git(tree, 'checkout', '-q', '-b', 'work/ER1.4');
   const file = o.file || 'se/internal/hub/a.go';
@@ -305,4 +306,113 @@ test('R5.o: private data in the output of a red test stays out of the record, an
   assert.strictEqual(await w.run(), 1);
   assert.strictEqual(w.records().length, 1);
   assert.doesNotMatch(w.records()[0].body, /jane\.doe@/);
+});
+
+// ---------- the setting judgement ----------
+
+const rule = require('../src/design-rule.js');
+const SHOWN = 'se/internal/cli/line.go';
+const DESIGNED = (b) => [rec('input', 'bless', b), says(OWNER, 'Claimed by it.\n\n<!-- flow:claim {"owner":"session:worker"} --' + '>')];
+const ON = 'visible: "**/*.md se/internal/cli/"\njudgement: "on"\n';
+// An output that the person may see, in a project whose base has the setting on. `found`: what a second agent said of its commit.
+async function read58({ found, yaml = ON, set = {}, more = [], ...o } = {}) {
+  const w = await world({ file: SHOWN, files: { 'flow.yaml': yaml }, pre: DESIGNED, ...o, set: { judgement: 'on', ...set } });
+  w.word = (f, evidence = 'Is the new line right for you?', by = 'session:reader', head = w.head) => w.comments.push(says(OWNER, require('../src/answers.js').marked(rule.lookRecord({ by, body: w.issue.body, head, found: f, evidence, changed: `${SHOWN}: one function more` }))));
+  if (found) w.word(found);
+  w.puts = []; w.checks = 0;
+  const { api, dispatch } = w.gh;
+  w.gh.api = async (m, p, b) => { if (m === 'PUT') { w.puts.push(b); if (w.refuse) throw Object.assign(new Error('Resource not accessible'), { status: 403 }); } return api(m, p, b); };
+  w.gh.dispatch = async (...a) => { w.checks += 1; return dispatch(...a); };
+  w.is = () => w.issue.labels.map((l) => l.name).filter((l) => /wait-output|sent-back|blessed/.test(l)).join();
+  w.last = () => w.comments[w.comments.length - 1].body;
+  w.at = w.comments.length;
+  return w;
+}
+
+test('R5.o: judgement on: a result that the person may see waits for a reader, and its `nothing` takes it into main in the name of the tool', async () => {
+  const w = await read58();
+  assert.match(await w.look(), /#7: a second agent reads it first: a person may see what it changes: se\/internal\/cli\/line\.go/);
+  assert.deepStrictEqual([w.into(), w.comments.length, w.is()], [false, w.at, 'se:wait-output'], 'nothing is written, and it stays in the list of the person');
+  assert.match(w.out.left[0].why, /^a second agent reads it first/, 'the round hears it');
+  w.word('nothing', 'It is the function of D1, and no text changed.');
+  const said = await w.look();
+  assert.ok(w.into(), said);
+  const records = require('../src/answers.js').records(w.comments), pass = records[records.length - 1];
+  assert.deepStrictEqual([pass.by, pass.act, pass.reader], ['tool', 'bless', 'session:reader']);
+  assert.match(pass.text, /without the person.*no yes of the person[\s\S]*It is the function of D1/);
+  assert.match(w.puts[0].commit_message, /^The output of the card 7, not read by the person: a second agent \(session:reader\) read it/);
+});
+
+test('R5.o: judgement on: `seen` asks the person that one point, `fix` gives a worker the evidence, and neither goes in', async () => {
+  const w = await read58({ found: 'seen' });
+  await w.look();
+  assert.deepStrictEqual([w.into(), w.is()], [false, 'se:wait-output']);
+  assert.strictEqual(merge.waitsFor(w.comments), 'Is the new line right for you?');
+  const n = w.comments.length;
+  await w.look();
+  assert.strictEqual(w.comments.length, n, 'asked once');
+  const f = await read58({ found: 'fix' });
+  await f.look();
+  assert.deepStrictEqual([f.into(), f.is()], [false, 'se:sent-back']);
+  assert.match(f.last(), /"by":"tool"[\s\S]*Sent back by the tool[\s\S]*Is the new line right[\s\S]*no answer of the person/);
+});
+
+test('R5.o: a yes that came meanwhile does not put a result in with a fault that agents know; with the setting off all is as today', async () => {
+  const done = { label: 'se:output-blessed', post: (b) => [rec('output', 'bless', b)] };
+  const w = await read58({ ...done, found: 'fix' });
+  await w.look();
+  assert.deepStrictEqual([w.into(), w.is(), w.checks], [false, 'se:sent-back', 0]);
+  assert.ok(require('../src/answers.js').records(w.comments).pop().rows, 'their yes may stand for what comes back');
+  const off = await read58({ ...done, found: 'fix', yaml: 'depth: 2\n', set: { judgement: 'off' } });
+  await off.look();
+  assert.ok(off.into());
+});
+
+test('R5.o: the setting judgement counts only as it stands on the base branch, and by_rule off ends it', async () => {
+  for (const [name, o] of [['the checkout alone', { yaml: 'depth: 2\n' }], ['a base that nobody can read', { yaml: 'judgement: "yes"\n' }], ['by_rule off', { set: { by_rule: 'off' } }], ['it leaves the file to the person', { yaml: 'judgement: "!se/internal/cli/"\n' }], ['and with it off', { set: { judgement: 'off' } }]]) {
+    const w = await read58({ found: 'nothing', ...o });
+    const said = await w.look();
+    assert.deepStrictEqual([w.into(), w.comments.length], [false, w.at], `${name}: ${said}`);
+    assert.match(said, /#7: waits for the person: /, name);
+  }
+});
+
+test('R5.o: judgement on: a setting, a design that nobody read, and a group with an issue that the person sent back stay theirs', async () => {
+  const lock = await read58({ found: 'nothing', file: 'flow.yaml', text: 'judgement: "on"\nvisible: "!**"\n' });
+  assert.match(await lock.look(), /waits for the person: it changes a setting or a lock: flow\.yaml/);
+  const never = await read58({ found: 'nothing', pre: (b) => [rec('input', 'bless', b, 'tool')] });
+  assert.match(await never.look(), /they have read neither its design nor the result/);
+  const w = await read58({ found: 'nothing' });
+  const { api, comments } = w.gh;
+  const other = { ...w.issue, number: 9, title: 'ER1.9: another', labels: ['se:package', 'se:build'].map((name) => ({ name })) };
+  w.gh.api = async (m, p, b) => (/issues\?state=open&labels=se%3Apackage&/.test(p) ? [w.issue, other] : api(m, p, b));
+  w.gh.comments = async (n) => (n === 9 ? [rec('output', 'send-back', PLAIN)] : comments(n));
+  assert.match(await w.look(), /#7: waits for the person: the person sent back #9 of its group ER1, and that is not done yet/);
+  assert.deepStrictEqual([lock.into(), never.into(), w.into()], [false, false, false]);
+});
+
+test('R5.o: judgement on: a yes that does not count asks nobody, and a branch that does not fit the hand-in goes to a worker', async () => {
+  const w = await read58({ label: 'se:output-blessed', post: (b) => [rec('output', 'bless', b, 'session')] });
+  await w.look();
+  assert.deepStrictEqual([w.into(), w.is(), merge.waitsFor(w.comments)], [false, 'se:wait-output', '']);
+  assert.match(await w.look(), /a second agent reads it first/);
+  const b = await read58({ label: 'se:output-blessed', post: (x) => [rec('output', 'bless', x)] });
+  git(b.tree, 'checkout', '-q', 'work/ER1.4'); fs.writeFileSync(path.join(b.tree, SHOWN), 'package cli\n\nvar X = 1\n'); git(b.tree, 'commit', '-qam', 'later'); git(b.tree, 'push', '-q', 'origin', 'work/ER1.4'); git(b.tree, 'checkout', '-q', 'main');
+  await b.look();
+  assert.deepStrictEqual([b.into(), b.is()], [false, 'se:sent-back']);
+  assert.match(b.last(), /commits came to its branch after the hand-in/);
+});
+
+test('R5.o: judgement on: what only a click in GitHub can do is said once, asks nothing about the result, and runs no second check', async () => {
+  const w = await read58({ label: 'se:output-blessed', post: (b) => [rec('output', 'bless', b)] });
+  w.refuse = true;
+  await w.look();
+  assert.deepStrictEqual([w.is(), merge.waitsFor(w.comments), merge.stopped(w.comments).who, w.checks], ['se:output-blessed', '', 'person', 1]);
+  const n = w.comments.length;
+  assert.match(await w.look(), /Only a person can do this in GitHub: /);
+  assert.deepStrictEqual([w.checks, w.comments.length], [1, n]);
+  w.refuse = false;
+  w.comments.push(says(BOT, require('../src/answers.js').marked(`${merge.ONCE}the merge looks again.`)));
+  await w.look();
+  assert.ok(w.into());
 });

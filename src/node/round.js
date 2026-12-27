@@ -35,7 +35,7 @@ const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
 const said = require('../merge.js');
-const { HELD, UNPROVEN, UNTESTED, waitsFor } = said;
+const { HELD, UNPROVEN, UNTESTED, READER, STUCK, HAND, waitsFor } = said;
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -66,8 +66,9 @@ const LOST = 2;
 // A design read for gaps costs about 100,000 tokens (ten of SE, 24 Dec), so one session takes few.
 const [LOOKS, GAPS, LOOK_MIN] = [10, 3, 30];
 
-// The sessions that hold no card: the second look at designs, and the answers to comments of the person.
-const HELPERS = ['looker', 'replier'];
+// The sessions that hold no card: the second look at designs, the one at results (the setting judgement), and the answers to comments of the person.
+const HELPERS = ['looker', 'reader', 'replier'];
+const DID = { looker: 'second look', reader: 'reading of a result', replier: 'answer' };
 // How many cards one line names.
 const MANY = 10;
 
@@ -177,9 +178,9 @@ async function newNames({ gh, repo, ref, plan }) {
 }
 
 // What a round with free left out, in one sentence for the integrator.
-function leftWords({ sessions, runs, batch, looks, answers, sign_in: signs, batch_out: out, later }) {
+function leftWords({ sessions, runs, batch, looks, results = [], answers, sign_in: signs, batch_out: out, later }) {
   const named = (l) => `${l.slice(0, MANY).map((n) => `#${n}`).join(', ')}${l.length > MANY ? ` and ${l.length - MANY} more` : ''}`;
-  const all = [[sessions, 'session(s) for'], [runs, 'run(s) for'], [batch, 'issue(s) in a paid batch:'], [looks, 'design(s) for a second look:'], [answers, 'comment(s) of the person to answer, on']].filter(([l]) => l.length).map(([l, t]) => `${l.length} ${t} ${named(l)}`);
+  const all = [[sessions, 'session(s) for'], [runs, 'run(s) for'], [batch, 'issue(s) in a paid batch:'], [looks, 'design(s) for a second look:'], [results, 'result(s) for a second agent to read:'], [answers, 'comment(s) of the person to answer, on']].filter(([l]) => l.length).map(([l, t]) => `${l.length} ${t} ${named(l)}`);
   if (signs.length) all.push(`first ask whether the runs have a sign-in, for ${signs.length} issue(s): ${named(signs)}`);
   if (later) all.push(`${later} more wait for a place, or for a build of the same file`);
   return [all.length ? `This round started no work. A full round would start now: ${all.join('; ')}.` : 'This round started no work, and a full round would start none now.', out.length ? `A batch is out, for ${named(out)}: this round does not go on with it.` : ''].filter(Boolean).join(' ');
@@ -194,9 +195,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
   const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, reader: null, unread: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
+  // `reader`, `unread`: the same for the results that a second agent reads first (the setting judgement), as the last look of flow-merge named them.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
   const helps = new Map();
   for (const k of HELPERS) {
@@ -299,7 +301,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // The second looks: one session of a small model for up to LOOKS designs. It is done when each has its word, or has moved on.
   // The comments of the person that wait for an answer go the same way.
   const comments = await heardOn(cards.filter((c) => ['wait-input', 'wait-output', 'done'].includes(c.state)));
-  for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments]]) {
+  // What the last look of the merge left to a second agent, until its word for this commit is there. An older look may still name one that has moved on.
+  if (src.api) await github.pool(cards.filter((c) => ['wait-output', 'done'].includes(c.state) && said.judging(settings) && !c.comments), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
+  const toRead = () => cards.filter((c) => said.judging(settings) && c.state === 'wait-output' && !c.marks.parked && String(st.left.cards[c.number] || '').startsWith(READER) && !waitsFor(c.comments) && !designRule.readerOf({ ...c, comments: c.comments || [] }, said.handedHead(c.comments)).word);
+  for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['reader', 'unread', toRead()], ['replier', 'unreplied', comments]]) {
     const still = (n) => list.some((c) => c.number === Number(n));
     if (st[k]) {
       const without = st[k].cards.filter(still);
@@ -375,6 +380,16 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   // A card that no round looked at now keeps its word: it may be on its way.
   st.again = { ...Object.fromEntries(Object.entries(st.again).filter(([n]) => by.has(Number(n)) && !open.some((x) => x.number === Number(n)))), ...again_ };
+  // The results that wait for the integrator (src/merge.js STUCK): named in `again`, one goes to a worker once more, and what a person did in GitHub lets the merge look again.
+  const results = [];
+  for (const c of cards.filter((x) => said.judging(settings) && anew.includes(x.number) && ['wait-output', 'done'].includes(x.state))) {
+    const on = said.stopped(c.comments);
+    if (!on) continue;
+    if (on.who === 'person') await deps.say(repo, c.number, marked(`${said.ONCE}the merge looks again.`));
+    else await deps.redo(repo, c.number, { text: `The integrator asks for one more try: ${on.why}\n\nThis is the word of the tool, and no answer of the person.` });
+    c.state = on.who === 'person' ? c.state : 'sent-back';
+    did.push(`#${c.number}: ${on.who === 'person' ? 'the merge looks at it again' : 'its result goes to a worker once more'}.`);
+  }
   // What only the integrator hears stands in `released`, and not in `tell`.
   const want = open.filter((x) => !asks.has(x.number) && !released.some((r) => r.card === x.number));
   let shut = '';
@@ -428,6 +443,13 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (!noWork) st.looker = { cards, at: now(), id: null };
     looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: quick.length ? TIERS.haiku : TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
+  const wantRead = toRead().filter((c) => (st.unread[c.number] || 0) < LOST).slice(0, GAPS);
+  if (wantRead.length && !st.reader && free.sessions > 0) {
+    free.sessions -= 1;
+    const cards = wantRead.map((c) => c.number);
+    if (!noWork) st.reader = { cards, at: now(), id: null };
+    looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look at a result)`, model: TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.readerPrompt(repo, { cards, me }), why: `a second agent reads ${cards.length} result(s), and what is as the person said yes to goes in without them: ${cards.map((n) => `#${n}`).join(', ')}` });
+  }
   const wantReply = comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS);
   if (wantReply.length && !st.replier && free.sessions > 0) {
     free.sessions -= 1;
@@ -455,7 +477,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   if (batch.length) starts.push({ w: WORKFLOWS.sweep, inputs: { cards: batch.join(' ') }, what: `one sweep of ${batch.map((c) => `#${c}`).join(', ')}` });
   const runsNow = starts.filter((x) => x.w === WORKFLOWS.runner).map((x) => Number(x.inputs.card));
-  const leftOut = !noWork ? null : { sessions: chosen.map((x) => x.number), runs: runsNow, batch, looks: looks.some((x) => /second look/.test(x.title)) ? wantLook.map((c) => c.number) : [], answers: looks.some((x) => /answer/.test(x.title)) ? wantReply.map((c) => c.number) : [], sign_in: late, batch_out: [...out.values()].flatMap((x) => x.cards), later: more + second.length };
+  const leftOut = !noWork ? null : { sessions: chosen.map((x) => x.number), runs: runsNow, batch, looks: looks.some((x) => /second look\)/.test(x.title)) ? wantLook.map((c) => c.number) : [], ...(looks.some((x) => /at a result/.test(x.title)) ? { results: wantRead.map((c) => c.number) } : {}), answers: looks.some((x) => /answer/.test(x.title)) ? wantReply.map((c) => c.number) : [], sign_in: late, batch_out: [...out.values()].flatMap((x) => x.cards), later: more + second.length };
   for (const x of noWork ? [] : starts) {
     const cards = String(x.inputs.card || x.inputs.cards).split(/[\s,]+/).filter(Boolean);
     keep({ asked: { ...st.asked, ...Object.fromEntries(cards.map((n) => [n, now()])) } });
@@ -472,7 +494,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   const start = noWork ? [] : looks.concat(chosen.map((x) => {
     const back = (by.get(x.number).sentBack || {})[x.phase === 'build' ? 'output' : 'input'] || 0;
-    const model = (back >= settings.sent_back_limit || (x.phase === 'design' && designRule.fixes(by.get(x.number)) > 1)) && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
+    const model = (back >= settings.sent_back_limit || (x.phase === 'build' && said.judging(settings) && said.tries(by.get(x.number).comments) > said.TRIES) || (x.phase === 'design' && designRule.fixes(by.get(x.number)) > 1)) && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.box === 'session' ? x.why : 'no run takes it now, so a session does' };
   }));
 
@@ -492,10 +514,15 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const named = (map, most = MANY) => { const all = [...map].sort((a, b) => a[0] - b[0]).map(([n, l]) => `#${n} (${l.join(', ')})`); return all.slice(0, most).join(', ') + (all.length > most ? ` and ${all.length - most} more` : ''); };
   // A word of the last look holds for a card that still waits. While another look is on its way, only what was said already stays.
   const leftBy = (c) => { const why = !c.marks.parked && st.left.cards[c.number]; return !why || (merging && !st.told.some((t) => t.includes(why))) ? '' : why; };
-  const [stay, unproven, still] = [[], [], []];
+  const [stay, unproven, still, clicks] = [[], [], [], new Map()];
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
-    const left = leftBy(c), why = left.startsWith(UNTESTED) ? '' : left;
+    const on = said.judging(settings) && said.stopped(c.comments), left = on ? `${on.who === 'person' ? HAND : STUCK}${on.why}` : leftBy(c);
+    // A second agent has it, or the integrator: no word for the person. A click in GitHub is theirs, and is no question about the result.
+    if (left.startsWith(READER)) { if ((st.unread[c.number] || 0) >= LOST) results.push({ card: c.number, why: 'two sessions were to read its result and left no word: start one by hand, or tell the person that it waits for them' }); continue; }
+    if (left.startsWith(STUCK)) { results.push({ card: c.number, why: `its result waits for you, and not for the person: ${left.slice(STUCK.length)}` }); continue; }
+    if (left.startsWith(HAND)) { const x = left.slice(HAND.length); clicks.set(x, [...(clicks.get(x) || []), `#${c.number}`]); continue; }
+    const why = left.startsWith(UNTESTED) ? '' : left;
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
@@ -522,6 +549,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
     unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
     ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST && !designs.gaps.has(c.number)).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word']), ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),
     ...gathered(still),
+    ...[...clicks].map(([x, l]) => `Only you can do this in GitHub, and it is no question about a result: ${x}. It holds up ${l.join(', ')}.`),
   ].filter(Boolean);
   // A yes that has no effect yet says so on its card, once.
   const known = (r) => src.plan.card(r);
@@ -558,7 +586,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
   ].filter(Boolean).join(' ');
   // Why each is done: where its card stands, and the worker's own words where it gave the card back.
-  const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: `its ${s.look === 'replier' ? 'answer' : 'second look'} is over: it holds no card, and has no work to keep, whatever its list says` }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
+  const archive = done.map((s) => { const c = by.get(s.card); const gave = c && gaveUp(c); if (s.look) return { session: s.session, card: s.card, why: `its ${DID[s.look]} is over: it holds no card, and has no work to keep, whatever its list says` }; return { ...s, why: `it holds no card any more: #${s.card} is ${c ? c.state || 'in no one state' : 'closed'}${gave ? `, given back: ${gave.why}` : ''}` }; });
   // An answer that came too late was heard by nobody: its words come again.
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
   // The comments that this round read are the next one's too.
@@ -567,11 +595,11 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   // An agent tells the person what stands here, so each issue has its id.
   const says = (x) => byId(x, src.cards), why = (all) => all.map((x) => (x.why ? { ...x, why: says(x.why) } : x));
   return {
-    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), words: spoken, tell: tell.map(says),
+    repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak, ...results]), words: spoken, tell: tell.map(says),
     ...(leftOut ? { left_out: leftOut } : {}),
     waits: says(leftOut ? leftWords(leftOut) : [second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late.length ? `${late.length} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
     then,
-    idle: !start.length && !(leftOut && Object.values(leftOut).some((l) => l.length || l > 0)) && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !untested.length && !live(runs),
+    idle: !start.length && !(leftOut && Object.values(leftOut).some((l) => l.length || l > 0)) && !look.length && !released.length && !designs.weak.length && !results.length && !held && !ready.length && !spoken.length && !untested.length && !live(runs),
   };
 }
 

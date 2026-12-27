@@ -132,6 +132,9 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     stand: (repo, n, { text, stands }) => act().run(n, 'yes stands', { role: 'tool', text, stands }, door(repo)),
     fix: (repo, n, { text, bodySha }) => act().run(n, 'look fails', { role: 'tool', text, bodySha }, door(repo)),
 
+    // A result that the integrator was asked about goes back to a worker once more (src/merge.js STUCK).
+    redo: (repo, n, { text }) => act().run(n, 'merge fails', { role: 'tool', text }, door(repo)),
+
     // The hand-in: A3's act push (checks the chapters, refuses with every gap; a build opens its pull request; the
     // claim goes), then the runner's report.
     // `owner` and `bodySha`: the claim and the text the work was done on (src/acts.js).
