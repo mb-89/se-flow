@@ -748,6 +748,8 @@ tr:not([data-open]) > * > .cell-box { display: -webkit-box; -webkit-box-orient: 
 .stacked .cell-box, .stacked tr:not([data-open]) > * > .cell-box { display: contents; }
 :is(.ticket, .reply) .stacked tr:not([data-open]) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :is(.ticket, .reply) .stacked tr:not([data-open]) td:not(:empty) { display: inline; margin-right: 10px; }
+:is(.ticket, .reply) .stacked tr:not([data-open]) td.answer:not(:empty) { display: none; }
+.stacked tr:not([data-open]) > td[data-answer]::after { content: attr(data-answer); margin-left: 10px; font-weight: 400; }
 .stacked tr:not([data-open]) .cell-box :is(p, div, ul, ol, li, dl, dt, dd, pre, blockquote) { display: inline; white-space: nowrap; }
 .stacked tr:not([data-open]) .cell-box :is(br, hr) { display: none; }
 tr:has(.row-sign) { cursor: pointer; }

@@ -4,8 +4,10 @@
 // Each row shows one line, and a tap on it shows it whole (R5.f): the rule of the pipe tables of obs-html
 // (https://github.com/mb-89/obs-html, cef5a09, src/obs_html/pipe-tables.js; MIT, the same owner), in part. A row has a sign to unfold it
 // only while a cell of it is cut or it is open. Changed: a tap anywhere on the row counts, and a row that stands as a block is
-// one line as a whole. Left out: the titles of the cells, the search and the pages of a print.
+// one line as a whole; there a checklist shows its answer beside the ID, for a long question would hide it. Left out: the titles of the cells, the search and the pages of a print.
 'use strict';
+
+const { heads: { checklist: [, , MET] } } = require('../template/work-item.js');
 
 const LONG = /(\S{15,})/;
 const ROOM = 90;   // what a column needs on average, in px
@@ -30,10 +32,11 @@ function measure(row) {
   row.cells[0].firstElementChild.prepend(sign);
   label(row);
 }
-// A tap on a link is the link's, and a text that is being marked stays marked.
+// A tap on a link is the link's, and a text that is being marked in the row stays marked.
+const marked = (row) => { const s = getSelection(); return !!String(s) && s.containsNode(row, true); };
 function turn(e) {
   const row = e.currentTarget;
-  if (!signOf(row) || e.target.closest('a, summary') || String(getSelection())) return;
+  if (!signOf(row) || e.target.closest('a, summary') || marked(row)) return;
   if (isOpen(row)) delete row.dataset.open; else row.dataset.open = '';
   label(row);
   measure(row);
@@ -66,6 +69,8 @@ function fitTable(wrap) {
     if (heads[i] && !names) c.dataset.head = heads[i];
     if (names || short[i]) c.classList.add('in-line');
   });
+  const met = heads.indexOf(MET);
+  if (met > 0 && short[0]) for (const r of rows) if (r[met]) { r[met].classList.add('answer'); if (r[met].textContent.trim()) r[0].dataset.answer = r[met].textContent.trim(); }
   const texts = document.createTreeWalker(wrap, NodeFilter.SHOW_TEXT), long = [];
   while (texts.nextNode()) if (LONG.test(texts.currentNode.nodeValue)) long.push(texts.currentNode);
   for (const t of long) {
