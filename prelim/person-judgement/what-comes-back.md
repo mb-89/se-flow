@@ -26,6 +26,7 @@ estimate_min: 180
 | Version | Date | Event | By | What changed |
 | --- | --- | --- | --- | --- |
 | v1 | 2026-12-27 | Card |  | Draft: the measure is judgement |
+| v2 | 2026-12-27 | Design |  | Repairs of the second reader |
 
 ## Overview
 
@@ -33,14 +34,17 @@ Your words of 27 December: "And about what comes back to Me: depends. Only if it
 
 Today the tool asks another question: may you **see** what changed? If yes, or in doubt, it waits for you. So you read results that are built just as you blessed them.
 
-The new question is: does it need your **judgement**? It does in two cases only:
+The new question is: does it need your **judgement**? It does in three cases:
 
 1. It leaves a real choice of yours open.
 2. It changes what you said yes to.
+3. You would notice it, and you have read neither its design nor its result.
+
+Some things stay yours always: a setting, a lock, a release (see "What stays yours, whatever a reader says"). By q20 alone, case 2 would go in without you. Your word of 27 December is newer and narrower, so this design holds to it.
 
 All else goes to an agent. Nothing red goes in, ever.
 
-Outcome: an issue waits for you only where you have something to decide.
+Outcome: an issue waits for you only where you have something to decide, or where you would notice what you never read.
 
 | ID | Question | Met | ! | Evidence |
 | --- | --- | --- | --- | --- |
@@ -48,7 +52,7 @@ Outcome: an issue waits for you only where you have something to decide.
 | O2 | Which checks show it is done? | yes |  | Each case of the lists below is a test of its own, by its number (R5.o, R5.aa). A red result never waits for the person (R5.o). A word of the author, or for an older commit, counts for nothing (R5.aa). `retro` names each result that went in so, and those that the person changed (R5.ab). With the setting off, each case ends as today (R5.o). |
 | O3 | Do the run flags follow the criteria? | yes |  | It changes what waits for the person, so it needs them and no API session. |
 
-Bottom line: you get choices to make, and no results to confirm.
+Bottom line: you get choices to make, and hardly a result to confirm.
 
 ## Design
 
@@ -69,16 +73,35 @@ Bottom line: you get choices to make, and no results to confirm.
 - SE, parked: #2512 #2503 #2490 #2475.
 - se-flow: #47 and #48.
 
-**What you would then no longer see.** This is the price. You would no longer see a result before it goes in when it is built as you blessed it, also where it changes a page, a command or a text. You would not see that a worker solved a conflict, chose a limit or a name, or wrote a message in other words. You would not hear of a check that is red, nor how often. After a "no" of the second agent, nobody asks you. If that agent is wrong, you notice it only in use. You could still find each of these: in the list "Went in without you", on the closed issue (what changed, who read it, why it needed no judgement), in the retro, in the release issue, which has your yes and names each change that one can see, and in Git.
+**What you would then no longer see.** This is the price. You would no longer see a result before it goes in when it is built as you blessed it, also where it changes a page, a command or a text. You would not see that a worker solved a conflict, chose a limit or a name, or wrote a message in other words. You would not hear of a check that is red, nor how often. After a "no" of the second agent, nobody asks you. If that agent is wrong, you notice it only in use. In se-flow a page that goes in is live in the cockpit at once: after each merge the page of `dev/` is built anew, and that is the one you open. You could still find each of these: in the list "Went in without you", on the closed issue (what changed, who read it, why it needed no judgement), in the retro, in the release issue, which has your yes and names each change that one can see, and in Git.
+
+### What stays yours, whatever a reader says
+
+The tool decides these before any reader, and no setting opens them:
+
+- **What you have never read.** A result that you would notice comes to you once, where you read neither its design nor the result. It does not matter who let the design start: a session without your words, the rule (`by_rule`), or a word of yours by OP2. The tool promises just that on each issue that the rule starts: "Its build waits for you if it changes anything you see" (`src/node/round.js`, `byTheRule`).
+- **What a session promised you.** Where a session entered the yes without your words, the result comes to you also where nobody would notice it.
+- **A setting or a lock.** `flow.yaml`, the flow part of `se.yaml`, `.claude/`, `.flow/` and the workflows. Else an agent's result could switch `judgement` on, take a line out of `deny`, or raise the money that a run may spend.
+- **A release** (r1): it goes out by an issue with your yes. Its `kind` says `release`.
+
+One thing stays as it is: a design that you would not notice, with a result that you would not notice, goes in by the rule. You decided that on 22 December (R5.aa).
+
+A design that only follows a changed requirement (q11, q18) counts as read: you read the one before.
+
+The reader sends you these too, where the design that you blessed does not say them: it costs more money, it deletes something for good, it goes out to strangers, or it changes a requirement or a decision of yours.
+
+### What happens to what waits today
+
+On the day you switch it on, the results that wait then are read like new ones, at most `max_workers` at once. Each stays in your list until its reader has answered. You may answer first: your answer counts.
 
 ### Who gets what
 
 The tool decides what it can prove. A second agent reads the rest. "Reader" below means that agent: never the author, never a worker of that issue.
 
-**A. A result comes back after your yes** (`standing()` in `src/merge.js`, lines 280 to 303). These are all cases in which it asks you today, each with its line and who gets it instead:
+**A. A result comes back after your yes** (`standing()` in `src/merge.js`, lines 278 to 302). These are all cases in which it asks you today, each with its line and who gets it instead:
 
 - 282, the tool cannot say what changed. **Reader.** An agent can read the two states and say it. That is work, no choice.
-- 284, the Design is not the one you blessed. **Reader.** A design follows a changed requirement (q18), and that is no question. A changed goal, or another answer than yours, comes to you.
+- 284, the Design is not the one you blessed. **Reader.** A design follows a changed requirement (q11, q18), and that is no question. What you would not want of it is shown to you (q11). A changed goal, or another answer than yours, comes to you.
 - 288, the worker decided something new. **Reader.** An open point that needs your decision is yours. A small choice of a worker needs no second yes (q20). It comes only where it changes what you said yes to.
 - 290, a row is gone from the text. **Worker.** A lost row is a fault of the hand-in.
 - 292, a check is not green any more. **Worker.** Red needs no judgement.
@@ -103,12 +126,12 @@ The tool decides what it can prove. A second agent reads the rest. "Reader" belo
 - 121, the setting `by_rule`. **You.**
 - 125, the project does not say what you see. **Reader.** All of it counts as seen.
 - 127, it changes nothing. **Integrator, with the proof.**
-- 130, you may see what it changes. **Reader.** This is the large one. Built as blessed and green: it goes in. A change of `.flow/` or of the workflows is yours, for these run with the rights of the tool.
+- 130, you may see what it changes. **Reader, where you blessed the design.** This is the large one. Built as blessed and green: it goes in. **You, where the rule or a session let the design start**, and for each setting and lock.
 
 **C. A design** (`byRule()` in `src/design-rule.js`, lines 111 to 141):
 
-- It asks you to choose: you. First the reader takes out each question that a decision, the code or a sound default answers. The worker writes the answer as a row of Choices.
-- It asks nothing, and a word of yours asks for it: it starts. Such a word is your issue, a decision, or a requirement that says just this. The reader quotes it.
+- It asks you to choose: you. First the reader takes out each question that a decision, the code or a sound default answers. The worker writes the answer as a row of Choices, and the list "Went in without you" names each question that was closed so.
+- It asks nothing, and a word of yours asks for it: it starts, and its result comes to you once. Such a word is your issue, a decision, or a requirement that says just this. The reader quotes it.
 - It asks nothing, and you would notice something that no word of yours asks for: you, with that point.
 - It serves nothing, is red, or has a gap: worker.
 - You marked it, or you sent it or one of its group back: you.
@@ -127,7 +150,7 @@ On 23 December you asked whether agents could start issues that are not controve
 
 - So "blessed" does not always mean that you saw it. #2914 and #2543 of SE are two of these.
 - The promise holds. Such a result comes to you, whatever a reader says. Only you can take the promise back.
-- The record says `by: session`. A yes with your own words about this very issue counts as yours.
+- The record says `by: session`. A yes with your own words about this very issue counts as yours. The tool cannot tell that alone: today any two words in quotation marks and the number are enough for it (`heard`, `src/answers.js`, line 68). So the reader compares the words, and in doubt the result comes to you.
 - Today the tool breaks the promise where nobody sees the change: `judge()` accepts such a result by the rule (`src/merge.js`, line 120, and a test in `test/merge.test.js`). That must change too.
 - Nothing fell through that hole so far. The integrator looked at the 27 issues of SE that were closed since 23 December. In 9 a session entered the yes to the design, each with your words, and each of these results has a yes with your words too. In se-flow the rule lets nothing through.
 
@@ -154,12 +177,12 @@ In doubt the answer is yes. The answer is one of today's three words: `nothing`,
 
 **What stops an easy "no":**
 
-- The tool decides before the reader where it can. No reader can wave through a red check, an open decision, your mark, your send-back, your brake, or a change of `.flow/` and of the workflows.
+- The tool decides before the reader where it can. No reader can wave through a red check, an open decision, your mark, your send-back, your brake, or what stays yours.
 - The word counts for one text and one commit. Each later change ends it.
 - It stands on the issue in the name of the tool, with the reader's session. It is never written as your yes.
 - A `nothing` without the list of what changed is refused.
 - `retro` counts these words, and names each one that you changed afterwards. It also draws three by chance and shows them in full, so that you see good ones and bad ones. Today it counts only what went in by `by_rule`, and it leaves out each yes that "stands" after a join (`src/node/retro.js`, line 32). These belong in the count now.
-- You send back or reopen one of them: its whole group waits for you again, until the next retro.
+- You send back or reopen one of them: its whole group waits for you again, until that issue is done. The tool keeps no state of its own, so it cannot know when a retro was. Today this holds for designs alone (`theirs`, `src/node/round.js`), and it must hold for results too.
 
 ### Where taste counts as judgement
 
@@ -176,13 +199,14 @@ It does not count where the result looks like the blessed picture, a message say
 ### The setting
 
 - `by_rule` is on already: by default, and in SE's `flow.yaml`. It lets through only what nobody sees.
-- In se-flow it lets nothing through. The setting `visible` is empty there, and then all waits for you. It would have to be: `README.md SPEC.md site/ .github/ .claude/ flow.yaml RUNME.cmd !PLAN.md !contract/ !src/ src/page/`. By that, 26 of the last 52 changes on main are seen. Its gap: the sentences that the tool writes on an issue stand in `src/`, and count as not seen.
-- What is missing is the new measure. It is one new setting, `judgement`: `off` (as today), `on`, or paths and groups as in `by_rule`. It starts as `off`. `by_rule: off` switches both off.
+- In se-flow it lets nothing through. The setting `visible` is empty there, and then all waits for you. It would have to be: `README.md SPEC.md site/ .github/ .claude/ flow.yaml RUNME.cmd !PLAN.md !contract/ !src/ src/page/`. By that, about half of the last changes on main are seen (28 of 52 on 27 December, by the files alone). Its gap: the sentences that the tool writes on an issue stand in `src/`, and count as not seen.
+- What is missing is the new measure. It is one new setting, `judgement`: `off` (as today), `on`, or paths and groups as in `by_rule`. It starts as `off`. `by_rule: off` switches both off. It counts only as it stands on the main branch: no variable `FLOW_JUDGEMENT` and no copy of an agent sets it.
 - To switch it on, you say yes to one line in `flow.yaml` of the project. It works from the next round on. Take the line out, and all is as before.
 
 ### Where the spec says something else than your decision
 
 - `SPEC.md` R5.o, "After the yes": "else the tool asks again and names what changed". q20 says no second yes.
+- R5.o, "Its yes to a design lets the build start without a quote", and `judge()`, which then lets the result in: without your words the result now comes to you.
 - R5.o there: "Provisional work always asks again". It stays so in this design, for you have not blessed its design.
 - R5.o, "Not green" and "After the yes": a red result goes "to the person" after a rework. Red never comes to you now.
 - R5.o, "Without a yes": only what nobody sees goes in. R5.aa: "the person decides" each other design.
@@ -193,7 +217,7 @@ It does not count where the result looks like the blessed picture, a message say
 | --- | --- | --- | --- | --- |
 | D1 | Are all interfaces named? | yes |  | `standing()` and `judge()` in `src/merge.js` answer `look` where a reader is needed. `byRule()` in `src/design-rule.js` too. `lookRecord()` takes the commit of a result. `look` takes an issue that waits as a result. The setting `judgement` in `flow.json`, read by `narrowed()`. |
 | D2 | Does it change a contract? | yes |  | `contract/flow.cue`: `look` answers for a result too, and `retro` has the words that needed no judgement. |
-| D3 | Which traps could sink the implementation? | yes |  | T1 The merge runs no agent: it says "needs a reader", the round starts one, and the next look of the merge goes on. T2 A circle: a reader is asked once for each commit; the second `fix` goes to the integrator. T3 A worker's text may tell the reader what to say: the reader treats it as material, and the tool's own cases stand first. T4 A reader writes with your token, so only the record keeps its word apart from yours. T5 A result goes in while you read it: the merge looks once more for an answer of yours before it merges, as today. T6 Cost: a look at a design costs about 100,000 tokens today, and a result costs one more. T7 A yes that stands is left out of `retro` today: without a change the new words are counted nowhere. |
+| D3 | Which traps could sink the implementation? | yes |  | T1 The merge runs no agent: it says "needs a reader", the round starts one, and the next look of the merge goes on. T2 A circle: a reader is asked once for each commit; the second `fix` goes to the integrator. T3 A worker's text may tell the reader what to say: the reader treats it as material, and the tool's own cases stand first. T4 A reader writes with your token, so only the record keeps its word apart from yours. T5 A result goes in while you read it: the merge looks once more for an answer of yours before it merges, as today. T6 Cost: a look at a design costs about 100,000 tokens by the setting `design_look`; nobody has measured one at a result, and each result that you would have read costs one. T7 A yes that stands is left out of `retro` today: without a change the new words are counted nowhere. |
 | D4 | Will the implementation be trivial? | no |  | A new setting, a new case for `look`, and who reads whom. |
 | D5 | Can the implementation run in an API session? | no |  | The person tries it on real issues before it is switched on. |
 | D7 | Does the module state only things about itself? | yes |  | The measure stands in `src/merge.js` and `src/design-rule.js`, each for its half. |
@@ -205,6 +229,7 @@ It does not count where the result looks like the blessed picture, a message say
 | CH1 | A setting of its own, `judgement` | A wider `by_rule` | `by_rule` is on in SE: a wider one would change what you see without your word. |
 | CH2 | The tool `look` reads results too | A new tool | It has the rule already that no author reads their own work, and its record. |
 | CH3 | A result of an issue that you sent back stays yours | The reader checks whether your note is done | Whether it is right now is your taste. Few issues are concerned. |
+| CH5 | Results first; designs after the next retro | Both at once | A wrong measure for designs costs more. Until then each design that you would notice has your yes. |
 | CH4 | What only your hand can do is told by the dispatcher | An issue in your list | It asks for a click in GitHub, and for no judgement. |
 
 ### Open points
@@ -212,8 +237,7 @@ It does not count where the result looks like the blessed picture, a message say
 | ID | Point | Problem | Needs | Why not you | Proposal | Disposition |
 | --- | --- | --- | --- | --- | --- | --- |
 | OP1 | Does a result that you can see go in without you, when it is built as you blessed it? | You would see it only afterwards. | decision | `A: yes, each one` or `B: yes, but for the cases of taste` or `C: no, as today` | B: you keep what only you can judge. |  |
-| OP2 | Does a design start without you, when it asks nothing and you would notice it? | Then nobody asks you once, not before and not after. | decision | `A: no, each such design comes to you once` or `B: yes, where a word of yours asks for it` | B: your word was the decision. No such word: it comes. |  |
+| OP2 | Does a design start without you, when it asks nothing and you would notice it? | You would read it only when it is built. | decision | `A: no, each such design comes to you first` or `B: yes, where a word of yours asks for it, and its result comes to you once` | B: your word was the decision, and you still see the result before it goes in. |  |
 | OP3 | Where do you find what went in without you? | A list that nobody opens is no check. The cockpit is your design. | decision | `A: in the report of the dispatcher and in the retro` or `B: also in the cockpit, as one folded line on top of the list` | B: one line, such as "5 went in without you since yesterday". |  |
-| OP4 | How does it begin? | A wrong measure for designs costs more than one for results. | decision | `A: results first, designs after the next retro` or `B: both at once` | A: until then each thing that you notice had your yes once, as a design. |  |
 
 Bottom line: the tool sends you choices, an agent reads the rest, and one line of settings turns it back.
