@@ -436,7 +436,7 @@ const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] =
 function lineAnswers(comments) {
   const out = {};
   for (const a of ANSWERS.records(comments).reverse()) {
-    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: a.c.created_at || '' };
+    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', by: a.by || '', at: a.c.created_at || '' };
   }
   return out;
 }

@@ -140,4 +140,6 @@ test('R5.ab: the retro counts what went in by the rule, and names what the perso
   assert.deepStrictEqual(r.changed.map((c) => [c.card, c.went, c.how, c.kind]), [
     [2, 'design', 'sent back', 'a choice (CH2)'], [3, 'build', 'reopened', 'the whole build'], [4, 'build', 'corrected by #10', 'ER2.1 The name was wrong'],
   ]);
+  comments[5].body = comments[5].body.replace('"act":"send-back"', '"act":"send-back","by":"session"');
+  assert.strictEqual((await count(api, 'o/r', { now: Date.parse('2026-12-22T12:00:00Z') })).changed[0].how, 'sent back, entered by a session for you,', 'not a word that they gave themselves');
 });

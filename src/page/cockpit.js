@@ -391,6 +391,9 @@ function startCockpit() {
   // newest first. An answer with no note has none.
   // A yes to a provisional output is one act, though it counts for the design too.
   const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool' && !(r.design && r.tab === 'input'));
+  // Who gave such an answer: a session writes with the token of the person, and its record says so.
+  const ENTERED = 'Entered by a session for you';
+  const whose = (a, own) => (a.by === 'session' ? ENTERED : own);
   function repliesIn(comments) {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
@@ -1057,7 +1060,7 @@ function startCockpit() {
         now.says = says;
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
           a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
@@ -1381,16 +1384,16 @@ function startCockpit() {
     }
     const mine = personAnswers(comments).filter((a) => HUMAN[a.tab] && HUMAN[a.tab][a.act]);
     const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
-      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text }));
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text, who: whose(r, 'Your action'), note: r.by === 'session' ? 'What the session wrote' : 'Your note' }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
     for (const r of rows.reverse()) {
-      const more = el('dl', {}, ...[['Date', r.date], ['Event', r.event], ['By', r.by], [r.kind === 'person' ? 'Your note' : 'What changed', r.what]]
+      const more = el('dl', {}, ...[['Date', r.date], ['Event', r.event], ['By', r.by], [r.note || 'What changed', r.what]]
         .filter(([, v]) => v).flatMap(([name, v]) => [el('dt', { text: name }), el('dd', { text: v })]));
       const all = el('tr', { class: 'version-more' }, el('td', { colspan: '2' }, more));
       const b = el('button', { type: 'button', 'aria-expanded': 'false', text: r.kind === 'person' ? r.event : firstWords(r.what) || r.event });
-      const row = el('tr', { class: 'version-row', 'data-kind': r.kind }, el('th', { scope: 'row', text: r.kind === 'person' ? 'Your action' : r.v }), el('td', {}, b));
+      const row = el('tr', { class: 'version-row', 'data-kind': r.kind }, el('th', { scope: 'row', text: r.who || r.v }), el('td', {}, b));
       all.hidden = true;
       row.addEventListener('click', () => { all.hidden = !all.hidden; b.setAttribute('aria-expanded', String(!all.hidden)); });
       body.append(row, all);
@@ -1584,7 +1587,7 @@ function startCockpit() {
       if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); showBubble(false); $('[data-act="comment"]', acts).focus(); }
     });
     const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, acts, bubble);
-    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: 'Your last answer: ' + (LINE_ACT[last.act] || last.act) + (last.note ? ' — ' + last.note : '') }), acts);
+    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: whose(last, 'Your last answer') + ': ' + (LINE_ACT[last.act] || last.act) + (last.note ? ' — ' + last.note : '') }), acts);
     sm.addEventListener('click', (e) => {
       if (e.target === sm && !bubble.contains(document.activeElement)) return;
       e.preventDefault();

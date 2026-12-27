@@ -1150,6 +1150,42 @@ test('R5.f: a yes to a design stands between the design and the build, though al
     '["v3 | Moved the tests.","Your action | Blessed","v2 | The Design chapter.","v1 | Initial version."]', 'newest first');
 });
 
+// What a session enters with the person's token, as records of src/template/bless.js have it.
+const entered = (tab, act, body, more = {}) => '<!-- se:answer ' + JSON.stringify({ v: 1, tab, act, by: 'session', body_sha256: sha256(body), ...more }) + ' -->\n**' + (act === 'bless' ? 'Blessed' : 'Sent back') + '** (design ' + tab + ')\n\n';
+test('R5.f: an answer that a session entered says so in the versions, and the row opens to its words; at 360 px no row runs over the edge', async (b, fake) => {
+  const words = 'Asked about this issue, they said: "in general it is okay, so please do it".';
+  fake.add({ number: 70, title: 'AB7 Versioned', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: BODY_X, body_html: VERSIONS + H(2, 'For the person') + '<ol><li>Summary line.</li></ol>',
+    comments: [{ body: entered('input', 'send-back', 'x') + 'They said "another way".' }, { body: answer('input', 'bless', 'y') + '\n\nMine.' }, { body: entered('input', 'bless', 'y') + words }] });
+  fake.issues.get(70).comments.forEach((c, n) => { c.created_at = '2026-12-0' + [2, 4, 5][n] + 'T09:00:00Z'; });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await openItem(page, 70);
+  const at = '[data-item="70"] .versions ';
+  eq(JSON.stringify(await page.$$eval(at + '.version-row', (r) => r.map((x) => [...x.children].map((c) => c.textContent).join(' | ')))),
+    '["Entered by a session for you | Blessed","Your action | Blessed","v2 | One tab now.","Entered by a session for you | Sent back","v1 | Design input written."]', 'who entered each');
+  await page.click(at + '.version-row button');
+  const more = await page.textContent(at + '.version-more:not([hidden]) dl');
+  assert(more.includes(words) && !more.includes('Your note'), 'its words, and no note of the person: ' + more);
+  const over = await page.$$eval(at + ':is(table, th, td, button)', (l) => l.filter((e) => e.checkVisibility() && (e.getBoundingClientRect().right > innerWidth || (e.tagName !== 'BUTTON' && e.scrollWidth > e.clientWidth + 1))).map((e) => e.textContent.slice(0, 40)));
+  eq(JSON.stringify(over), '[]', 'nothing over the edge');
+  if (process.env.SHOTS) await page.locator('[data-item="70"] .versions').screenshot({ path: process.env.SHOTS + '/entered.png' });
+});
+
+test('R5.f: the answer of an opened row, and the last answer on a line, say that a session entered them', async (b, fake) => {
+  const said = entered('output', 'send-back', WI_BODY, { lines: { M1: 'send-back' }, notes: { M1: 'Reach the errors.' } }) + 'They said "not like this".';
+  fake.add({ number: 5, title: 'AB5 Back', labels: ['se:package', 'se:iter-2', 'se:sent-back'], body: WI_BODY, comments: [{ body: said }] });
+  fake.add({ number: 6, title: 'AB6 Here', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY, comments: [{ body: said }] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await openItem(page, 6);
+  eq(await page.textContent('[data-item="6"] details.ln[data-line="M1"] .last-answer'), 'Entered by a session for you: Sent back — Reach the errors.', 'the line');
+  await page.click('[data-item="5"] > summary');
+  await page.waitForSelector('[data-item="5"] [data-your-answer]', { timeout: 5000 });
+  const t = await page.textContent('[data-item="5"] [data-your-answer]');
+  assert(t.startsWith('Entered by a session for you: Sent back') && t.includes('not like this'), 'the row: ' + t);
+  eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+});
+
 test('T106 se-flow #27: a version row names its author, from the column By, or Model in an older table; a table with neither still reads', async (b, fake) => {
   const withModel = H(2, 'Versions') + '<table><thead><tr><th>Version</th><th>Date</th><th>Event</th><th>Model</th><th>What changed</th></tr></thead><tbody>' +
     '<tr><td>v1</td><td>2026-12-01</td><td>Initial version</td><td></td><td>Design input written.</td></tr>' +
