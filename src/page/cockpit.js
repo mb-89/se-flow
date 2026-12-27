@@ -8,6 +8,9 @@ const ORDER = require('./order.js');
 const { listTable } = require('./list.js');
 const LINKS = require('./links.js');
 const { reviewLines } = require('./lines.js');
+const BLESS = require('./act-bless.js');
+const SEND_BACK = require('./act-send-back.js');
+const { PARK, UNPARK } = require('./act-park.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
@@ -110,8 +113,11 @@ function startCockpit() {
   // Each repository is asked every 10 s by default; with several, the asks are spread evenly over that time.
   const DEFAULT_POLL_S = 10;
   const { STATES, ANSWERED } = SEChecks;
-  const AFTER = { input: { 'bless': LABEL['input-blessed'], 'bless-with-changes': LABEL['input-blessed'], 'send-back': LABEL['sent-back'] },
-                  output: { 'bless': LABEL['done'], 'bless-with-changes': LABEL['done'], 'send-back': LABEL['sent-back'] } };
+  // The acts of a row, in their order. Bless and Send back answer a line too.
+  const ROW_ACTS = [BLESS, SEND_BACK, PARK, UNPARK], LINE_ACTS = [BLESS, SEND_BACK];
+  const SAID = Object.assign({}, ...ROW_ACTS.map((a) => a.said));
+  // How the record of a person's answer reads, or ''.
+  const saidOf = (a) => (['input', 'output'].includes(a.tab) && SAID[a.act]) || '';
 
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   // #repos=: what the link names; null without one.
@@ -1058,7 +1064,7 @@ function startCockpit() {
         now.says = says;
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
-          el('p', { class: 'reply-meta', text: 'Your answer: ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
+          el('p', { class: 'reply-meta', text: 'Your answer: ' + (saidOf(a) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
           a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
@@ -1380,9 +1386,9 @@ function startCockpit() {
         }
       }
     }
-    const mine = personAnswers(comments).filter((a) => HUMAN[a.tab] && HUMAN[a.tab][a.act]);
+    const mine = personAnswers(comments).filter(saidOf);
     const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
-      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: HUMAN[r.tab][r.act], by: '', what: r.text }));
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: saidOf(r), by: '', what: r.text }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
@@ -1470,7 +1476,7 @@ function startCockpit() {
   const review = reviewLines({ labelsOf, isProvisional, recordsOf: (repo) => recordsOf(repo), repoOf: (k) => repoOfKey(k) });
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
-  const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
+  const lineSaid = (act) => (LINE_ACTS.some((a) => a.id === act) ? SAID[act] : act);
   // A decision record as the project wrote it: its heading, then its bullets.
   function recordText(r) {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
@@ -1525,7 +1531,7 @@ function startCockpit() {
     bubble.hidden = !(l.id in st.notes);
     const acts = el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer on ' + l.id });
     const own = review.isDecision(l, issue);
-    for (const [act, label] of [['bless', own ? 'Keep' : 'Bless'], ['send-back', own ? 'Change' : 'Send back'], ['comment', 'Comment']]) {
+    for (const [act, label] of [...LINE_ACTS.map((a) => [a.id, own ? a.own : a.name]), ['comment', 'Comment']]) {
       const b = el('button', { type: 'button', 'data-act': act, text: label });
       if (act === 'comment') b.setAttribute('aria-expanded', String(!bubble.hidden));
       else b.setAttribute('aria-pressed', String(st.ans[l.id] === act));
@@ -1554,7 +1560,7 @@ function startCockpit() {
       if (t === 'keydown' && e.key === 'Escape') { e.preventDefault(); showBubble(false); $('[data-act="comment"]', acts).focus(); }
     });
     const sm = el('summary', { tabindex: '-1', role: 'none' }, fold, acts, bubble);
-    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: 'Your last answer: ' + (LINE_ACT[last.act] || last.act) + (last.note ? ' — ' + last.note : '') }), acts);
+    if (last) sm.insertBefore(el('span', { class: 'last-answer', text: 'Your last answer: ' + lineSaid(last.act) + (last.note ? ' — ' + last.note : '') }), acts);
     sm.addEventListener('click', (e) => {
       if (e.target === sm && !bubble.contains(document.activeElement)) return;
       e.preventDefault();
@@ -2229,7 +2235,7 @@ function startCockpit() {
     drawActs(d, true);
     p.append(replies || '', newerEl(k), sum);
     const msg = $('.msg', d);
-    if (msg.textContent === UNSEEN) msg.textContent = '';
+    if (msg.textContent === BLESS.UNSEEN) msg.textContent = '';
     const block = writeBlock();
     if (block) msg.textContent = block;
     if (note) msg.textContent = note;
@@ -2238,8 +2244,6 @@ function startCockpit() {
   // ---------- The answer buttons and the comment bubble (CP1.5) ----------
   // Four buttons at the end of each row under "Waiting for you": Bless, Send back, Park (Unpark), Comment.
   // They are drawn again only when what they show changes, so a poll never takes the focus away.
-  // Bless waits until the text of the card is there (SPEC R5.m): on MVP, and in an opened row. A folded row shows no text by design.
-  const UNSEEN = 'Its text is not here yet: bless it once you see it.';
   function drawActs(d, show) {
     const bar = $('.row-acts', d);
     if (!show) {
@@ -2251,35 +2255,29 @@ function startCockpit() {
     const o = opened.get(k);
     const tab = tabOf(o ? o.issue : i || {});
     const parked = d.dataset.part === 'parked';
-    const noSum = d.dataset.noSummary === '1';
+    const noSummary = d.dataset.noSummary === '1';
     const block = writeBlock();
-    // A work item read in full: the lines that keep Bless greyed out (PS2.10 D2).
-    const waits = o ? review.waits(k, o.issue) : [];
-    const unseen = d.open && $('.panel', d).dataset.loaded !== '1';
-    const wait = unseen ? UNSEEN : waits.length ? review.waitText(k, o.issue, waits) : '';
-    const sig = [tab, parked, noSum, !!block, wait].join('|');
+    const wait = BLESS.waits(review, k, o && o.issue, d.open && $('.panel', d).dataset.loaded !== '1');
+    const sig = [tab, parked, noSummary, !!block, wait].join('|');
     if (bar.dataset.sig === sig) return;
     const had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
     bar.dataset.sig = sig;
     bar.textContent = '';
     const ta = $('.answer-text', d);
     const msg = $('.msg', d);
-    const acts = [];
-    if (!noSum) acts.push(['bless', 'Bless']);
-    acts.push(['send-back', 'Send back'], parked ? ['unpark', 'Unpark'] : ['park', 'Park'], ['comment', 'Comment']);
-    for (const [act, label] of acts) {
-      const b = el('button', { type: 'button', 'data-act': act, text: label });
-      if (act === 'comment') {
+    for (const a of ROW_ACTS.filter((x) => x.shows({ parked, noSummary })).concat({ id: 'comment', name: 'Comment' })) {
+      const b = el('button', { type: 'button', 'data-act': a.id, text: a.name });
+      if (a.id === 'comment') {
         b.setAttribute('aria-expanded', String(!$('.bubble', d).hidden));
         b.setAttribute('aria-controls', $('.bubble', d).id);
         b.addEventListener('click', () => ($('.bubble', d).hidden ? openBubble(d) : closeBubble(d, true)));
       } else {
         if (block) b.disabled = true;
         // A greyed-out Bless keeps its tooltip: aria-disabled, not disabled, so the person reads which lines wait.
-        if (act === 'bless' && wait) { b.setAttribute('aria-disabled', 'true'); b.title = wait; }
+        if (a === BLESS && wait) { b.setAttribute('aria-disabled', 'true'); b.title = wait; }
         b.addEventListener('click', () => {
           if (b.getAttribute('aria-disabled') === 'true') { msg.textContent = b.title; return; }
-          return act === 'park' || act === 'unpark' ? parkItem(k, act === 'park', msg, bar) : answer(k, act, ta, msg, bar);
+          return a.record ? answer(k, a.id, ta, msg, bar) : parkItem(k, a, msg, bar);
         });
       }
       bar.append(b);
@@ -2360,8 +2358,6 @@ function startCockpit() {
     const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s || ''));
     return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
   }
-  const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
-                  output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
   // ---------- Spoken words (SPEC R5.l): the last ones come a moment after the person stops ----------
   // They belong to the issue that they were spoken for. Where its box takes them no more, they are kept as its comment on MVP, and
   // the top of the page says so, with the words.
@@ -2505,7 +2501,8 @@ function startCockpit() {
   function sayAtTop(title, note) { if (note === CHANGED) sayLost({ title }); else setBanner(title + ': ' + note, 'error'); }
   // Park and Unpark (CP1.3): one label, se:parked, so phone and desktop agree. No comment: the agents see no change.
   // The row moves at once; a failed write puts it back with the reason.
-  async function parkItem(k, on, msg, buttons, ui) {
+  async function parkItem(k, act, msg, buttons, ui) {
+    const on = act === PARK;
     const i = issues.get(k) || (opened.get(k) || {}).issue;
     const d0 = itemEls.get(k);
     if (!i || reading.has(k)) return;
@@ -2517,7 +2514,7 @@ function startCockpit() {
     let going;
     inPlace(() => {
       if (d0) { d0.open = false; closeBubble(d0, false); }
-      going = enqueue({ k, repo: i._repo, number: i.number, act: on ? 'later' : 'unpark', tab: tabOf(i), sha: sha256(i.body), given: i.updated_at }, i.title);
+      going = enqueue({ k, repo: i._repo, number: i.number, act: act.entry, tab: tabOf(i), sha: sha256(i.body), given: i.updated_at }, i.title);
       if (on && swTop === k) swGo(null);
       render();
     });
@@ -2635,11 +2632,11 @@ function startCockpit() {
   // Bless is greyed out while a line waits, as the row's Bless is (PS2.10), and until the text of the card is there.
   function swActs() {
     const o = swTop && swNow.o;
-    const waits = o ? review.waits(swTop, o.issue) : [];
+    const wait = BLESS.waits(review, swTop, o && o.issue, !o);
     const b = $('[data-act="bless"]', swEl.acts);
-    if (!o || waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = o ? review.waitText(swTop, o.issue, waits) : UNSEEN; }
-    else { b.removeAttribute('aria-disabled'); b.title = ''; }
-    if (o && swEl.msg.textContent === UNSEEN) swEl.msg.textContent = '';
+    if (wait) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+    b.title = wait;
+    if (o && swEl.msg.textContent === BLESS.UNSEEN) swEl.msg.textContent = '';
     for (const x of swEl.acts.children) x.disabled = !!writeBlock();
   }
   // The card on screen and the next one: the issue once (for its HTML and the ETag the answer checks), and its comments
@@ -2704,7 +2701,7 @@ function startCockpit() {
     swEl.msg.textContent = '';
     if (act === 'bless') {
       const b = $('[data-act="bless"]', swEl.acts);
-      if (!o) { swEl.msg.textContent = UNSEEN; return; }
+      if (!o) { swEl.msg.textContent = BLESS.UNSEEN; return; }
       if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(review.waits(k, o.issue), o.issue); return; }
     }
     if (act === 'comment') {
@@ -2716,7 +2713,7 @@ function startCockpit() {
       if (reading.has(k)) return;
       swGo(null);
       if (labelsOf(i).includes(PARKED)) { swSkip.push(k); drawSwipe(); return; }
-      return parkItem(k, true, swEl.msg, swEl.acts, swUi);
+      return parkItem(k, PARK, swEl.msg, swEl.acts, swUi);
     }
     return answer(k, act, swEl.text, swEl.msg, swEl.acts, swUi);
   }
@@ -2730,35 +2727,28 @@ function startCockpit() {
     if (!swipeOn() || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     if (e.target.closest && e.target.closest('textarea, input, select')) return;
     // Up and down stay the page's scroll keys; Park is its button.
-    const a = { ArrowRight: 'bless', ArrowLeft: 'send-back' }[e.key];
-    if (a) { e.preventDefault(); swAct(a); }
+    // A browser that fills in a form sends events without a key.
+    const a = ROW_ACTS.find((x) => x.key && x.key === e.key);
+    if (a) { e.preventDefault(); swAct(a.id); }
   });
   // ---------- The answers on their way: the outbox (src/page/outbox.js, SPEC R5.l) ----------
   const waitState = (tab) => (tab === 'output' ? 'wait-output' : 'wait-input'), waitLabel = (tab) => LABEL[waitState(tab)];
   // What an entry writes, and the labels it moves the card by.
-  function planOf(e) {
-    const opts = { text: e.text, lines: e.lines, notes: e.notes, built: e.built }, wait = waitLabel(e.tab);
-    const answered = (to) => ({ remove: [wait, PARKED].concat(to === LABEL.done ? [PROVISIONAL] : []), add: [to] });
-    return {
-      bless: () => ({ act: 'bless', opts, from: wait, ov: answered(AFTER[e.tab].bless) }),
-      'send-back': () => ({ act: 'send back', opts, from: wait, ov: answered(LABEL['sent-back']) }),
-      later: () => ({ act: 'park', opts: {}, from: wait, ov: { remove: [], add: [PARKED] } }),
-      unpark: () => ({ act: 'park', opts: { off: true }, from: wait, ov: { remove: [PARKED], add: [] } }),
-    }[e.act]();
-  }
+  const actOf = (e) => ROW_ACTS.find((a) => a.entry === e.act);
+  function planOf(e) { const from = waitLabel(e.tab); return Object.assign({ from }, actOf(e).plan(e, from)); }
   function move(e) {
     overrides.set(e.k, Object.assign(planOf(e).ov, { id: e.id }));
-    if (e.act === 'bless' || e.act === 'send-back') proof.set(e.k, ownProof());
+    if (actOf(e).record) proof.set(e.k, ownProof());
   }
   // The proof of an answer that the page itself gave: its record is not read yet.
   const ownProof = () => ({ ok: true, by: me, via: null, updated: null });
-  // The acts that write a label and no record.
-  const NO_RECORD = ['later', 'unpark'];
+  // The acts that write a label and no record, by their names in the outbox.
+  const NO_RECORD = ROW_ACTS.filter((a) => !a.record).map((a) => a.entry);
   // An answer that met a fault of GitHub: the top of the page says so until it is over.
   function overLate(e) { if (banner.dataset.kind === 'late' && !outbox.list().some((x) => x.late && x.id !== e.id)) setBanner(''); }
   const outbox = OUTBOX.makeOutbox({
     // An earlier page wrote acts that this one has no more.
-    read: () => loadJson(KEY.outbox, []).filter((e) => ['bless', 'send-back', 'later', 'unpark'].includes(e.act)).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
+    read: () => loadJson(KEY.outbox, []).filter(actOf).map((e) => Object.assign(e, { k: keyOf(e.repo, e.number) })),
     // With no room for all, those that it holds already stay, and one that is over goes.
     write: (l) => {
       if (store(KEY.outbox, JSON.stringify(l))) return true;
