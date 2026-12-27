@@ -1584,6 +1584,13 @@
       "new": true
     },
     {
+      "cmd": "tested <issue>",
+      "who": "integrator",
+      "says": "Runs the project's own test (the setting merge_test) for one blessed output, on the commit that the merge would make, in a clean checkout on this machine, and records on the issue how it ended. The merge takes the output only with a green record of that same commit.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "reply <issue>",
       "who": "agent",
       "says": "Answers the newest comment of the person on an issue that waits for them; without a text it gives the comment and the issue.",

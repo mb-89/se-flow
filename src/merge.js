@@ -173,6 +173,34 @@ function handedHead(comments) {
   return old ? old[1] : '';
 }
 
+// ---------- the test of the merge (the setting merge_test) ----------
+
+// How the look says of an output that nobody has tested it; the round and `waiting` name these to the integrator.
+const UNTESTED = 'waits for its test';
+// The record of a test, at the head of its comment: what stands further down may be words of the test. Nothing in it can end the mark.
+const testMark = (r) => `<!-- flow:tested ${JSON.stringify(r).replace(/[<>]/g, (x) => `\\u00${x.charCodeAt(0).toString(16)}`)} --` + '>\n';
+const TESTED = new RegExp('^<!-- flow:tested (\\{[^\\n]*\\}) --' + '>\\n');
+function tests(comments) {
+  return (comments || []).filter(answers.trusted).flatMap((c) => {
+    const m = TESTED.exec(String(c.body || '').replace(/\r\n/g, '\n'));
+    try { return m ? [{ ...JSON.parse(m[1]), c }] : []; } catch (e) { return []; }
+  });
+}
+// What the newest test says of a join: { green, record }, `green` null where none counts, with `why`. `tree`: the files of the join, or '' where only
+// the base is known. The join is made anew by each who makes it, with their name and the time in it, so its hash is never the same twice; the same
+// files on the same base are the same join, and what the merge puts into the base. A red one from before the newest yes counts no more: that yes asks for one more test.
+function testOf(comments, { base, tree = '', command, name = 'the base' }) {
+  const said = tests(comments).filter((r) => r.command === command && r.base === base && (!tree || r.tree === tree)).pop();
+  const yes = answers.newest(comments);
+  if (said && (said.green === true || !yes || comments.indexOf(said.c) > comments.indexOf(yes.c))) return { green: said.green === true, record: said };
+  const last = tests(comments).pop(), at = `${name} at ${base.slice(0, 7)}`;
+  const but = said ? 'its newest test is red, and from before the newest yes' : !last ? '' : last.command !== command ? 'its newest test was of another command' : last.base !== base ? `its newest test was with ${name} at ${String(last.base).slice(0, 7)}` : 'its branch has changed since its newest test';
+  return { green: null, why: `nobody has run the test of the setting merge_test on it with ${at}${but ? ` (${but})` : ''}` };
+}
+// Whether a blessed output has yet to be tested with this base. Whether its branch has changed since, only the look of the merge sees.
+const untested = (card, settings, base) => card.kind === 'card' && card.open && card.state === 'done' && !card.blockedBy.length && !openWords(card)
+  && testOf(card.comments || [], { base, command: settings.merge_test }).green === null;
+
 // ---------- what comes after a merge that did not go ----------
 
 // A question to the person that the tool wrote: its own, or that of a worker, which goes out with the token of a person (`release --asks`).
@@ -316,4 +344,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };

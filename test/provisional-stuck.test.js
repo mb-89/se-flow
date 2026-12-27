@@ -378,3 +378,25 @@ test('R5.z, R5.o: a provisional output that the person blessed with changes goes
   assert.doesNotMatch(w.words(1), /Waits for you/);
   assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /blessed by the person/);
 }));
+
+test('R5.o, R5.z: the own work of an issue is one new commit at each look, so the test counts by its files and its base; and only for these', within(issues(2), async (w) => {
+  const tested = require('../src/commands/tested.js');
+  const COMMAND = 'test -f b.txt && ! test -f a.txt';
+  await w.build(1, { 'a.txt': 'a\n' });
+  await w.build(2, { 'b.txt': 'b\n' });
+  w.main({ 'flow.yaml': `batch: "off"\nmerge: "on"\nprovisional: "on"\nrunner_check: check.yml\nmerge_test: "${COMMAND}"\nvisible: "README.md"\n` });
+  await w.answer(2, 'bless');
+  const look = () => w.look({ merge_test: COMMAND });
+  const api = (method, p, b) => w.request(method, p.replace(/^repos\/o\/r\/?/, ''), b);
+  const gh = { api, issue: (n) => api('GET', `issues/${n}`), comments: (n) => api('GET', `issues/${n}/comments`) };
+  const run = async () => { const log = console.log; console.log = () => {}; try { return await tested.run(['2'], { request: w.request, gh, repo: 'o/r', dir: w.tree, env: {} }); } finally { console.log = log; } };
+  const was = w.tip('work/ER1.2');
+  assert.match(await look(), /#2: waits for its test: nobody has run/);
+  assert.strictEqual(w.tip('work/ER1.2'), was, 'its branch keeps its history while nobody has tested it');
+  assert.strictEqual(await run(), 0, 'the test sees its own work alone, on the newest main');
+  w.main({ 'c.txt': 'c\n' });
+  assert.match(await look(), /#2: waits for its test: .*its newest test was with main at/);
+  assert.strictEqual(await run(), 0);
+  const said = await look();
+  assert.ok(w.files('main').includes('b.txt') && !w.files('main').includes('a.txt'), said);
+}));

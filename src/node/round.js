@@ -33,7 +33,7 @@ const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
 const said = require('../merge.js');
-const { HELD, UNPROVEN, waitsFor } = said;
+const { HELD, UNPROVEN, UNTESTED, waitsFor } = said;
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -324,6 +324,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const found = !lists[0] ? null : await merge.start({ gh, repo, ref, settings, mine, say: (l) => did.push(l), ended: (r) => { looked = r; } }, now());
   const merging = found && { id: found.id, at: st.merging && st.merging.id === found.id && st.merging.at || now(), round: now() };
   keep({ merging });
+  // The outputs that nobody has tested yet are work for the integrator itself, so each round names them.
+  const untested = await merge.untested(gh.api, repo, settings, cards);
+  if (untested.length) did.push(merge.wantTest(untested, settings.runner_base));
   // Why the last look of the merge left a card waiting: read once for each look. GitHub gives no answer: the next round asks.
   if (looked && looked.id !== st.left.run) st.left = await merge.told(gh, looked).catch(() => st.left);
 
@@ -476,7 +479,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const [stay, unproven, still] = [[], [], []];
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
-    const why = leftBy(c);
+    const left = leftBy(c), why = left.startsWith(UNTESTED) ? '' : left;
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
@@ -531,7 +534,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   // It ends each turn with one timer. How it counts hangs on its workers.
   const rest = far ? AWAY : `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
   const then = last && quiet ? 'Close down, as your last step says.' : handOver ? `${tidy ? `${tidy} ` : ''}There is a newer tool than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
-    spoken.length && 'Say with the tool words what became of each entry of "words".', start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
+    untested.length && 'Run the test of one issue that waits for it, as "did" says.', spoken.length && 'Say with the tool words what became of each entry of "words".', start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
     !say ? rest
       : (merging && !far) || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging && !far ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
@@ -549,7 +552,7 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
     repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), words: spoken, tell: tell.map(says),
     waits: says([second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
     then,
-    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !live(runs),
+    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !untested.length && !live(runs),
   };
 }
 

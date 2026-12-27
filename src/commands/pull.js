@@ -69,6 +69,13 @@ async function merges(cards, { repo, api }, settings, now) {
   return due.filter((c, i) => got[i]);
 }
 
+// The blessed outputs of one repository that wait for the test of the setting merge_test.
+async function untestedOf(cards, { repo, api }, settings) {
+  const done = settings.merge_test ? cards.filter((c) => c.state === 'done') : [];
+  await pool(done.filter((c) => !c.comments && c.commentCount), AT_ONCE, (c) => github.comments(repo, api, c));
+  return lookOf.untested(api, repo, settings, done);
+}
+
 // What came to a card since its hand-in and is no answer and no comment of the tool itself: a find of another card, or a word that somebody wrote. Its first line each.
 function since(c) {
   const all = (c.comments || []).filter(answers.trusted), at = all.findLastIndex(answers.handedIn);
@@ -127,6 +134,8 @@ async function workOf({ plan, api }, values, effective, now = Date.now()) {
     return late.filter((c) => unanswered(c));
   };
   for (const r of new Set(open.map(of))) if (!out[r]) add(await wrote(open.filter((c) => of(c) === r), r));
+  // A blessed output that nobody has tested yet waits for an integrator alone.
+  for (const r of new Set(open.map(of))) if (!out[r] && api) add(await untestedOf(open.filter((c) => of(c) === r), { repo: r, api }, effective));
   // An output costs a read of its comments, so they are asked only where nothing else is work.
   for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));
   return out;
@@ -219,6 +228,11 @@ module.exports = {
       const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
       if (you.length) answer.with_you = you;
       answer.work = await workOf(src, values, project.effective(o.dir).values);
+      if (src.save) {
+        const effective = project.effective(o.dir).values;
+        const tests = lookOf.wantTest(await untestedOf([...plan.cards.values()].filter((c) => c.repo === plan.home), { repo, api }, effective), effective.runner_base);
+        if (tests) answer.tests = tests;
+      }
       // The red runs on main, each time they stand.
       if (src.save) {
         const seen = await redRuns(repo, need);
@@ -251,7 +265,7 @@ module.exports = {
     const named = (o) => Object.entries(o).map(([k, v]) => `${k} ${v == null ? 'none' : v}`).join(', ');
     const line = (x, i) => `${String(i + 1).padStart(3)}. ${called(x.card)}: ${x.move.act === 'review' ? 'review ' + x.card.state + (x.card.marks.provisional ? ', provisional: design, decisions and result together' : '') : `${x.move.from} -> ${x.move.to}`}`
       + (x.keys ? ` (${named(x.keys)})` : ` (tiers ${named(x.tiers)}; score ${x.score})`);
-    for (const l of answer.red || []) console.log(l);
+    for (const l of [...(answer.red || []), answer.tests].filter(Boolean)) console.log(l);
     if (first.length) console.log(`The merge looks at these first, and they go in without you where nothing that you see has changed: ${first.map(called).join(', ')}.`);
     if (!r.next) {
       const why = Object.entries(held).map(([k, n]) => `${n} held by ${k}`).join(', ');
