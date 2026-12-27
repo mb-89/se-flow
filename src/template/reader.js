@@ -15,7 +15,8 @@ const TEXT = `## What the person reads
 **All of it fits on one screen of a phone: 80 to ${SCREEN} words, questions and choices included.** One person reads it who did not
 follow the work, and says yes or no from these words alone: the title, the opening of the Overview, each question under \`### Open points\`
 and each row of \`### Choices\`. More words only where each further question is truly theirs. Write it last, then cut it. All the rest is for
-agents, the tables of questions (O1, D1, M1) too, and may be as long as the builder needs.
+agents, the tables of questions (O1, D1, M1) too, and may be as long as the builder needs. \`check\` counts every word of it, the three labels and the cells too.
+In a rework the title may change where it says nothing to them; write that in your report, for the title on GitHub is changed apart.
 
 The Overview opens with three short paragraphs, before the line \`Outcome:\`:
 
@@ -28,11 +29,11 @@ The Overview opens with three short paragraphs, before the line \`Outcome:\`:
 What gets a row of its own, for they must answer it:
 
 - A question that only they can judge: what they want, what they pay or risk. One sentence for each cell: what happens today, what each answer brings
-  them in their life and not in the code, and your proposal. Not: a question whose answer changes nothing yet, and not the yes itself, such as whether to close the issue.
+  them in their life and not in the code, and your proposal. Its options may link to a picture: \`[See all three](https://...)\`. Not: a question whose answer changes nothing yet, and not the yes itself, such as whether to close the issue.
 - A choice of yours that they could well want otherwise. Few issues have one.
 - No row: what they answered already, also in a short answer that you had to read in one way (do it); what comes later (a line of "${CHANGES}"); and
   each choice of which they would say "What does this mean?" or "I do not care". Such a choice, and a question of the old text that is settled or was
-  never theirs, is a point of the list \`### ${NOTES}\` in the same chapter, with the other option and why. The builder and the second reader read it there.
+  never theirs, or that is asked later, is a point of the list \`### ${NOTES}\` in the same chapter, with the other option and why. The builder and the second reader read it there.
 - A point that somebody else must act on (\`mechanism\`, \`access\`, \`design\`) stays an open point: the integrator finds it there. Only the cell "Why not you" names the file.
 
 How it reads:

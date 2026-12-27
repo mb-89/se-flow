@@ -1483,40 +1483,45 @@ function startCockpit() {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
     return [el('p', { class: 'parts-head', text: head.replace(/^\S+ /, '') }), el('ul', { class: 'parts record' }, ...rest.map((x) => el('li', { text: x.replace(/^- /, '') })))];
   }
-  // The text of a cell with its links, such as to a picture of the options.
-  const linked = (text) => String(text || '').replace(/`/g, '').split(/(\[[^\]]+\]\(https:\/\/[^\s)]+\))/).map((x) => { const m = /^\[(.+)\]\((https:.+)\)$/.exec(x); return m ? el('a', { href: m[2], target: '_blank', rel: 'noopener noreferrer', text: m[1] }) : x; });
+  // The text of a cell with its links: one that it writes itself, such as to a picture of the options, and the issues that it names (#12, owner/name#12).
+  const LINKS_IN = /(\[[^\]]+\]\(https:\/\/[^\s)]+\)|(?<![\w/&])(?:[\w.-]+\/[\w.-]+)?#\d+\b)/;
+  const linked = (text, repo) => String(text || '').split(LINKS_IN).map((x) => {
+    const own = /^\[(.+)\]\((https:.+)\)$/.exec(x), issue = !own && /^([\w.-]+\/[\w.-]+)?#(\d+)$/.exec(x);
+    return own || issue ? el('a', { href: own ? own[2] : 'https://github.com/' + (issue[1] || repo) + '/issues/' + issue[2], target: '_blank', rel: 'noopener noreferrer', text: own ? own[1] : x }) : x;
+  });
   // `plain`: in a text that opens for the person, a question says only what they need to answer it.
   function lineDetail(l, repo, plain) {
     const box = el('div', { class: 'detail' });
+    const say = (text) => el('p', {}, ...linked(plain ? String(text || '').replace(/`/g, '') : text, repo));
     if (l.kind === 'point') {
       if (l.shape === 'deviations') {
-        box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+        box.append(el('p', { class: 'parts-head', text: 'Why:' }), say(l.why));
       } else if (l.shape === 'records') {
-        box.append(el('p', { class: 'parts-head', text: l.missing ? 'It applies to:' : 'Why:' }), el('p', { text: l.missing || l.why || '' }));
+        box.append(el('p', { class: 'parts-head', text: l.missing ? 'It applies to:' : 'Why:' }), say(l.missing || l.why));
         const all = (recordsOf(repo) || { records: [] }).records;
         for (const id of RECORDS.idsOf(l.missing ? l.id : l.text)) box.append(...all.filter((r) => r.id === id).flatMap(recordText));
       } else if (l.shape === 'choices') {
-        for (const p of l.asked || []) box.append(el('p', { class: 'parts-head', text: 'It decides ' + p.id + ', which asked you:' }), el('p', { text: p.text }), el('p', { text: p.whyNot || '' }));
-        box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), el('p', { text: l.instead || '' }));
-        box.append(el('p', { class: 'parts-head', text: 'Why:' }), el('p', { text: l.why || '' }));
+        for (const p of l.asked || []) box.append(el('p', { class: 'parts-head', text: 'It decides ' + p.id + ', which asked you:' }), say(p.text), say(p.whyNot));
+        box.append(el('p', { class: 'parts-head', text: 'Instead of:' }), say(l.instead));
+        box.append(el('p', { class: 'parts-head', text: 'Why:' }), say(l.why));
       } else if (l.shape === 'open points' && plain && l.needs === 'decision') {
-        if (l.problem) box.append(el('p', {}, ...linked(l.problem)));
-        for (const [head, text] of [['You can say:', l.whyNot], ['Bless takes this:', l.proposal]]) box.append(el('p', { class: 'parts-head', text: head }), el('p', {}, ...linked(text)));
+        if (l.problem) box.append(say(l.problem));
+        for (const [head, text] of [['You can say:', l.whyNot], ['Bless takes this:', l.proposal]]) box.append(el('p', { class: 'parts-head', text: head }), say(text));
       } else if (l.shape === 'open points') {
         box.append(el('p', { class: 'meta', text: (l.list || 'Open point') + ' · needs: ' + (l.needs || '') + ' · disposition: ' + (l.disp || 'not yet given') }));
-        if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), el('p', { text: l.problem }));
-        box.append(el('p', { class: 'parts-head', text: 'Why the issue cannot do it:' }), el('p', { text: l.whyNot || '' }));
-        box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), el('p', { text: l.proposal || '' }));
+        if (l.problem) box.append(el('p', { class: 'parts-head', text: 'The problem:' }), say(l.problem));
+        box.append(el('p', { class: 'parts-head', text: 'Why the issue cannot do it:' }), say(l.whyNot));
+        box.append(el('p', { class: 'parts-head', text: 'When you bless it:' }), say(l.proposal));
       }
     } else {
       box.append(el('p', { class: 'meta', text: l.question + (l.kind === 'question' ? ' · Met: ' + (MET_WORD[l.met] || l.met) : '') + (l.important ? ' · important (!)' : '') }));
       const parts = l.met === 'partly' ? SEChecks.partsOf(l.evidence) : null;
-      if (!parts) box.append(el('p', { text: l.evidence }));
+      if (!parts) box.append(say(l.evidence));
       else {
-        if (parts.before) box.append(el('p', { text: parts.before }));
+        if (parts.before) box.append(say(parts.before));
         for (const [name, list, cls] of [['Met', parts.met, 'met'], ['Missing', parts.missing, 'missing']]) {
           box.append(el('p', { class: 'parts-head', text: name + ':' }));
-          box.append(el('ul', { class: 'parts ' + cls }, ...list.map((x) => el('li', { text: x }))));
+          box.append(el('ul', { class: 'parts ' + cls }, ...list.map((x) => el('li', {}, ...linked(x, repo)))));
         }
       }
     }
