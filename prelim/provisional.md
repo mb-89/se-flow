@@ -29,7 +29,7 @@ Each piece is a branch above main 5a54ceb or a little before it. Nothing of it i
 
 ## Waiting for an answer
 
-- #57, only the tests that a change touches: `provisional/page-57`, 69182bb. It is joined with main and tested. It needs OP1 and OP10.
+- #57, only the tests that a change touches: `provisional/page-57`, 69182bb. It is joined with main and tested. It needs OP1 (go on and cut the rest of the page into parts?) and OP10 (all page tests once, about 8 minutes, before this goes in?). Its other proposals are built, or are work of their own.
 - #56, branches that are no longer needed: `provisional/branches-56`, d32bbc0. It is built by its own four proposals: only when somebody asks, by the integrator without you, a squashed branch stays until it is named, and a rule of GitHub protects an old branch.
   - Tests: 198 module tests and one page case, after the join with main. A look at the branches of this repository gives 56 that would go and 76 that stay. Nothing was deleted.
   - Not checked: a real deletion on GitHub. It needs the workflow on main first.
@@ -40,5 +40,5 @@ Each piece is a branch above main 5a54ceb or a little before it. Nothing of it i
 - The plan keeps an empty line when the last open issue goes.
 - The note "kept" stands only on the first row of the answers that wait to be sent.
 - Bless stays green on an issue whose text says not to press it.
-- The rehearsal test takes five minutes.
+- The rehearsal test takes five minutes. It can be cut into several files that run side by side. That waits until #58 and #59 are in, for they change the same file.
 - The full set of tests has never run on GitHub's release job.
