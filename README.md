@@ -121,7 +121,7 @@ Then run `node flow.html setup` again: every step should say done or check by ha
 In a cloud session the allow rules of `.claude/settings.json` do not count. Claude Code's page cloud-environments says so, and a
 trial on 22 Dec 2026 showed it: each call of a tool that acts went to the check of Auto mode. So the agents do not depend on
 the rules; they help where a session runs on a machine whose folder you trust. The deny rules count everywhere. What each
-agent does when a call is refused is in its `how`.
+agent does when a call is refused is in its `how`: it stops, names the lock to you, and asks.
 
 | Call | Who | What Claude Code's pages say |
 |---|---|---|

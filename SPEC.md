@@ -500,7 +500,11 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     sessions hold their cards. (UC6)
 - f. A call of a session may be refused, by a rule or by the check of Auto mode. `how` names for each of the three
   agents the calls this may meet and what it does then: it says it once in one sentence, tries no other way, and goes
-  on with the rest. (UC6)
+  on with the rest. One rule stands in the `how` of all four, the runner's too: a refused act is a question to the
+  person, never a way around. The agent stops, names the lock in plain words, and asks before anything is written. A
+  yes to the wish is no yes to a way around the lock, and an earlier case is no permission. Where no person reads
+  along, as in a run, it tells the one who can ask them. A fault that a check finds in its own text or code is no
+  lock: it mends that. (UC6)
 - g. The integrator needs one tool, `round`, and judges nothing itself.
   - The tool ends dead claims and an answer of the person that was cut short (R5.l), starts the merge, and decides for
     each ready card: a session where it may need a person (`box_may_take`), the batch for a design that is not urgent,

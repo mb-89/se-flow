@@ -108,10 +108,11 @@ const PROMPTS_OF = {
   dispatcher: [['The integrator\'s prompt (give it to each integrator session you start)', 'integrator']],
 };
 
-// What Auto mode may refuse a role, although it is its work, and what the role does then (SPEC R6.f).
 // What a careful agent would else ask at each step (SPEC R6.e). It speaks to the agent only: a refusal still stops the call.
-const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card. When they say stop, or name less, that holds. After each finished step, and before each push, read your waiting messages: one may tell you to stop.';
-const REFUSED = 'A call may be refused, by a rule or by the check of Auto mode. Then say in one plain sentence what was refused and what stays undone, once, and go on with the rest. Do not try the same act another way, and do not ask another session to do it.';
+const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card, or an act that was refused. When they say stop, or name less, that holds. After each finished step, and before each push, read your waiting messages: one may tell you to stop.';
+// The one rule for an act that is refused (SPEC R6.f), for every role with a procedure.
+const REFUSED = 'A tool, a setting or a check may refuse an act, and so may a rule or Auto mode. Stop there. Name the lock to the person in plain words, say once what stays undone, and ask, before anything is written. A yes to the wish is no yes to a way around the lock, and an earlier case is no permission. Does no person read your session, as in a run? Then tell the one who can ask them: your integrator or dispatcher, or the report on the issue. Do not try the same act another way, and do not ask another session to do it. Go on with the rest. A refusal that names a fault in your own text or code is no lock: mend it.';
+// What Auto mode may refuse a session, although it is its work, and what the role does then.
 const STOPS = {
   dispatcher: [
     ['a page of the session list, refused or failed (list_sessions)', 'start none, and say so'],
@@ -216,7 +217,7 @@ function text(h) {
   if (h.marks.length) out.push('', 'Marks you may set:', ...h.marks.map((s) => '  ' + s));
   if (h.named.length) out.push('', 'Where the flow names you:', ...h.named.map((s) => '  ' + s));
   for (const p of h.prompts || []) out.push('', `${p.title}:`, '', ...p.text.split('\n').map((l) => '    ' + l));
-  if (h.refused.length) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
+  if (def.procedures[OLD[h.role] || h.role]) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
   if ((h.commands || []).length) out.push('', 'The tools of these steps, as the commands people type:', ...h.commands.map((s) => '  ' + s));
   else if (!STOPS[h.role]) out.push('', `Ask more: ${flow} moves <card>, ${flow} help <card>, ${flow} settings.`);
   return out.join('\n');
