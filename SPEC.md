@@ -380,7 +380,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   how many issues are left, the day it probably ends, and how that stands to the deadline, with a bar of what is in
   work, waits, is ready or is blocked. It is folded, and its one line says whether all streams are in time. An opened
   stream lists its issues in the order of the schedule, each with its day. The green points that the file names stand
-  below, and an issue that crosses a gate stands apart, with its reason. The page asks for the finished issues only
+  below, each in the colour of the check on main. Where the merge asks for the project's own test (`merge_test`), or the
+  project names no check, GitHub tests nothing, and the point says so in place of a colour. An issue that crosses a gate
+  stands apart, with its reason. The page asks for the finished issues only
   while that list is open, every five minutes at most. No measured time leaves the memory of the page: neither its
   storage nor a request holds one. (UC5)
 - x. The Plan is a road: it shows where we are now, and which branch is farther.

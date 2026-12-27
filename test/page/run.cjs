@@ -8395,6 +8395,15 @@ test('R5.v: a green point is not reached while an issue is open; then the check 
   await until(async () => two.page.$(MAP), 5000, 'the map');
   await openMap(two.page);
   await until(async () => (await point(two.page, 'Story 11 runs')) === 'Story 11 runs|0||red', 5000, 'red');
+  await two.ctx.close();
+  // The merge asks for the project's own test: the check on GitHub proves nothing, green or red.
+  const key = 'acme/proj@:flow.yaml';
+  fake.files.set(key, fake.files.get(key).replace(/^( *)streams: .*$/m, (l, at) => `${l}\n${at}merge_test: "npm run near"`));
+  const three = await onMap(b, fake, { view: 'plan' });
+  await ready(three.page);
+  await until(async () => three.page.$(MAP), 5000, 'the map');
+  await openMap(three.page);
+  await until(async () => (await point(three.page, 'Story 11 runs')) === 'Story 11 runs|0||no test on GitHub', 5000, 'no colour');
 });
 
 test('R5.v: the finished issues are asked only while the list of all issues is open, and no measured time is stored or sent (F58.b)', async (b, fake) => {
