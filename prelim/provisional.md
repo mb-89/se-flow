@@ -22,10 +22,27 @@ Each piece is a branch above main 5a54ceb or a little before it. Nothing of it i
 - Tests: the 7 page cases R5.v (the new part was red first), the tests of the spec.
 - Not checked: SE sets no `merge_test` yet, so its points stay green until it does.
 
-## In work
+### Only what needs your judgement (#58): `provisional/judgement-58`, 415a708, off by default
+- What you see when it is on: a finished result comes to you only with a question that is yours. A second agent reads each one first. The list says in one folded line on top what went in without you since yesterday.
+- A result that is known to be broken goes back to a worker without you.
+- Always yours: what you never read, a setting or a lock, a release, provisional work, and what you marked or sent back.
+- Choices: doubt and taste come to you, instead of an average of agents. No agent can take a fault away that another one found. A question that you were asked before it is on stays yours.
+- Tests: 299 module tests, one page case, and the contract with cue. The whole set did not run.
+- A trial with two fresh readers on five results that wait in SE: 2 "one point is yours", 3 "it has a fault", 0 "goes in". Two of the faults were new, and I found them in the code too. About 273,000 tokens for the five. No reader has let a result in yet, so how well "goes in" is judged is not known.
+- The way in: `judgement: "on"` in `flow.yaml` on the default branch. The way out: take the line out.
 
-- #58, only what needs your judgement: `provisional/judgement-58`, off by default.
-- #59, a yes in the chat: `provisional/chat-yes-59`, off by default.
+### A yes in the chat (#59): `provisional/chat-yes-59`, 127e065, the chat part off by default
+- What you see when it is on: the dispatcher asks "To do it, type: yes 47". You type "yes 47", and the issue has your yes. It is the same way as in SE.
+- What you see also when it is off: "Take back a yes" in the menu, and in the opened row of an issue with your yes. One tap before the work is in, two taps after it.
+- Choices: only the bare "yes 47" or "ja 47" counts, instead of a sentence. What the question cannot say in full goes to the page. Any new comment ends the question.
+- Tests: 293 module tests, 3 page cases, and the contract with cue. The whole set did not run.
+- Not checked: a real chat, a real phone, a real revert of merged work. The signs of a typed message are not documented by Claude Code; if they change, the tool refuses.
+- A lock is a rule and no wall: a session that cheats could still enter a yes.
+- The way in: `chat_yes: on` in `flow.yaml` on the default branch, and you take two lines out of `deny` in `.claude/settings.json`. The way out: `chat_yes: off`.
+
+### All of it on one branch: `provisional/together`, 6b403e6
+- It holds #47, #48, #56, #57, #58, #59 and the points of the progress map, joined with main. Each also stands alone.
+- Tests: 719 module tests, green after two repairs, and 14 page cases by name. Not run: all page cases together (OP10 of #57).
 
 ## Waiting for an answer
 
@@ -40,5 +57,5 @@ Each piece is a branch above main 5a54ceb or a little before it. Nothing of it i
 - The plan keeps an empty line when the last open issue goes.
 - The note "kept" stands only on the first row of the answers that wait to be sent.
 - Bless stays green on an issue whose text says not to press it.
-- The rehearsal test takes five minutes. It can be cut into several files that run side by side. That waits until #58 and #59 are in, for they change the same file.
+- The rehearsal test takes five minutes. It can be cut into several files that run side by side. That waits until #58 and #59 are in.
 - The full set of tests has never run on GitHub's release job.
