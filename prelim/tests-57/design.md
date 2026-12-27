@@ -183,7 +183,7 @@ The rule: a module brings what it defines, and it gets collected. A library is t
 
 | What | Today | Afterwards |
 | --- | --- | --- |
-| The acts | eight places | each act brings its own, and a list collects them |
+| The acts | eight places | each act brings its own, and it gets collected (OP9) |
 | The tabs | `showView`, `openView` and `START_VIEW` name each | each view brings its name, its element and `show` |
 | The saved copy | `restore` and "Clear cache" fill or empty the variables of others | each owner brings `save` and `take` |
 | What was typed and not sent | `keepTyped` reads the rows, MVP and the lines | each brings its own |
@@ -194,7 +194,7 @@ Where it does not hold:
 - The order of the cards, `src/engine.js` and the labels are libraries: MVP, the list and the Plan must agree.
 - The runner does not know an interface. A change inside a library reaches each test that loads it. Only passing it as an argument avoids that.
 - The head that floats, what lies over what, and the order of the start concern all parts at once.
-- A list of the parts is one more file that everybody touches, by one line (OP9).
+- What collects the parts must not become one more file that everybody touches (OP9).
 
 #### What stays for the whole page
 
@@ -224,10 +224,10 @@ cases (opens with no network); R5.x Answer opens MVP; R5.t whatever moves the pa
 | --- | --- | --- | --- | --- | --- | --- |
 | OP1 | How a change of the page gets tested before a release: `modules with a test each` \| `the rule as it is` | You said no to a fixed set and to kept recordings. By the plain rule 3 page cases run | person | It is many issues of work | `modules with a test each`, in the order above: Bless, Send back and the outbox first | |
 | OP2 | What is the release branch: `the branch release, then the tag` \| `the tag only` | se-flow has no release branch. With the tag only, the first red test shows after the tag is out | person | It changes how you release | `the branch release, then the tag`: you push main to `release`, every test runs, then you tag that commit. It is built so; the tag runs them again | |
-| OP3 | What a green check on main may start: `as today` \| `only after a release` | Rules that merge by a green check, and the page's dev address, read the same check. It now says less | person | It decides what goes into main without you | `as today`, for the dev address is for trying out. Think again if a red release comes from a merge by rule | |
+| OP3 | What may start by the green of `check` on main: `as today` \| `only after a release` \| `nothing` | Since 27 December `check` on main runs no test, so its green says nothing about the code. The merge of a blessed result and the page's dev address still start by it. This branch leaves that as it is | person | It decides what goes into main, and to your phone, without a test | `as today` until the merge runs the touched tests itself, as an issue of its own: until then the one who pushes or hands in runs them | |
 | OP4 | The core modules still run nearly everything: `leave it` \| `split the rehearsal` | A file that a test loads counts as reached, also when the test uses no line of it | person | It is more work than this issue | `split the rehearsal`, as an issue of its own: half of the time is in that one file | |
 | OP8 | How a drawing is tested alone: `Chromium with this module only` \| `a small DOM made for the tests` \| `only the decisions` | node has no DOM, and se-flow takes no dependency | person | It sets how fast and how true these tests are | `Chromium with this module only`. The test loads the module with `require()` too, so the reach is proven. How long it takes is not measured | |
-| OP9 | How the parts are collected: `a list with one line each` \| `the build collects a folder` | A list is a file that everybody touches | person | It is your rule for the structure | `a list with one line each`, as `src/commands/index.js` does today. It is plain, and node and the browser read the same | |
+| OP9 | How the parts are collected: `the build collects a folder` \| `a list with one line each` | A list is a file that everybody touches | person | It is your rule for the structure | `the build collects a folder`: a new part is a new file, and no other file changes. The build puts every file of `src/` into flow.html already, so the browser needs no more than a module that the build writes, with the parts by name. The cost is in node: a test that loads the sources has no such module, for it is made by the build, and the page may not read a folder. So the test of one part loads that part, and only what starts all parts loads the collected ones. A file that is put into the folder by mistake is in the page at once. Not tried yet; Bless alone needs neither | |
 | OP10 | What guards a cut until the release: `all page cases before the merge of each cut` \| `only the new test` | A cut touches `cockpit.js`, and the rule runs 3 page cases for it | person | Only you ask for a full run, about 8 minutes each | `all page cases before the merge of each cut`. It is an exception to your rule, for these issues only | |
 
 Bottom line: the runner keeps your rule. A change of the page is hardly tested before a release, and stays so until its part is a module with its own test. Bless is
