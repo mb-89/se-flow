@@ -173,7 +173,13 @@ test('R1.b, R3.f: a move that was cut between its two labels ends when the same 
     cut.down = () => false;
     assert.strictEqual(cut.labels(7).split(' ').length, 2, path.join(' '));
     const other = { push: 'bless', bless: 'back', back: 'bless', claim: 'bless' }[path.at(-1)];
-    await assert.rejects(moves[other](cut), /#7 is in two states, .* and .*: a move was cut short.*remedy: run it again \((push|pull|bless|send back)\), or take one of the labels/);
+    // The remedy names the move that was cut; between the same two states another one may stand beside it.
+    const own = { push: 'push', claim: 'pull', bless: 'bless', back: 'send back' }[path.at(-1)];
+    await assert.rejects(moves[other](cut), (e) => {
+      const [, named] = /#7 is in two states, .* and .*: a move was cut short.*remedy: run it again \(([^)]+)\), or take one of the labels/.exec(e.message) || [];
+      assert.ok(named && named.split(' or ').includes(own), `${path.join(' ')}: ${e.message}`);
+      return true;
+    });
     await last(cut);
     assert.strictEqual(cut.labels(7), whole.labels(7), path.join(' '));
   }
