@@ -314,6 +314,31 @@ test('R5.o, R5.w: a step is not merged by a yes that a session wrote, with their
   } finally { await w.close(); }
 });
 
+test('R5.o: the commit of a yes is the one of its hand-in: no other comment and no later change brings unseen work in', async () => {
+  const { headMark } = require('../src/merge.js');
+  const claude = { author_association: 'OWNER', user: { login: 'person' }, performed_via_github_app: { slug: 'claude' } };
+  const ways = {
+    'a mark in a plain comment, and a yes as the tool that names the press': async (w, push, say) => { await w.answer(1, 'bless'); const press = w.issues[1].notes.findLast((c) => /se:answer/.test(c.body)); say(`I looked.${headMark(push())}`); say(press.body.replace('"act":"bless"', `"act":"bless","by":"tool","stands":${press.id}`)); },
+    'the same mark before the press': async (w, push, say) => { say(`I looked.${headMark(push())}`); await w.answer(1, 'bless'); },
+    'a hand-in after the press, and a yes as the tool that names it': async (w, push, say) => { await w.answer(1, 'bless'); const press = w.issues[1].notes.findLast((c) => /se:answer/.test(c.body)); say(`Handed in (wait-output).${headMark(push())}`); say(press.body.replace('"act":"bless"', `"act":"bless","by":"tool","stands":${press.id}`)); },
+    'the mark of the hand-in changed after the press': async (w, push) => { await w.answer(1, 'bless'); const c = w.issues[1].notes.findLast((x) => x.body.startsWith('Handed in') && /flow:head/.test(x.body)); Object.assign(c, claude, { body: `Handed in (wait-output).${headMark(push())}`, updated_at: new Date(Date.parse(w.issues[1].notes.findLast((x) => /se:answer/.test(x.body)).created_at) + 1).toISOString() }); },
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const w = await built();
+    try {
+      let id = 7000;
+      await way(w, () => add(w, 'work/ER1.1', 'unseen.md'), (text) => w.issues[1].notes.push({ ...claude, id: (id += 1), body: text, created_at: new Date().toISOString() }));
+      await w.look();
+      assert.strictEqual(sh(['ls-tree', '--name-only', 'main', 'unseen.md'], w.git), '', name);
+      assert.strictEqual(w.at(1), OUTPUT, `${name}: ${w.words(1).slice(-600)}`);
+      // The tool names the commit that the branch is at, and the next press is for that one: nobody is locked out.
+      await w.answer(1, 'bless');
+      await w.look();
+      assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'unseen.md'], w.git)], ['closed', 'unseen.md'], `${name}: ${w.words(1).slice(-600)}`);
+    } finally { await w.close(); }
+  }
+});
+
 const STEP = '---\ntemplate: step\nstep: 5.2\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted. |\n| S2 | Does the step pass its checks? | yes | | The check is green. |\n\nBottom line: the list is sorted.\n';
 test('R5.o: the commit of a yes is the one of its hand-in: so it is for a step, too', async () => {
   const { headMark } = require('../src/merge.js');

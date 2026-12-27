@@ -19,6 +19,7 @@ function yesOf(card) {
   const yes = answers.newest(card.comments);
   if (!card.open || !yes || yes.act !== 'bless' || yes.tab !== 'output' || yes.integrator) return { why: 'its newest answer is no yes to its output' };
   if (merge.notOwn(card)) return { why: merge.notOwn(card) };
+  if (answers.groundless(card.comments, yes, card.number)) return { why: 'a comment says that the tool said yes, and the tool did not write it' };
   if (!answers.heard(yes, card.number)) return { why: 'a session wrote the yes, without the words of the person about it' };
   if (!bless.standsFor(card.body, yes)) return { why: 'its text has changed since the yes' };
   const theirs = answers.behind(card.comments, yes);

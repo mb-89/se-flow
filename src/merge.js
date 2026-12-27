@@ -277,7 +277,7 @@ const OLD_WORDS = 'The person blessed this output with changes. Make them,';
 function lastYes(card) {
   const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad);
   const i = said.findLastIndex((r) => !byTool(r) || (saysYes(r) && !r.stands)), yes = said[i];
-  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !answers.heard(yes, card.number) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
+  if (!yes || yes.integrator || yes.tab !== 'output' || !saysYes(yes) || !answers.heard(yes, card.number) || answers.groundless(all, yes, card.number) || !bless.standsFor(card.body, yes) || all.slice(all.indexOf(yes.c) + 1).some(answers.handedIn)) return null;
   const last = said[said.length - 1];
   return { yes, back: last !== yes && last.act === 'send-back' ? last : null, settled: said.slice(i + 1).some((r) => r.stands === yes.c.id) };
 }

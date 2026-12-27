@@ -18,6 +18,7 @@
 //   giver(r)           who wrote an answer down: 'tool', 'session' or 'person'
 //   heardDesign(r, number)  the same of a yes to a design, where a quotation itself must name the issue
 //   isNo(r)            whether an answer is a no: a send back, or a yes that was taken back
+//   groundless(comments, r, number)  whether a yes to a result only says that it is the tool's, and nothing shows it
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -80,7 +81,15 @@ const giver = (r) => (r.by === 'tool' ? 'tool' : r.by === 'session' || (r.c && (
 
 // The answer that one stands for: a yes of the tool that says that a yes of before holds on is that one.
 const behind = (comments, r) => (r && r.stands && records(comments).find((x) => x.c.id === r.stands)) || r;
+// Whether a yes to a result that says it is the tool's has nothing behind it. The rule lets a result in from a workflow alone, so the bot of GitHub wrote that comment, and nobody changed it. A session writes with
+// the person's token, and the tool in it may only say that a yes stands: then that yes is there, older, and good by itself, and nothing was handed in since. A yes to a design is no matter of this: the round gives it in a session.
+function groundless(comments, r, number) {
+  if (r.by !== 'tool' || r.tab !== 'output' || !/^bless/.test(r.act) || (gh.bots.includes((r.c.user || {}).login) && (!r.c.updated_at || r.c.updated_at === r.c.created_at))) return false;
+  const all = records(comments).filter((x) => !x.bad), at = all.findIndex((x) => x.c.id === r.c.id), to = r.stands && all.slice(0, at < 0 ? undefined : at).find((x) => x.c.id === r.stands && x.tab === 'output');
+  const list = comments || [], since = to ? list.slice(list.indexOf(to.c) + 1, list.indexOf(r.c)) : [];
+  return !to || since.some((c) => trusted(c) && handedIn(c)) || !/^bless/.test(to.act) || !!to.integrator || !heard(to, number) || groundless(comments, to, number);
+}
 const isNo = (r) => r.act === 'send-back' || r.act === 'take-back';
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, giver, isNo, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, giver, isNo, groundless, wordsOf };
