@@ -56,6 +56,7 @@ const guards = {
   'from the build': (c) => (reworkPhase(c) === 'build' ? null : 'it was sent back from the design'),
   // A claim that ends puts the card back where it was claimed from: the newest answer says so.
   'it was sent back': (c) => (sentBack(c) ? null : 'the newest answer is no send back'),
+  'its design has a yes': (c) => (!c.comments ? 'its comments are not read; remedy: read the card with its comments' : bless.heldYes(c.comments, c.state) || bless.takenBack(c.comments) ? null : 'no yes to its design stands'),
   'nobody has blessed its design': (c) => (c.marks.provisional && c.comments && !/^bless/.test((c.answer || {}).act) ? null : 'its design has a yes'),
   // A build that does not wait for the yes to its design (SPEC R5.y).
   // A design that came back with a question of its worker is built by nobody before the answer; where its comments are not read, the round and the claim read them.

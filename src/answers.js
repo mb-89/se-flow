@@ -75,7 +75,9 @@ const heardDesign = (r, number) => r.by !== 'session' || quotes({ text: (String(
 
 // The answer that one stands for: a yes of the tool that says that a yes of before holds on is that one.
 const behind = (comments, r) => (r && r.stands && records(comments).find((x) => x.c.id === r.stands)) || r;
+// The id of the newest comment whose word counts, or 0.
+const last = (comments) => ((comments || []).filter(trusted).pop() || {}).id || 0;
 const isNo = (r) => r.act === 'send-back' || r.act === 'take-back';
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, isNo, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, isNo, last, wordsOf };

@@ -30,6 +30,7 @@ function answersOf(text, numbers) {
   for (const l of String(text || '').split('\n').map((x) => x.trim()).filter(Boolean)) {
     const m = /^(?:#(\d+)\s+)?([A-Za-z]+\d+):\s*(\S.*)$/.exec(l), n = m && (m[1] ? Number(m[1]) : numbers.length === 1 && numbers[0]);
     if (!m || !out[n]) throw refuse(`the answer "${l.slice(0, 80)}" names no question of these issues`, numbers.length > 1 ? 'a line like "#12 OP1: the blue one" for each' : 'a line like "OP1: the blue one" for each', 'write it so');
+    if (/\p{Cf}/u.test(m[3])) throw refuse(`the answer to ${m[2]} has characters that nobody sees`, 'plain words', 'write it anew');
     out[n][m[2]] = m[3];
   }
   return out;
@@ -56,14 +57,15 @@ function itemOf(card, given) {
   const open = questions.filter((q) => !String(q.answer || '').trim());
   if (open.length) throw refuse(`${card.ref} asks ${open.map((q) => q.id).join(', ')}, and names no proposal`, 'the answer of the person to it', 'ask them, and give their words in answers');
   const asks = merge.waitsFor(card.comments);
+  if (asks && merge.waitsLong(card.comments)) throw no('waits with a question of several lines');
   const also = [...(asks ? [`It waits with this word for you: ${asks}`] : []), ...b.lines.filter((l) => marked(l) || (l.kind !== 'point' && l.met === 'partly')).map((l) => `${l.id}: ${String(l.question || '').trim()} ${[l.met, l.evidence || l.answer].filter(Boolean).join(': ')}`), ...b.deviations.map((d) => `It differs from what you blessed: ${d.text}`),
     ...(b.choices.length ? [`Its worker made ${b.choices.length} choice${b.choices.length > 1 ? 's' : ''} of its own, which stand${b.choices.length > 1 ? '' : 's'} on the page`] : [])];
+  if ([card.title, does, ...questions.flatMap((q) => [q.text, q.answer]), ...also].some((t) => /~~/.test(t))) throw no('has words that are struck out');
   return { ref: card.ref, title: card.title, tab, outcome: does, questions, also };
 }
 
-const newestOf = (comments) => (comments.filter(answers.trusted).pop() || {}).id || 0;
 // What the question of one issue was made from. The question holds its number, so the number is in it too.
-const markOf = (card, given, refs, session, question) => sha256(JSON.stringify([session, refs, card.ref, card.state, sha256(card.body), merge.handedHead(card.comments), newestOf(card.comments), given, chat.plainly(question)]));
+const markOf = (card, given, refs, session, question) => sha256(JSON.stringify([session, refs, card.ref, card.state, sha256(card.body), merge.handedHead(card.comments), answers.last(card.comments), given, chat.plainly(question)]));
 
 const when = (at) => { const d = new Date(at); return `${d.getUTCDate()} ${d.toLocaleString('en', { month: 'long', timeZone: 'UTC' })} ${d.getUTCFullYear()}, ${d.toISOString().slice(11, 16)} UTC`; };
 const theirs = (what, got) => `${what}, entered by a session: "${got.words}", ${when(got.at)}.`;
@@ -96,6 +98,8 @@ async function enter(numbers, a, { request, repo, session, rows, owner, dry }) {
     if (had(card)) return { card, already: true };
     if (a.back) {
       if (!card.open) throw refuse(`${card.ref} is merged or closed`, 'one that is not in yet', 'the person takes it out on the page, with two taps');
+      const yes = merge.standingYes(card) || bless.heldYes(card.comments, card.state);
+      if (yes && ((yes.chat || {}).at || yes.c.created_at) > got.at) throw refuse(`the yes on ${card.ref} is newer than the words that take it back`, 'words after that yes', 'ask the person whether this yes ends too');
       const opts = { role: 'dispatcher', chat: word, text: theirs('Taken back in the chat', got) };
       acts.steps(card, name, { ...opts, comments: card.comments });
       return { card, opts };
@@ -103,16 +107,19 @@ async function enter(numbers, a, { request, repo, session, rows, owner, dry }) {
     const mine = given[card.number];
     if (!got.gave(markOf(card, mine, refs, session, got.question))) throw refuse(`the question that the person said yes to is not one that this tool gave for ${card.ref} as it stands now`, 'the same cards and answers as in the question, and an issue that nobody changed or wrote on since', 'ask once more, with a new question of chat_yes');
     const item = itemOf(card, mine);
-    const opts = { role: 'dispatcher', chat: word, bodySha: sha256(card.body), notes: mine, lines: Object.fromEntries(item.questions.map((q) => [q.id, 'bless'])), text: `${theirs('Yes in the chat', got)}\n\nIt answers: "${chat.says(item)}"` };
+    const opts = { role: 'dispatcher', chat: word, bodySha: sha256(card.body), newest: answers.last(card.comments), notes: mine, lines: Object.fromEntries(item.questions.map((q) => [q.id, 'bless'])), text: `${theirs('Yes in the chat', got)}\n\nIt answers: "${chat.says(item)}"`, item };
     acts.steps(card, name, { ...opts, comments: card.comments });
     return { card, opts };
   });
+  // The title and an edited comment stand in no mark: the question made anew has to be the one that they read.
+  const now = plans.every((p) => p.opts && p.opts.item) && chat.plainly(chat.question(plans.map((p) => p.opts.item), got.number));
+  if (now && now !== got.question) throw refuse('the question would read otherwise now', 'issues that nobody changed since the question', 'ask once more, with a new question of chat_yes');
   act.mayGoOut(...plans.filter((p) => p.opts).map((p) => p.opts.text));
   const out = [];
   for (const p of plans) {
     try {
       const left = p.already ? acts.leftOf(p.card, name) : null;
-      if (left && !dry) await acts.perform(acts.relabel(p.card.number, left.add, left.remove), request);
+      if (left && !dry) await acts.perform(left.steps, request);
       const r = left || await act.run(p.card.number, name, { ...p.opts, dry }, { request, repo });
       out.push({ ref: p.card.ref, to: r.to, already: !!p.already });
     } catch (e) {

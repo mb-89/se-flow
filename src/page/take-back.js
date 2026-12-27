@@ -5,12 +5,13 @@
 const ACTS = require('../acts.js');
 const MERGE = require('../merge.js');
 const R = require('../ref.js');
+const bless = require('../template/bless.js');
 const { front } = require('../body.js');
 const { outcome } = require('../release-note.js');
 const { PACKAGE } = require('./labels.js');
 
 // In this order: what goes in next comes first.
-const STATES = { done: 'The result has your yes, and is not in yet.', 'wait-output': 'Its result waits for you. This ends your yes to the design.', build: 'It is being built.', 'input-blessed': 'The design has your yes. Nobody builds it yet.' };
+const STATES = { done: 'The result has your yes, and is not in yet.', 'wait-output': 'Its result waits for you. This ends your yes to the design.', build: 'It is being built.', 'input-blessed': 'The design has your yes. Nobody builds it yet.', 'sent-back': 'It goes back to a worker. This opens its design again.' };
 // How many of the finished issues it shows: a later one is taken out by an issue of its own.
 const LATEST = 15;
 
@@ -38,11 +39,18 @@ function takeBack(o) {
   // A tap that works: its button is off meanwhile, and the line says what came of it.
   const tap = (text, says, f) => { const b = el('button', { type: 'button', text }); b.addEventListener('click', async () => {
     b.disabled = true;
-    try { const done = await f(b); if (done) { says.textContent = done; b.remove(); } } catch (e) { says.textContent = `Nothing more was written: ${e.message.split('; expected')[0]}.`; b.disabled = false; }
+    try { const done = await f(b); if (done) { says.textContent = done; b.remove(); } } catch (e) { says.textContent = `Not done: ${e.message.split('; expected')[0]}. Tap again.`; b.disabled = false; }
   }); return b; };
   const button = (repo, n, says) => tap('Take back', says, () => back(repo, n));
-  // The same tap in the row of an issue: its line, and the button.
-  const inRow = (repo, n) => { const says = el('p', { class: 'reply-meta', role: 'status' }); return [says, el('span', { class: 'buttons' }, button(repo, n, says))]; };
+  // The line and the button in the opened row of an issue whose design has a yes, else nothing (SPEC R4.g): the one way in which the person opens it again.
+  function inRow(i, comments) {
+    const { state } = o.cardOf(i);
+    if (i.state !== 'open' || !ACTS.movesFrom(state).some((t) => t.act === 'take back' && t.to === 'wait-input')) return [];
+    // A tap that broke off after its word lacks its labels: the next tap writes them.
+    if (!bless.heldYes(comments, state) && !bless.takenBack(comments)) return [];
+    const says = el('p', { class: 'reply-meta', role: 'status', text: 'The design has its yes, so its text stays as it is. To change it, take the yes back: the design then waits for you again. What is built stays on its branch.' });
+    return [el('section', { class: 'take-back', 'data-take-back': '1' }, says, el('span', { class: 'buttons' }, tap('Take back the yes', says, () => back(i._repo, i.number))))];
+  }
 
   // After the merge: the first tap.
   async function out(repo, i, li, says) {
@@ -75,7 +83,7 @@ function takeBack(o) {
       for (const { i, card } of its.sort((a, b) => order.indexOf(a.card.state) - order.indexOf(b.card.state))) {
         const comments = await o.commentsOf(i);
         if (!here()) return;
-        if (MERGE.standingYes({ ...card, comments })) put(row(i._repo, i, STATES[card.state], (says) => button(i._repo, i.number, says)));
+        if (MERGE.standingYes({ ...card, comments }) || (card.state === 'sent-back' && bless.heldYes(comments, card.state)) || (card.state === 'done' && bless.takenBack(comments))) put(row(i._repo, i, STATES[card.state], (says) => button(i._repo, i.number, says)));
       }
       const outs = new Set(o.open().filter((i) => /^Take out #/.test(i.title)).map((i) => R.make(i._repo, front(i.body).fields.corrects || 0)));
       for (const repo of o.repos()) {
@@ -89,7 +97,7 @@ function takeBack(o) {
       msg.textContent = n ? '' : 'No yes of yours stands on an issue that is open or was finished lately.';
     } catch (e) { if (here()) msg.textContent = `Not all could be read: ${e.message}.`; }
   }
-  return { show, button: inRow };
+  return { show, inRow };
 }
 
 module.exports = { takeBack };

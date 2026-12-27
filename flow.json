@@ -264,19 +264,10 @@
       "reserved": true
     },
     {
-      "from": "wait-input",
-      "to": "input-blessed",
-      "act": "yes in the chat",
-      "by": [
-        "dispatcher"
-      ],
-      "setting": "chat_yes",
-      "new": true
-    },
-    {
       "from": [
         "input-blessed",
-        "build"
+        "build",
+        "sent-back"
       ],
       "to": "wait-input",
       "act": "take back",
@@ -285,7 +276,17 @@
         "dispatcher"
       ],
       "setting": "chat_yes",
-      "guard": "a yes of the person stands",
+      "guard": "its design has a yes",
+      "new": true
+    },
+    {
+      "from": "wait-input",
+      "to": "input-blessed",
+      "act": "yes in the chat",
+      "by": [
+        "dispatcher"
+      ],
+      "setting": "chat_yes",
       "new": true
     },
     {

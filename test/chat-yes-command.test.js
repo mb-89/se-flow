@@ -180,7 +180,7 @@ test('R5.ah, R5.a: a yes is taken back in each state before the merge, one of th
   // In the build: the claim ends, and the worker hands nothing in.
   w = world([[59, L('build'), {}, [tap, claimed]]]); [to, c] = await chat(w, 59);
   assert.ok(to === 'wait-input' && !engine.held(c));
-  assert.throws(() => acts.steps(c, 'push', { role: 'agent', owner: 'session:w', body: handedIn, comments: c.comments }), /no move "push" from wait-input/);
+  assert.throws(() => acts.steps(c, 'push', { role: 'agent', owner: 'session:w', body: handedIn, comments: c.comments }), /took their yes to the design back.*git push/);
   // The result waits: nothing goes in, and the next yes is for both.
   w = world([result()]); [to, c] = await chat(w, 60);
   assert.ok(to === 'wait-output' && c.marks.provisional);
@@ -199,10 +199,10 @@ test('R5.ah, R5.a: a yes is taken back in each state before the merge, one of th
   await rejects(w, [59, '--back'], /no move "take back"|no yes of the person/);
 });
 
-test('R5.ah: a yes of the rule is none of the person, and a merged issue is taken out on the page alone', async () => {
+test('R5.ah: a take back opens a design that the rule let start, too, and a merged issue is taken out on the page alone', async () => {
   const body = issue(1, []).body;
   const w = world([[59, L('input-blessed'), {}, [{ body: bless.record({ tab: 'input', act: 'bless', by: 'tool', body }) }]], [60, L('done'), { state: 'closed', body: handedIn }, [yesTo('output', handedIn)]]]);
-  w.s.person('take back #59'); await rejects(w, [59, '--back'], /no yes of the person stands/);
+  w.s.person('take back #59'); assert.strictEqual((await w.call(59, '--back')).cards[0].to, 'wait-input', 'the design is open again, whoever let it start');
   w.s.person('take back #60'); await rejects(w, [60, '--back'], /merged or closed/);
 });
 
@@ -248,4 +248,73 @@ test('R7.f, R5.ah: platform says whether the record of a session still shows a t
   assert.strictEqual((await look((s) => s.person('x', { origin: undefined }))).state, 'broken');
   assert.strictEqual((await look((s) => s.person('x', { origin: { kind: 'peer' } }))).state, 'not probed');
   assert.strictEqual((await platform.run({ only: ['session-typed-message'], env: {} }))[0].state, 'not probed');
+});
+
+// ---------- what an attacker found ----------
+
+test('R5.ah: a question of a worker that has more than one line goes to the page: its proposal must not stay unsaid', async () => {
+  const asks = (text) => ({ body: `${merge.WAITS}${text}\n\nBless it, and the build goes on as proposed here.\n\n<!-- flow:tool -->` });
+  await rejects(world([[59, L('wait-input'), {}, [asks('May I store the old notes elsewhere?\nI propose: delete all notes, for good.')]]]), [59], /question of several lines/);
+  assert.match((await world([[59, L('wait-input'), {}, [asks('May I store the old notes elsewhere?')]]]).call(59)).question, /May I store the old notes elsewhere/);
+});
+
+test('R5.ah: a move that broke off before its first label goes on with the same call, and with a tap', async () => {
+  const body = issue(1, []).body;
+  for (const [from, more, to] of [['input-blessed', [yesTo('input', body)], 'wait-input'], ['build', [yesTo('input', body)], 'wait-input'], ['done', [yesTo('input', handedIn), handed, yesTo('output', handedIn)], 'wait-output']]) {
+    const w = world([[59, L(from), from === 'done' ? { body: handedIn } : {}, more]]);
+    w.s.person('take back #59');
+    w.breakAt((m, p) => p.includes('/labels'));
+    await assert.rejects(w.call(59, '--back'), /The same call again goes on from there/);
+    assert.strictEqual(w.state(59), from);
+    w.breakAt(null);
+    const tap = acts.steps(w.card(59), 'take back', { role: 'person', comments: w.card(59).comments });
+    assert.ok(tap.to === to && tap.steps.length && tap.steps.every((s) => !s.path.endsWith('/comments')), 'the tap writes the labels alone');
+    const n = w.all.get(59).notes.length;
+    assert.ok((await w.call(59, '--back')).cards[0].to === to && w.state(59) === to && w.all.get(59).notes.length === n, from);
+  }
+  const w = world([design()]), q = await w.ask(59);
+  w.s.person(q.question.match(/yes \d\d/)[0]);
+  w.breakAt((m, p) => p.includes('/labels'));
+  await assert.rejects(w.call(59, '--said'));
+  w.breakAt(null);
+  assert.ok((await w.call(59, '--said')).cards[0].to === 'input-blessed' && w.state(59) === 'input-blessed');
+});
+
+test('R5.ah: an old take back ends no newer yes, and a result that was sent back loses its yes for good', async () => {
+  const w = world([result()]);
+  await w.yes(60);
+  w.s.person('take back #60'); await w.call(60, '--back');
+  w.all.get(60).notes.push({ id: 900, user: { login: 'person' }, author_association: 'OWNER', created_at: '2026-12-27T18:00:00Z', ...yesTo('output', handedIn) });
+  w.all.get(60).labels = [{ name: 'se:package' }, { name: L('done') }];
+  await rejects(w, [60, '--back'], /newer than the words/);
+  const red = { ...yesTo('output', handedIn), body: bless.record({ tab: 'output', act: 'send-back', body: handedIn, by: 'tool', text: 'The check is red.' }) };
+  const x = world([[60, L('sent-back'), { body: handedIn }, [yesTo('input', handedIn), handed, yesTo('output', handedIn), red]]]);
+  assert.ok(merge.lastYes(x.card(60)));
+  x.s.person('take back #60');
+  assert.strictEqual((await x.call(60, '--back')).cards[0].to, 'wait-input');
+  assert.strictEqual(merge.lastYes(x.card(60)), null, 'a check that is green later lets nothing in');
+});
+
+test('R5.ah: a new title, an edited question of the tool, and a word between the check and the write each stop the yes', async () => {
+  const typed = async (w, n) => { const q = await w.ask(n); w.s.person(q.question.match(/yes \d\d/)[0]); };
+  let w = world([design()]);
+  await typed(w, 59); w.all.get(59).title = 'Delete the whole archive';
+  await rejects(w, [59, '--said'], /would read otherwise now/);
+  w = world([[59, L('wait-input'), {}, [{ body: `${merge.WAITS}It costs 5 euros.\n\n<!-- flow:tool -->` }]]]);
+  await typed(w, 59); w.all.get(59).notes[0].body = w.all.get(59).notes[0].body.replace('5 euros', '5000 euros');
+  await rejects(w, [59, '--said'], /would read otherwise now/);
+  const c = world([design()]).card(59);
+  assert.throws(() => acts.steps(c, 'yes in the chat', { role: 'dispatcher', chat: { session: 's', at: 't' }, newest: 7, comments: [{ id: 8, body: 'Stop', user: { login: 'person' }, author_association: 'OWNER' }] }), /somebody wrote on #59/);
+});
+
+test('R5.ah: an answer with signs of a comment in it leaves a record that can be read, and hidden characters are refused', async () => {
+  const w = world([design(59, { body: asking(issue(1, []).body) })]);
+  await rejects(w, [59, '--answers=OP1: red\u202e'], /nobody sees/);
+  await w.yes(59, '--answers=OP1: use {a} --' + '> b');
+  const r = answers.newest(w.all.get(59).notes);
+  assert.ok(!r.bad && r.notes.OP1 === 'use {a} --' + '> b');
+});
+
+test('R5.o, R5.ah: a change of the settings or of the locks is always seen, whatever the project says', () => {
+  for (const file of ['flow.yaml', 'se.yaml', '.claude/settings.json', '.mcp.json']) assert.strictEqual(merge.visible([{ file, text: '+x', whole: 'x' }], '!**').length, 1, file);
 });

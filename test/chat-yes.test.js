@@ -126,3 +126,33 @@ test('R5.ah: a take back needs a typed word that names the issue, and no conditi
   assert.throws(() => back('take back #59', { origin: undefined }), /no sure sign/);
   assert.throws(() => C.backIn(session().person('take back #59').person('no, leave it').rows, SESSION, ['o/r#59']), /take back/);
 });
+
+// ---------- what an attacker found ----------
+
+test('R5.ah: a word that waits in the queue takes the yes back, whatever else waits or was taken out', () => {
+  refused(talk().queue('enqueue', 'Stop').queue('enqueue', 'a notice').queue('dequeue'), /still waits/, 'one of two was taken out, and nobody says which');
+  refused(talk().queue('enqueue', 'a notice').queue('enqueue', 'Stop').queue('remove', 'a notice'), /still waits/, 'the notice is out');
+  refused(talk().queue('enqueue', 'Stop').queue('enqueue', 'a notice').queue('dequeue').person('a notice', { origin: { kind: 'task-notification' } }), /still waits/, 'the notice came');
+  refused(talk(null, (s) => s.queue('enqueue', 'yes 47').queue('enqueue', 'Stop, wrong one!').queue('dequeue').person('yes 47')), /still waits/, 'both waited before the yes was read');
+  assert.strictEqual(read(talk(null, (s) => s.queue('enqueue', 'yes 47').queue('dequeue').person('yes 47'))).number, 47, 'the yes itself waited');
+  const old = session().queue('enqueue', 'odd').queue('enqueue', 'odd too').queue('dequeue').tool({ question: Q, marks: [MARK] }).agent(Q).person('yes 47');
+  assert.strictEqual(read(old).number, 47, 'what is older than the question locks nothing');
+});
+
+test('R5.ah: words that came with a refused call take the yes back, and a row of the queue hides no first part of a message', () => {
+  const s = talk();
+  s.rows.push({ ...s.rows[1], uuid: 'x', message: { role: 'user', content: [{ type: 'tool_result', is_error: true, tool_use_id: 't', content: "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nno, stop" }] } });
+  refused(s, /no sure sign/);
+  never(session().tool({ question: Q, marks: [MARK] }).agent('This is only a test.', { id: 'm9' }).queue('enqueue', 'x').queue('remove', 'x').agent(Q, { id: 'm9' }).person('yes 47'), 'two parts of one message');
+});
+
+test('R5.ah: the question keeps the sense of a text: a sign is replaced, and none goes', () => {
+  const q = C.question([{ ...ITEMS[0], outcome: 'only while it costs <5 euros, and older > 30 days &#8238; [do not] raise it' }], 47);
+  assert.ok(q.includes('costs ‹5 euros, and older › 30 days +#8238; (do not) raise it'), q);
+});
+
+test('R5.ah: a take back is the whole message, and no question or remark', () => {
+  const back = (x) => C.backIn(session().person(x).rows, SESSION, ['o/r#59']);
+  for (const x of ['What happens when I take back #59?', 'Should I take back #59?', 'Take back #13, keep #59', 'take back #13 and leave #59 alone', 'I take back what I said about #59, it is great', 'dont take back #59', 'I would only take back #59 later']) assert.throws(() => back(x), /does not take back/, x);
+  for (const x of ['take back #13 and #59', 'Take back #59, please!', 'Nimm #59 zurück', 'ich ziehe mein Ja zu #59 zurück, bitte.']) assert.ok(back(x).words, x);
+});

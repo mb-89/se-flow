@@ -366,6 +366,8 @@ const ACTS = {
   },
 
   push(card, o) {
+    // A build ahead of the yes (SPEC R5.y) needs none.
+    if (o.role !== 'tool' && ['wait-input', 'build'].includes(card.state) && !(card.marks || {}).provisional && bless.takenBack(o.comments)) throw refuse(`the person took their yes to the design back, so #${card.number} waits for them`, 'a design with a yes', `commit your work, keep it with git push origin HEAD:${branchOf(card)}, and end: the next build goes on from there`);
     const t = transition(card.state, o.read ? 'read in' : 'push', o.role);
     // The row of an update names who made it (src/template/versions.js), as the claim does.
     const body = o.body == null ? card.body : versions.fill(card.body, o.body, o.owner || o.role);
@@ -431,20 +433,24 @@ const ACTS = {
   // The yes that the person typed in the chat (src/chat-yes.js has judged it). o.chat: { session, at }.
   'yes in the chat'(card, o) {
     unchanged(card, o);
+    if (o.newest !== undefined && o.newest !== answers.last(o.comments)) throw refuse(`somebody wrote on #${card.number} since the question`, 'an issue as it was in the question', 'ask once more, with a new question of chat_yes');
     return answer(card, Object.keys(o.notes || {}).length ? 'bless-with-changes' : 'bless', 'yes in the chat', { ...o, by: 'session' });
   },
-  // Their yes ends, before the merge: the design waits again, or the result does. The yes to the design of a result that waits already: the next one is for both.
-  // The record goes first: the merge looks at the newest answer right before it merges.
+  // Their yes ends, before the merge. The yes to a design, of the person or of the rule: the design is open again, also where its result was sent back. Where
+  // the result waits already, the next yes is for both. The yes to a result: it waits again. The branch and the text stay.
+  // The word goes first: from it on nothing holds the text, no hand-in counts, and the merge lets nothing in. A move that broke off after it lacks its labels alone.
   'take back'(card, o) {
-    const t = transition(card.state, 'take back', o.role);
-    const yes = merge.standingYes({ ...card, comments: o.comments || [] });
-    if (!yes) throw refuse(`no yes of the person stands on #${card.number}`, 'their own yes, on the page or in the chat', `node flow.html moves ${card.number} says where it stands`);
-    const tab = yes.tab, both = tab === 'output' && provisional.is(asked(card, o));
-    const MEANS = { input: 'The design waits for you again. Whoever builds it now cannot hand it in; the branch stays.', output: 'The result waits for you again, and nothing of it goes in.', design: 'Nothing goes in. Your next yes is for the design and the result together.' };
-    const text = [o.text, MEANS[card.state === 'wait-output' ? 'design' : tab]].filter(Boolean).join('\n\n');
-    const steps = [comment(card.number, bless.record({ tab, act: 'take-back', body: card.body, text, both, by: o.chat ? 'session' : undefined, chat: o.chat }))];
-    const add = tab === 'input' && t.to === 'wait-output' ? labelOf('provisional') : again(card, o);
-    steps.push(...relabel(card.number, [t.to === card.state ? null : labelOf(t.to), t.to === 'wait-output' ? add : null], [...(t.to === card.state ? [] : stateLabels(card)), ...claimLabels(card), t.to === 'wait-input' && card.marks.provisional ? labelOf('provisional') : null]));
+    const t = transition(card.state, 'take back', o.role), comments = o.comments || [], last = answers.newest(comments);
+    if (o.role !== 'person' && !o.chat) throw refuse(`the yes on #${card.number} is a word of the person, not of ${o.role}`, 'their tap on the page, or their typed word (chat-yes)', 'ask them');
+    const tab = card.state === 'done' ? 'output' : 'input', open = t.to === 'wait-input';
+    const said = bless.takenBack(comments) && (open || last.tab === tab);
+    if (!said && !(open ? bless.heldYes(comments, card.state) : merge.standingYes({ ...card, comments }))) throw refuse(`no yes ${open ? 'to its design' : 'of the person'} stands on #${card.number}`, open ? 'a design with a yes' : 'their own yes, on the page or in the chat', `node flow.html moves ${card.number} says where it stands`);
+    const both = tab === 'output' && provisional.is(asked(card, o));
+    const means = open ? `The design is open again, and waits for you again: change its text, then bless it or send it back. ${card.state === 'build' ? 'Whoever builds it now stops: their hand-in is refused. ' : ''}What is built already stays on its branch, and the next build goes on from there.`
+      : tab === 'output' ? 'The result waits for you again, and nothing of it goes in.' : 'Nothing goes in. Your next yes is for the design and the result together.';
+    const steps = said ? [] : [comment(card.number, bless.record({ tab, act: 'take-back', body: card.body, text: [o.text, means].filter(Boolean).join('\n\n'), both, by: o.chat ? 'session' : undefined, chat: o.chat }))];
+    const add = open ? null : tab === 'input' ? labelOf('provisional') : again(card, o);
+    steps.push(...relabel(card.number, [t.to === card.state ? null : labelOf(t.to), add], [...(t.to === card.state ? [] : stateLabels(card)), ...claimLabels(card)]));
     return { from: card.state, to: t.to, steps, act: 'take-back' };
   },
 
@@ -612,13 +618,14 @@ function standing(card, act) {
   if (t) return { ...card, state: t.from, cut: true };
   throw refuse(`#${card.number} is in two states, ${def.states.filter((s) => s.labels.some((l) => card.labels.includes(l))).map((s) => s.id).join(' and ')}: a move was cut short`, 'a card in one state', engine.cutText(card));
 }
-// What is left to do of a move whose word is written already: { to, add, remove }. Its labels come after the word, and it may have been cut between them.
+// What is left to do of a move whose word is written already: { to, steps }. Its labels come after the word, and it may have been cut before or between them.
+// Where anybody wrote since, or the issue has moved on, nothing is left.
 function leftOf(card, act) {
-  const at = standing(card, act), r = at.cut ? null : answers.newest(card.comments);
-  if (at.cut) return { to: transition(at.state, act, 'dispatcher').to, add: [], remove: [...stateLabels(at), ...claimLabels(card)] };
-  // The yes to a design that was taken back while its result waits: the next one is for both.
-  const lacks = act === 'take back' && r.tab === 'input' && card.state === 'wait-output' && !card.marks.provisional;
-  return { to: card.state, add: lacks ? [labelOf('provisional')] : [], remove: [] };
+  const at = standing(card, act), r = answers.newest(card.comments), back = act === 'take back';
+  const waits = back ? at.state !== 'wait-input' && (at.state !== 'wait-output' || (r.tab === 'input' && !card.marks.provisional)) : bless.TAB[at.state] === r.tab;
+  if (!at.cut && !(waits && answers.last(card.comments) === r.c.id)) return { to: card.state, steps: [] };
+  const { to, steps: all } = ACTS[act](at, { role: 'dispatcher', chat: r.chat, comments: card.comments });
+  return { to, steps: all.filter((s) => !s.path.endsWith('/comments')) };
 }
 // The moves; an act of the tool alone finds its state itself.
 const ACTS_OF_MOVES = new Set(def.transitions.filter((t) => !t.by.every((r) => r === 'tool')).map((t) => t.act));

@@ -69,7 +69,7 @@ function record(a) {
   const built = a.built && a.built.length ? `; built on it, so look at them too: ${a.built.join(', ')}` : '';
   if (a.by === 'session' && a.number && !answers.heard({ ...a, text: a.text }, a.number)) throw new Error(`a session's yes to the output of #${a.number} holds no word of the person about it; expected what they said, in quotation marks, and #${a.number}; remedy: ask the person, or let them bless it on the page`);
   const text = [...(a.forwards || []).map((f) => `Forwarded to ${/^\d/.test(f.to) ? '#' : ''}${f.to}: ${f.fix}`), String(a.text || '').trim()].filter(Boolean).join('\n\n');
-  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}${a.chat ? CHAT : ''}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
+  return `<!-- ${MARK} ${JSON.stringify(rec).replace(/[<>]/g, (c) => (c === '<' ? '\\u003c' : '\\u003e'))} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}${a.chat ? CHAT : ''}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
 }
 
 // The body without the Versions rows of escalations: an escalation logs a move, not a change of the text.
@@ -101,6 +101,11 @@ function heldBy(comments, state) {
   return input && (HELD.includes(state) || (state === 'sent-back' && last.tab === 'output')) ? input : null;
 }
 
+// The yes that keeps the design as it is, of the person or of the rule, or null: what "take back" ends.
+const heldYes = (comments, state) => { const r = heldBy(comments, state); return r && /^bless/.test(r.act) ? r : null; };
+// Whether the newest answer took that yes back.
+const takenBack = (comments) => (answers.newest(comments) || {}).act === 'take-back';
+
 // Whether the text from `before` to `after` changes what the person said yes to, while that yes holds: null, or the refusal. A yes that
 // did not fit the text before freezes nothing, and neither does one that names no hash.
 function frozenChange(before, after, comments, state) {
@@ -108,7 +113,7 @@ function frozenChange(before, after, comments, state) {
   if (!yes || !(yes.part_sha256 || yes.body_sha256) || !standsFor(before, yes) || standsFor(after, yes)) return null;
   // An old yes names the whole text alone: then its part is compared.
   if (!yes.part_sha256 && blessedPart(before, 'input') === blessedPart(after, 'input')) return null;
-  return 'the front matter, the Overview or the Design is not as the person blessed it; expected the blessed text until the issue goes back to its design (input.frozen); remedy: keep that text, and write what differs as a row of Deviations in the Implementation; where the design itself is wrong, the person sends it back';
+  return 'the front matter, the Overview or the Design is not as the person blessed it; expected the blessed text until the issue goes back to its design (input.frozen); remedy: keep that text, and write what differs as a row of Deviations in the Implementation; where the design itself is wrong, the person opens the issue in the List of the page and taps "Take back the yes"';
 }
 
-module.exports = { TAB, blessedPart, rowsOf, record, fits, standsFor, frozenChange };
+module.exports = { TAB, blessedPart, rowsOf, record, fits, standsFor, heldYes, takenBack, frozenChange };

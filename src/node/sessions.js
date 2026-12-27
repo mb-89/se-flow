@@ -144,6 +144,8 @@ function look({ root, write = false }) {
     // A settings file that cannot be read opens nothing.
     let values = defaults();
     try { values = require('./project.js').load(root).values; } catch (e) { /* the step of the settings says it */ }
+    // A file that setup never wrote gets the lock, whatever this copy says: only the person takes it out.
+    if (!deny(defaults()).some((r) => (p.deny || []).includes(r))) values = { ...values, ...Object.fromEntries(def.commands.filter((c) => c.setting).map((c) => [c.setting, 'off'])) };
     const wanted = allow(values);
     const still = locks(defaults()).filter((r) => !locks(values).includes(r) && (p.deny || []).includes(r));
     if (still.length) says.push(`The setting ${def.commands.filter((c) => c.setting && values[c.setting] === 'on').map((c) => c.setting).join(', ')} is on, and ${SETTINGS} still locks it. Only you open that: take ${still.join(' and ')} out of its deny list yourself; setup does not, and does not put them back while the setting is on.`);

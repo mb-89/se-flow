@@ -25,6 +25,7 @@ const shortened = (root, m) => JSON.parse(JSON.stringify(m).split(JSON.stringify
 const list = (dir) => { try { return fs.readdirSync(dir); } catch (e) { return []; } };
 const jsonl = (file) => fs.readFileSync(file, 'utf8').split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch (e) { return []; } });
 
+const ownsOf = (id, env) => { const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'); return list(projects).map((p) => path.join(projects, p, `${id}.jsonl`)).filter((f) => fs.existsSync(f)); };
 // The files of a session: its own, then those of its subagents.
 function filesOf(id, env) {
   const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
@@ -90,7 +91,8 @@ function measured(body, { number, repo, notes, dry }, env = process.env) {
 // The record of the session that this runs in, row by row: { session, rows }. Node only reads it here; src/chat-yes.js says what counts in it.
 function here(env = process.env) {
   const session = env.CLAUDE_CODE_SESSION_ID;
-  const [own] = session ? filesOf(session, env) : [];
+  const [own, , twice] = session ? [filesOf(session, env)[0], null, ownsOf(session, env).length > 1] : [];
+  if (twice) throw new Error('this session has two records on this machine, and nothing says which one is newer; expected one; remedy: the person taps Bless on the page');
   if (!own) throw new Error(`${session ? 'the record of this session is not on this machine' : 'this runs in no session of Claude Code'}; expected the session in which the person types; remedy: the person taps Bless on the page`);
   return { session, rows: jsonl(own) };
 }

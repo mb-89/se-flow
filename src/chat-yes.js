@@ -18,7 +18,9 @@ const ASK = 'ask with chat_yes, send its question as your whole message, and end
 
 const plainly = (t) => String(t).replace(/\s+/g, ' ').trim();
 // The text of an issue in the question: nothing in it may hide a part of the question, or end the quotation on the issue.
-const clean = (t) => plainly(String(t || '').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/"/g, '\'').replace(/[<>`[\]*~\\|]/g, ''));
+// A sign that says something becomes one that no page draws: without its "<" a sentence says another thing.
+const SIGNS = { '"': '\'', '<': '‹', '>': '›', '&': '+', '~': '-', '[': '(', ']': ')', '|': '/' };
+const clean = (t) => plainly(String(t || '').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/["<>&~[\]|]/g, (c) => SIGNS[c]).replace(/[`*\\]/g, ''));
 const stop = (t) => clean(t).replace(/[.\s]+$/, '');
 
 const DOES = { input: 'Your yes starts its build.', output: 'Your yes puts it into the main branch once its check is green.' };
@@ -53,18 +55,20 @@ function sender(e, x, typed) {
 }
 // The rows of the session itself, in their order: { who: person | other | unknown | agent | tool | queue, text, at }. One message of the agent may stand in
 // several rows. Left out: what a subagent did, what the program wrote for itself, and the copy of another session.
+// How the result of a tool begins that the person refused with words of their own.
+const SPOKE = /the user said:/i;
 function talkOf(rows, session) {
   const out = [];
   for (const e of rows) {
     if (!e || e.isSidechain || (e.sessionId && e.sessionId !== session)) continue;
     const { content, id } = e.message || {}, a = e.attachment || {};
     if (e.type === 'assistant' && Array.isArray(content)) {
-      const last = out[out.length - 1];
+      const last = out.findLast((m) => m.who !== 'queue');
       const m = last && last.who === 'agent' && id && last.id === id ? last : { who: 'agent', id, text: '', works: false };
       if (m !== last) out.push(m);
       m.text = [m.text, ...content.filter((b) => b.type === 'text').map((b) => b.text)].filter(Boolean).join('\n');
       m.works = m.works || content.some((b) => b.type === 'tool_use');
-    } else if (e.type === 'user' && Array.isArray(content) && content.some((b) => b.type === 'tool_result')) out.push({ who: 'tool', text: JSON.stringify(content) });
+    } else if (e.type === 'user' && Array.isArray(content) && content.some((b) => b.type === 'tool_result')) out.push({ who: SPOKE.test(JSON.stringify(content.filter((b) => b.is_error))) ? 'unknown' : 'tool', text: JSON.stringify(content) });
     else if (e.type === 'user' && !e.isMeta && !e.isCompactSummary) out.push({ who: sender(e, e, e.turnOrigin === 'human' && ['sdk', 'typed'].includes(e.promptSource)), text: textOf(content), at: e.timestamp });
     else if (e.type === 'attachment' && a.type === 'queued_command') out.push({ who: sender(e, a, a.commandMode === 'prompt' && a.humanTurn === true), text: textOf(a.prompt), at: e.timestamp });
     else if (e.type === 'queue-operation') out.push({ who: 'queue', op: e.operation, text: textOf(e.content) });
@@ -72,13 +76,24 @@ function talkOf(rows, session) {
   return out;
 }
 
+// What still waits in the queue and came after the row `from`. A message is out once it was taken out by its text, or stands in the talk. One that is taken
+// out with no word of which one it was is known only where nothing else waits.
+function waiting(talk, from) {
+  let list = [];
+  talk.forEach((m, k) => {
+    if (m.who === 'queue' && m.op === 'enqueue') list.push({ k, text: m.text });
+    else if (m.who === 'queue' && m.op === 'popAll') list = [];
+    else if (m.who === 'queue') { const j = m.text ? list.findIndex((x) => x.text === m.text) : list.length === 1 ? 0 : -1; if (j >= 0) list.splice(j, 1); }
+    else if (['person', 'other', 'unknown'].includes(m.who)) list = list.filter((x) => !x.text || !m.text.includes(x.text));
+  });
+  return list.filter((x) => x.k > from);
+}
 // The last word of the person: whatever they send takes back what they said before, also where nothing says for sure that they typed it.
 function lastWord(talk) {
   const i = talk.findLastIndex((m) => m.who === 'person' || m.who === 'unknown');
   if (i < 0) throw refuse('this session has no message that the person typed', 'their own word in the session that enters it', ASK);
   if (talk[i].who === 'unknown') throw refuse('the last message of this session has no sure sign that the person typed it', 'a message that they typed, and no tap, no paste and no word of a program', ASK);
-  const waits = talk.findLastIndex((m) => m.who === 'queue' && m.op === 'enqueue');
-  if (waits > i && !talk.slice(waits + 1).some((m) => (m.who === 'queue' && m.op !== 'enqueue') || (['person', 'other', 'unknown'].includes(m.who) && m.text === talk[waits].text))) {
+  if (waiting(talk, talk.slice(0, i).findLastIndex((m) => m.who === 'agent')).length) {
     throw refuse('a message still waits in this session, and it may take the yes back', 'none after the yes', 'end your turn, read the message, and call again where it changes nothing');
   }
   return i;
@@ -107,14 +122,14 @@ function draw(rows, session, random = Math.random) {
   return from[Math.floor(random() * from.length)];
 }
 
-// To take a yes back only stops work, so a sentence is enough. In doubt it is none.
-const BACK = /\btake\b.*\bback\b|\b(?:nimm|nehme|ziehe?)\b.*\bzurück/i;
-const UNLESS = /\b(?:if|but|not|never|unless|wenn|aber|nicht|nie|kein\w*)\b|n['’]t\b|["<>`„“”]/i;
+// The whole message takes the yes back, and says nothing else: a question, a condition or a second issue that stays is no such word.
+const REF = '(?:[\\w./-]*#)?\\d+', LIST = `${REF}(?:(?:,| and|, and| und) ${REF})*`;
+const BACK = [`(?:i )?take back (?:my yes to )?${LIST}(?:,? please)?`, `(?:i )?take (?:my yes to )?${LIST} back(?:,? please)?`, `(?:ich )?(?:nimm|nehme|ziehe?) (?:mein ja zu )?${LIST} zurück(?:,? bitte)?`].map((x) => new RegExp(`^${x}[.!]?$`, 'i'));
 function backIn(rows, session, refs) {
   const talk = talkOf(rows, session), { text, at } = talk[lastWord(talk)], t = plainly(text);
   // With the name of a project before it, a number is of that project alone.
   const names = (ref) => { const [repo, n] = ref.split('#'); return [...t.toLowerCase().matchAll(/([\w./-]*)#(\d+)\b|(?<![\w.#/-])(\d+)\b/g)].some((m) => (m[3] || m[2]) === n && (!m[1] || m[1] === repo.toLowerCase() || m[1] === repo.toLowerCase().split('/')[1])); };
-  if (!BACK.test(t) || UNLESS.test(t) || !refs.every(names)) throw refuse(`the last message of the person, ${quoted(text)}, does not take back the yes to ${refs.join(', ')}`, 'one like "take back #12" that names each issue, with no condition', 'ask them for it, or they tap Take back on the page');
+  if (!BACK.some((x) => x.test(t)) || !refs.every(names)) throw refuse(`the last message of the person, ${quoted(text)}, does not take back the yes to ${refs.join(', ')}`, 'one like "take back #12" that names each issue, with no condition', 'ask them for it, or they tap Take back on the page');
   return { words: clean(text), at };
 }
 

@@ -27,7 +27,6 @@ const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
 const OUTBOX = require('./outbox.js');
 const { takeBack } = require('./take-back.js');
-const MERGE = require('../merge.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
@@ -1058,7 +1057,6 @@ function startCockpit() {
     try {
       const comments = await commentsOf(i);
       const a = personAnswers(comments).pop(), after = a ? repliesIn(comments) : [];
-      const yes = i.state === 'open' && MERGE.standingYes({ ...cardOf(i), comments }), stands = !!yes && yes.c.id === a.c.id;
       const show = (html) => {
         const says = JSON.stringify([a && [a.act, a.c.created_at, a.text], after.map((c) => c.body), html]);
         if (!here() || says === now.says) return;
@@ -1066,8 +1064,8 @@ function startCockpit() {
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
           el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + ((HUMAN[a.tab] && HUMAN[a.tab][a.act]) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
-          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '', ...(stands && (yes.chat || chatYes(i._repo)) ? TAKE.button(i._repo, i.number) : [])) : '',
-        (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
+        (after.length && repliesEl(i._key)) || '', ...TAKE.inRow(i, comments), html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
       if (!was.says) show('');
       // The saved state holds no rendered bodies: the ticket is read when the person opens the row.
@@ -3113,7 +3111,7 @@ function startCockpit() {
     const sets = setsOf(events, waitState(e.tab)), at = e.given || e.seen;
     return at ? sets.some((x) => x > at) : !e.sent && sets.length > 1;
   }
-  // The way back of a yes (src/page/take-back.js), where the project has the setting chat_yes on. A yes that the chat gave keeps its way back when it is off again.
+  // The way back of a yes (src/page/take-back.js). The row opens a design again in every project; the window is there where the setting chat_yes is on.
   const chatYes = (repo) => ((traces.get(repo) || {}).values || {}).chat_yes === 'on';
   const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos: () => repos().filter(chatYes), cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open' && chatYes(i._repo)),
     waits: (k) => !!outbox.find(k), wrote(repo, issue) { const k = keyOf(repo, issue.number); opened.delete(k); proof.delete(k); lineState.delete(k); merge(repo, [issue]); render(); saveSoon(); } });

@@ -35,8 +35,8 @@ const TEXT = /(["'`])(?:(?!\1)[^\\]|\\.)*?\p{L}{2,}[,.;:]? +(?:%\w|\p{L}{2,})(?:
 const LONG = (whole) => /"""|'''/.test(whole) || whole.split('\n').some((l) => (l.match(/`/g) || []).length % 2);
 const glob = (p) => new RegExp(`^${p.replace(/\/$/, '/**').split(/(\*\*\/|\*\*|\*)/).map((x) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' }[x] || x.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
 
-// What runs with the rights of the tool is seen always: its own file, and the workflows.
-const GUARDED = ['.flow/', '.github/workflows/'];
+// What runs with the rights of the tool, or says what an agent may do, is seen always: its own file, the workflows, the settings and the locks.
+const GUARDED = ['.flow/', '.claude/', '.github/workflows/', '**/flow.yaml', '**/se.yaml', '.mcp.json'];
 
 // What the person may see of a change: a sentence for each file, [] where nothing. `files`: [{ file, text: its changed lines,
 // whole: the file before and after }]. `setting` (visible): the paths a person sees, separated by spaces; one with ! before
@@ -299,12 +299,14 @@ function tries(comments) {
 }
 
 // The sentence the tool asks the person with, or '' where it asks nothing, or an answer or a new hand-in came since.
-function waitsFor(comments) {
+const asksLast = (comments) => {
   const all = (comments || []).filter(answers.trusted);
   const i = all.findLastIndex(isAsked);
-  if (i < 0 || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c))) return '';
-  return all[i].body.slice(WAITS.length).split('\n')[0].trim();
-}
+  return i < 0 || all.slice(i + 1).some((c) => answers.parse(c) || answers.handedIn(c)) ? '' : all[i].body.slice(WAITS.length);
+};
+const waitsFor = (comments) => asksLast(comments).split('\n')[0].trim();
+// Whether that question has more than its one sentence and the words that the tool puts under it.
+const waitsLong = (comments) => asksLast(comments).replace(/<!--[\s\S]*?-{2}>/g, '').split(/\n\nBless it, and /)[0].trim().includes('\n');
 
 // ---------- a yes that outlives a join ----------
 
@@ -375,4 +377,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, standingYes, wordsOf, openWords, ASKS, RED };
+module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, waitsLong, openQuestion, lastYes, standingYes, wordsOf, openWords, ASKS, RED };

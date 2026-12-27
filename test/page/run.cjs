@@ -1189,19 +1189,13 @@ test('R5.f: the answer of an opened row, and the last answer on a line, say that
 // A yes that the person gave in the chat, as src/commands/chat-yes.js writes it.
 const inChat = (tab, body) => entered(tab, 'bless', body, { chat: { session: 'session:s', at: '2026-12-27T14:55:00Z' } }).replace('**Blessed**', '**Blessed in the chat**') + 'Yes in the chat, entered by a session: "yes 47", 27 December 2026, 14:55 UTC.';
 const labelsNow = (fake, n) => fake.issues.get(n).labels.filter((l) => !/iter|package/.test(l)).sort().join();
-test('R5.ah: with the setting off the page has no way to take a yes back, but for a yes that the chat gave before', async (b, fake) => {
-  const done = { labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: WI_BODY };
-  fake.add({ number: 5, title: 'AB5 Tapped', ...done, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
-  fake.add({ number: 6, title: 'AB6 Typed', ...done, comments: [{ body: inChat('input', WI_BODY) }] });
+test('R5.ah, R4.g: with the setting off the menu has no window of the yeses, and the row still opens a design again', async (b, fake) => {
+  fake.add({ number: 5, title: 'AB5 Tapped', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: WI_BODY, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
   const { page } = await open(b, fake, { viewport: { width: 1280, height: 800 } });
   await ready(page);
+  await page.click('[data-item="5"] > summary');
+  await page.waitForSelector('[data-item="5"] [data-take-back] button', { timeout: 5000 });
   eq(await page.$eval('#menu [data-action="take-back"]', (x) => x.hidden), true, 'not in the menu');
-  for (const [n, want] of [[5, 0], [6, 1]]) {
-    const row = '[data-item="' + n + '"]';
-    await page.click(row + ' > summary');
-    await page.waitForSelector(row + ' [data-your-answer]', { timeout: 5000 });
-    eq((await page.$$(row + ' [data-your-answer] button')).length, want, n + ' has ' + want);
-  }
 });
 
 test('R5.ah: a yes given in the chat says so in the row, and one tap there takes it back, also from a build', async (b, fake) => {
@@ -1211,13 +1205,13 @@ test('R5.ah: a yes given in the chat says so in the row, and one tap there takes
   const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
   await ready(page);
   for (const [n, says] of [[5, 'Your word in the chat: Blessed'], [6, 'Your answer: Blessed']]) {
-    const at = '[data-item="' + n + '"] [data-your-answer]';
+    const at = '[data-item="' + n + '"] [data-your-answer]', way = '[data-item="' + n + '"] [data-take-back] button';
     await page.click('[data-item="' + n + '"] > summary');
-    await page.waitForSelector(at + ' button', { timeout: 5000 });
+    await page.waitForSelector(way, { timeout: 5000 });
     assert((await page.textContent(at)).startsWith(says), await page.textContent(at));
     eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
     if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/row-' + n + '.png' });
-    await page.click(at + ' button');
+    await page.click(way);
     await until(() => labelsNow(fake, n) === 'se:wait-input', 5000, 'the design waits again');
     const said = marker(fake.issues.get(n).comments.pop());
     assert(said.act === 'take-back' && said.tab === 'input' && !said.by, JSON.stringify(said));
@@ -9248,6 +9242,30 @@ test('R5.d: each tab can be read in light and dark: the contrast of each word is
     await look('the settings');
     eq(outside.join(), '', 'no other host');
     await ctx.close();
+  }
+});
+
+test('R4.g, R5.a: the opened row of a blessed design, and of a result that was sent back, opens the design again with one tap', async (b, fake) => {
+  const said = (tab, act) => ({ body: require('../../src/template/bless.js').record({ tab, act, body: WI_BODY, text: act === 'send-back' ? 'The design is wrong.' : '' }) });
+  const state = (l) => ({ labels: ['se:package', 'se:iter-2', l], body: WI_BODY });
+  fake.add({ number: 5, title: 'AB5 Blessed', ...state('se:input-blessed'), comments: [said('input', 'bless')] });
+  fake.add({ number: 6, title: 'AB6 Sent back', ...state('se:sent-back'), comments: [said('input', 'bless'), said('output', 'send-back')] });
+  fake.add({ number: 7, title: 'AB7 Design sent back', ...state('se:sent-back'), comments: [said('input', 'send-back')] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  const unfold = async (n) => { await page.click(`[data-item="${n}"] > summary`); await page.waitForSelector(`[data-item="${n}"] .panel[data-loaded="1"]`, { timeout: 5000 }); };
+  await unfold(7);
+  eq((await page.$$('[data-item="7"] [data-take-back]')).length, 0, 'its design is open already');
+  for (const n of [5, 6]) {
+    await unfold(n);
+    const at = `[data-item="${n}"] [data-take-back]`;
+    eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/open-${n}.png` });
+    await page.click(at + ' button');
+    await until(async () => (await items(page, 'waiting')).includes(n), 5000, 'its row waits for the person');
+    const comments = fake.issues.get(n).comments, word = marker(comments[comments.length - 1]);
+    assert(word.act === 'take-back' && word.tab === 'input' && !word.by, JSON.stringify(word));
+    eq(fake.issues.get(n).body, WI_BODY, 'its text stays');
   }
 });
 
