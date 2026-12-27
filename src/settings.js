@@ -66,7 +66,10 @@ const LISTS = ['runner_check_jobs', 'contracts', 'shared_files'];
 // slash, a star or a dot: a bare word is a slip.
 const SWITCHES = ['merge', 'design_look', 'red_tests', 'batch', 'bless_frees', 'voice'];
 const NARROWED = ['by_rule', 'provisional'];
+// What a slip must not open: any other value is off, and no error, which would stop every command.
+const ONLY_ON = ['chat_yes'];
 function check(id, value, dflt) {
+  if (ONLY_ON.includes(id)) return value === 'on' ? 'on' : 'off';
   if (id === 'order') {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       throw new Error(`the setting order is ${JSON.stringify(value)}; expected a map of queues to term weights; remedy: write order: { work: { behind: 3 } }`);

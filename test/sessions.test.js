@@ -11,6 +11,7 @@ const tools = require('../src/node/tools.js');
 const sessions = require('../src/node/sessions.js');
 const { project } = require('./project.js');
 
+const LOCK = ['mcp__flow__chat_yes', 'Bash(node *flow.html chat-yes *)'];
 const NO = { GH_TOKEN: '', GITHUB_TOKEN: '' };
 const setup = (p, ...a) => { const r = p.flow(['setup', '--json', ...a], NO); assert.strictEqual(r.status, 0, r.stderr); return JSON.parse(r.stdout).steps; };
 const step = (steps, id) => steps.find((s) => s.id === id);
@@ -51,14 +52,33 @@ test('R9.f: the allow rules name each tool one by one, with no wildcard; the den
   const { allow, deny } = json(p, '.claude/settings.json').permissions;
   assert.match(step(setup(p), 'sessions').says.join(' '), /In a cloud session the allow rules do not count/);
   assert.ok(allow.every((r) => /^mcp__(flow|claude-code-remote)__[a-z_]+$/.test(r)), allow.join(' '));
-  assert.deepStrictEqual(allow.filter((r) => r.startsWith('mcp__flow__')), tools.list().map((t) => `mcp__flow__${t.name}`));
+  assert.deepStrictEqual(allow.filter((r) => r.startsWith('mcp__flow__')), tools.list().map((t) => `mcp__flow__${t.name}`).filter((t) => t !== 'mcp__flow__chat_yes'));
   // Each tool the three roles' texts name is allowed, and each session tool that is allowed is named there.
   const named = new Set(Object.keys(roles.STOPS).flatMap((r) => roles.text(roles.how(r, require('../src/settings.js').defaults())).match(/mcp__[\w-]+__[a-z_]+/g)));
   for (const n of named) assert.strictEqual(allow.includes(n), !/archive|delete/.test(n), n);
   for (const r of allow.filter((x) => /remote/.test(x))) assert.ok(named.has(r), `${r} is used`);
   assert.ok(!allow.some((r) => /delete|archive|update_trigger|fire/.test(r)));
   for (const c of def.commands.filter((x) => x.reserved)) assert.ok(deny.includes(`Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`), c.cmd);
-  assert.strictEqual(deny.length, def.commands.filter((x) => x.reserved).length);
+  assert.deepStrictEqual(deny.slice(-2), LOCK, 'and what only a setting of the person opens');
+  assert.strictEqual(deny.length, def.commands.filter((x) => x.reserved).length + LOCK.length);
+});
+
+test('R9.f, R5.ah: setup locks the yes in the chat, puts the lock back while the setting is off, and leaves it open once the person opened it', () => {
+  const p = project();
+  setup(p, '--write');
+  const rules = () => json(p, '.claude/settings.json').permissions;
+  const open = () => { const now = json(p, '.claude/settings.json'); now.permissions.deny = now.permissions.deny.filter((r) => !LOCK.includes(r)); fs.writeFileSync(path.join(p.root, '.claude/settings.json'), JSON.stringify(now)); };
+  open();
+  setup(p, '--write');
+  assert.ok(LOCK.every((r) => rules().deny.includes(r)), 'the setting is off');
+  fs.writeFileSync(path.join(p.root, 'flow.yaml'), `${fs.existsSync(path.join(p.root, 'flow.yaml')) ? p.read('flow.yaml') : ''}\nchat_yes: on\n`);
+  assert.match(step(setup(p), 'sessions').says.join('\n'), /chat_yes is on, and .* still locks it.*take .* out/);
+  setup(p, '--write');
+  assert.ok(LOCK.every((r) => rules().deny.includes(r)), 'setup takes no lock away itself');
+  open();
+  setup(p, '--write');
+  assert.ok(!LOCK.some((r) => rules().deny.includes(r)) && rules().allow.includes(LOCK[0]));
+  assert.strictEqual(rules().deny.length, def.commands.filter((x) => x.reserved).length, 'the acts of the person stay locked');
 });
 
 test('R5.o: setup says how the merge goes in, and names it where no way fits', async () => {

@@ -16,6 +16,7 @@
 //   newer(comments)    the newest comment since the hand-in that says that it takes the place of the text of the issue, or null: no yes covers it
 //   heard(r, number)   whether a yes to an output is the person's: their own, or one that a session entered with their words about this issue
 //   heardDesign(r, number)  the same of a yes to a design, where a quotation itself must name the issue
+//   isNo(r)            whether an answer is a no: a send back, or a yes that was taken back
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -74,6 +75,7 @@ const heardDesign = (r, number) => r.by !== 'session' || quotes({ text: (String(
 
 // The answer that one stands for: a yes of the tool that says that a yes of before holds on is that one.
 const behind = (comments, r) => (r && r.stands && records(comments).find((x) => x.c.id === r.stands)) || r;
+const isNo = (r) => r.act === 'send-back' || r.act === 'take-back';
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, isNo, wordsOf };

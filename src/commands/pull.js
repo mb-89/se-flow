@@ -150,16 +150,6 @@ function sayReady(answer, plan, values) {
   const [all, wait] = [ready([...order, ...held]), ready(held).filter((x) => !NO_WAIT.has(x.held.id))];
   if (wait.length) (answer.ready = answer.ready || {})[plan.nameOf(wait[0].card)] = `${wait.length} of ${all.length} ready issues wait for another issue or for the person`;
 }
-// The settings of a repository that is no checkout here: its files as GitHub holds them.
-async function settingsThere({ repo, api }) {
-  const files = {};
-  for (const name of project.NAMES) {
-    const f = await api('GET', `repos/${repo}/contents/${name}`).catch((e) => { if (e.status !== 404) throw e; return null; });
-    if (f && f.content) files[name] = Buffer.from(f.content, 'base64').toString('utf8');
-  }
-  return require('../settings.js').fromFiles(files).values;
-}
-
 // One card to read, whoever holds it: its text, the trusted comments, and what its worker delivers. It takes no claim.
 async function one(o) {
   const n = args.number(o.card);
@@ -247,7 +237,7 @@ module.exports = {
         try {
           if (!/^[\w.-]+\/[\w.-]+$/.test(there)) throw new Error('it is no owner/name');
           const other = await source.cardsFor({ repo: there, now: true });
-          const theirs = await settingsThere(other);
+          const theirs = await project.there((path) => other.api('GET', `repos/${other.repo}/${path}`));
           for (const [k, n] of Object.entries(await workOf(other, theirs, theirs))) answer.work[k] = Math.max(answer.work[k] || 0, n);
           sayReady(answer, other.plan, theirs);
           if (other.save) other.save();

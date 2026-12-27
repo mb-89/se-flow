@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const C = require('../src/chat-yes.js');
 const { session, SESSION } = require('./chat-record.js');
 
-const ITEMS = [{ ref: 'o/r#59', title: 'A lamp for the hall', tab: 'input', outcome: 'the hall has a light', questions: [], differs: [] }];
+const ITEMS = [{ ref: 'o/r#59', title: 'A lamp for the hall', tab: 'input', outcome: 'the hall has a light', questions: [], also: [] }];
 const Q = C.question(ITEMS, 47);
 const MARK = 'f'.repeat(64);
 // The usual talk: the tool gave the question, the agent sent it as its whole message, the person answered.
@@ -18,7 +18,7 @@ const refused = (s, why, name) => assert.throws(() => read(s), (e) => why.test(e
 test('R5.ah: the question names all that the yes covers, asks for the number, and ends in fixed words', () => {
   assert.match(Q, /^Bless the design of o\/r#59 \(A lamp for the hall\)\?/);
   assert.ok(Q.includes('the hall has a light') && Q.endsWith('To do it, type: yes 47. A yes does this and nothing else.'), Q);
-  const two = C.question([{ ...ITEMS[0], questions: [{ id: 'OP1', text: 'Which colour?', answer: 'warm white' }] }, { ...ITEMS[0], ref: 'o/r#60', tab: 'output', differs: ['it is smaller'] }], 12);
+  const two = C.question([{ ...ITEMS[0], questions: [{ id: 'OP1', text: 'Which colour?', answer: 'warm white' }] }, { ...ITEMS[0], ref: 'o/r#60', tab: 'output', also: ['it is smaller'] }], 12);
   for (const x of ['o/r#59', 'o/r#60', 'OP1', 'Which colour?', 'warm white', 'it is smaller', 'yes 12.']) assert.ok(two.includes(x), x);
   assert.throws(() => C.question(Array(6).fill(ITEMS[0]), 12), /at most 5/);
 });

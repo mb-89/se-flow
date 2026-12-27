@@ -129,4 +129,14 @@ function add(dir, id, value) {
   return { file };
 }
 
-module.exports = { ofFile, NAMES, add, find, load, effective, trace, streams, records };
+// The settings of a project as its main branch on GitHub holds them, whatever a checkout says. `get(path)`: the answer of GitHub to contents/<file>.
+async function there(get) {
+  const files = {};
+  for (const name of NAMES) {
+    const f = await get(`contents/${name}`).catch((e) => { if (e.status !== 404) throw e; return null; });
+    if (f && f.content) files[name] = Buffer.from(f.content, 'base64').toString('utf8');
+  }
+  return settings.fromFiles(files).values;
+}
+
+module.exports = { there, ofFile, NAMES, add, find, load, effective, trace, streams, records };

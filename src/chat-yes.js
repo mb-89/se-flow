@@ -2,7 +2,7 @@
 // that the person learns one: the agent sends a question of fixed form as its whole message, and they type "yes" and its number. No sentence is weighed.
 // `rows`: the record that Claude Code keeps of a session (src/node/transcript.js), `session`: its id. Pure: it runs in node and in the browser.
 //
-//   question(items, number)   the one text to ask with. items: [{ ref, title, tab, outcome, questions: [{ id, text, answer }], differs: [text] }]
+//   question(items, number)   the one text to ask with. items: [{ ref, title, tab, outcome, questions: [{ id, text, answer }], also: [sentence] }]
 //   draw(rows, session)       a number for it, that this chat has not had
 //   yesIn(rows, session)      the yes that stands: { number, words, at, question, gave(mark): whether the tool gave this question with that mark }
 //   backIn(rows, session, refs)      the word that takes the yes to these issues back: { words, at }
@@ -28,7 +28,7 @@ const ASKED = /To do it, type: yes (\d\d)\./g;
 
 // What the question says of one issue: a line of its own.
 const says = (x) => [`Bless ${PART[x.tab]} of ${x.ref} (${stop(x.title)})?`, `What it brings: ${stop(x.outcome)}.`,
-  ...x.differs.map((t) => `It differs from what you blessed: ${stop(t)}.`), ...x.questions.map((q) => `${q.id} asks: ${stop(q.text)}${/\?$/.test(stop(q.text)) ? '' : '.'} Your yes answers: ${stop(q.answer)}.`), DOES[x.tab]].join(' ');
+  ...x.also.map((t) => `${stop(t)}.`), ...x.questions.map((q) => `${q.id} asks: ${stop(q.text)}${/\?$/.test(stop(q.text)) ? '' : '.'} Your yes answers: ${stop(q.answer)}.`), DOES[x.tab]].join(' ');
 function question(items, number) {
   if (!items.length || items.length > MOST) throw refuse(`the question names ${items.length} issues`, `at least one, and at most ${MOST}`, 'ask for the rest with a question of their own, or let the person tap them on the page');
   return [...items.map(says), ending(number)].join('\n\n');
@@ -117,4 +117,4 @@ function backIn(rows, session, refs) {
   return { words: clean(text), at };
 }
 
-module.exports = { MOST, LEAST, TOP, question, plainly, clean, draw, yesIn, backIn };
+module.exports = { MOST, LEAST, TOP, question, says, plainly, clean, draw, yesIn, backIn };

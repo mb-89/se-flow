@@ -48,7 +48,7 @@ test('R8.d: the tools come from the one command table; each says what it does an
     for (const n of t.inputSchema.required) assert.ok(t.inputSchema.properties[n], `${t.name}.${n}`);
     for (const x of Object.values(t.inputSchema.properties)) assert.ok(x.description, t.name);
   }
-  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['changed', 'claim', 'close', 'joined', 'look', 'new', 'provisional', 'push', 'release', 'reply', 'round', 'words']);
+  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['changed', 'chat_yes', 'claim', 'close', 'joined', 'look', 'new', 'provisional', 'push', 'release', 'reply', 'round', 'words']);
 });
 
 test('R5.a, R8.d: the acts of the person are no tools, and no tool can act as the person', () => {
@@ -114,7 +114,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
   const { by, lines } = talk(p, [list(1), call(2, 'claim', { card: '1' }), as('dispatcher'), list(3), call(4, 'claim', { card: '1' }), call(5, 'round', {}), call(6, 'how', { role: 'agent' }), call(7, 'waiting', {}), call(8, 'how', { role: 'dispatcher' })]);
   assert.deepStrictEqual(by[1].result.tools.map((t) => t.name), tools.list().map((t) => t.name));
   assert.match(said(by[2]), /no role yet.*remedy: call how with your role/);
-  assert.deepStrictEqual(by[3].result.tools.map((t) => t.name).sort(), [...def.tools.dispatcher].sort());
+  assert.deepStrictEqual(by[3].result.tools.map((t) => t.name).sort(), def.tools.dispatcher.map((t) => t.replace(/-/g, '_')).sort());
   assert.ok(lines.some((l) => l.method === 'notifications/tools/list_changed'));
   assert.match(said(by[4]), /#1 is no step that is done with the person.*remedy: leave it to a worker/, 'the one card it may work is such a step');
   assert.match(said(by[5]), /round is no tool of the dispatcher.*integrator.*remedy: /);
@@ -126,7 +126,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
 });
 
 test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card, but the dispatcher a step with the person', () => {
-  assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'streams', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
+  assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'chat-yes', 'streams', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
   assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'provisional', 'waiting', 'close', 'words', 'watch', 'settings']);
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });

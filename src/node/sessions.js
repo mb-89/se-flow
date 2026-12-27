@@ -11,6 +11,7 @@ const path = require('path');
 const def = require('../definition.js');
 const roles = require('../roles.js');
 const tools = require('./tools.js');
+const { defaults } = require('../settings.js');
 const { ignored } = require('./toolfile.js');
 const { START, MARK } = require('./pulled.js');
 const { FILE, SERVER, toolName } = require('../manifest.js');
@@ -25,7 +26,7 @@ const HEADING = '## Who works here';
 const ENTRY = { command: 'node', args: ['-e', START, 'mcp'], timeout: 600000 };
 
 // The tools a role's text names: what it needs, and nothing else.
-const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, require('../settings.js').defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
+const named = (...of) => [...new Set(of.flatMap((r) => roles.text(roles.how(r, defaults())).match(/mcp__[a-z-]+__[a-z_]+/g)))];
 const flowTools = () => tools.list().map((t) => toolName(t.command));
 // What ends a session or takes away a scheduled task gets no rule: the check of Auto mode looks at each one.
 const CHECKED = /__(archive_session|delete_trigger)$/;
@@ -34,8 +35,13 @@ const sessionTools = () => named(...Object.keys(roles.STOPS)).filter((t) => !t.s
 // The rules (Claude Code's pages, permission-modes: a rule that names a tool counts in Auto mode, a wildcard on an
 // interpreter is dropped). The deny rules stop the command as an agent usually writes it, and the tool refuses it too
 // (act.js roleOf); neither is a wall around the program.
-const allow = () => [...sessionTools(), ...flowTools()];
-const deny = () => def.commands.filter((c) => c.reserved).map((c) => `Bash(node *flow.html ${c.cmd.split(' ')[0]} *)`);
+// What a setting of the person opens (`setting` in flow.json) is locked like their acts, as a tool too, until that setting is on. Then setup leaves both
+// lists as the person has them: they take the lock out themselves. A session may change these files, so it is a rule and no wall.
+const nameOf = (c) => c.cmd.split(' ')[0];
+const inShell = (c) => `Bash(node *flow.html ${nameOf(c)} *)`;
+const locks = (values) => def.commands.filter((c) => c.setting && values[c.setting] !== 'on').flatMap((c) => [toolName(nameOf(c)), inShell(c)]);
+const allow = (values = defaults()) => [...sessionTools(), ...flowTools()].filter((r) => !locks(values).includes(r));
+const deny = (values = defaults()) => [...def.commands.filter((c) => c.reserved).map(inShell), ...locks(values)];
 // Rules that setup once asked for, and that Auto mode drops.
 const DROPPED = ['Bash(node:*)', 'Bash(npm:*)', 'Bash(node /tmp/flow.html:*)', 'Bash(sh RUNME.cmd:*)', 'Bash(curl -fsSL -o /tmp/flow.html https://mb-89.github.io/se-flow/dev/)'];
 // The tools of a session that setup once allowed, and that no agent's steps name any more.
@@ -135,12 +141,17 @@ function look({ root, write = false }) {
     const p = now.permissions === undefined ? (now.permissions = {}) : now.permissions;
     if (!isMap(p) || ['allow', 'deny'].some((k) => p[k] !== undefined && !Array.isArray(p[k]))) { left(`${SETTINGS}: its permissions are no lists of rules, so setup leaves it; remedy: correct the file.`); return ''; }
     const had = p.allow || [];
-    const wanted = allow();
+    // A settings file that cannot be read opens nothing.
+    let values = defaults();
+    try { values = require('./project.js').load(root).values; } catch (e) { /* the step of the settings says it */ }
+    const wanted = allow(values);
+    const still = locks(defaults()).filter((r) => !locks(values).includes(r) && (p.deny || []).includes(r));
+    if (still.length) says.push(`The setting ${def.commands.filter((c) => c.setting && values[c.setting] === 'on').map((c) => c.setting).join(', ')} is on, and ${SETTINGS} still locks it. Only you open that: take ${still.join(' and ')} out of its deny list yourself; setup does not, and does not put them back while the setting is on.`);
     const gone = had.filter((r) => DROPPED.includes(r));
     const spare = had.filter((r) => !wanted.includes(r) && (UNUSED.includes(r) || r.startsWith(toolName(''))));
     const env = isMap(now.env) ? Object.keys(OLD_ENV).filter((k) => now.env[k] === OLD_ENV[k]) : [];
     const more = wanted.filter((r) => !had.includes(r));
-    const no = deny().filter((r) => !(p.deny || []).includes(r));
+    const no = deny(values).filter((r) => !(p.deny || []).includes(r));
     const wide = had.filter((r) => WIDE.includes(r));
     if (wide.length) says.push(`${SETTINGS} allows ${wide.join(', ')}: any write with your sign-in, a comment in your name or a forced push too, and no check looks at it. The agents need neither rule. You decide: setup leaves them.`);
     if (![gone, spare, env, more, no].some((x) => x.length)) return '';

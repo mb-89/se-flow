@@ -95,6 +95,9 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   const step = steps.isStep(card.body);
   if ((card.marks.withPerson && (step || marked !== 'tool')) || steps.withYou(card.body, settings)) return wait('it has the mark with-person');
   if (waitsFor(card.comments)) return wait('the tool asked the person about it');
+  // They took their yes back, and nobody has handed it in since: it is theirs to say what comes next, and no worker gets it.
+  const latest = answers.newest(card.comments);
+  if (latest && latest.act === 'take-back' && !card.comments.slice(card.comments.indexOf(latest.c) + 1).some(answers.handedIn)) return wait('the person took their yes back');
   if (held) return { to: 'held', why: held, notes: [] };
   if (!checks.isWorkItem(card.body)) return wait('it is no work item, so nothing says whether its checks are green');
   const { lines, loose } = checks.bottomLine(checks.workItem(card.body), 'implementation');
@@ -110,7 +113,7 @@ function judge(card, { files = null, visible: setting = '', branch = true, marke
   if (red.length || !branch) return { to: 'ask', why: bad(red), notes: [], stands: undone.length || !branch ? [] : red.map((l) => `${l.id}: ${checks.inWay(l.evidence)}`) };
   const said = answers.records(card.comments);
   const mine = said.filter(ofPerson);
-  if (mine.some((r) => r.tab === 'output' && r.act === 'send-back')) return wait('the person sent it back before');
+  if (mine.some((r) => r.tab === 'output' && answers.isNo(r))) return wait('the person sent it back before, or took their yes back');
   if (step && !steps.needsNoBless(card.body)) return wait('it is a step of the process, and the person blesses its result');
   // The yes to the design: the person's, or the tool's by the rule (src/design-rule.js), whichever came last.
   const design = said.filter((r) => !r.bad && !r.integrator && r.tab === 'input').pop();
@@ -254,6 +257,13 @@ function lastYes(card) {
   const last = said[said.length - 1];
   return { yes, back: last !== yes && last.act === 'send-back' ? last : null, settled: said.slice(i + 1).some((r) => r.stands === yes.c.id) };
 }
+// The yes of the person, or of a session for them, that a take back would end, or null: to the result once the card has it, else to the design. A yes of the
+// tool by the rule is none of theirs, but one that goes on with theirs is.
+function standingYes(card) {
+  const tab = card.state === 'done' ? 'output' : 'input';
+  const r = answers.records(card.comments).filter((x) => !x.bad && x.tab === tab).pop(), yes = r && answers.behind(card.comments, r);
+  return yes && ofPerson(yes) && saysYes(yes) ? yes : null;
+}
 // What the person wrote with a yes: its text, and the note on each line.
 const wordsOf = (yes) => [yes.text, ...Object.entries(yes.notes || {}).map(([line, note]) => `${line}: ${note}`)].join(' ').replace(/\s+/g, ' ').trim();
 // How the comment starts that gives such words to the worker of an output which is sent back already.
@@ -365,4 +375,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, standingYes, wordsOf, openWords, ASKS, RED };

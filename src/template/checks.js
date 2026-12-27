@@ -436,7 +436,11 @@ const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] =
 // The person's last answer per line ID, newest answer comment first (D3): {id: {act, note, at}}.
 function lineAnswers(comments) {
   const out = {};
+  const gone = {};
   for (const a of ANSWERS.records(comments).reverse()) {
+    // A yes that was taken back takes its lines along.
+    if (a.act === 'take-back') { gone[a.tab] = true; continue; }
+    if (gone[a.tab] && /^bless/.test(a.act)) { gone[a.tab] = false; continue; }
     for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', by: a.by || '', at: a.c.created_at || '' };
   }
   return out;

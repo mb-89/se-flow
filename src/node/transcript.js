@@ -3,6 +3,7 @@
 //
 //   measured(body, { number, repo, notes, dry }, env)  the body with the part Run in its Field report. The same with the minutes goes beside the saved
 //                                                      copies, for this user alone. What cannot be measured is said there, and stops no hand-in
+//   here(env)                                          the record of this session: { session, rows }
 //   pathsOf(root)                                      whether a word names a file or a folder of the project
 'use strict';
 const fs = require('fs');
@@ -86,4 +87,12 @@ function measured(body, { number, repo, notes, dry }, env = process.env) {
   return runPart.put(body, (most) => (run ? runPart.text(run, { most, isPath }) : `Not measured: ${why}.`));
 }
 
-module.exports = { measured, pathsOf };
+// The record of the session that this runs in, row by row: { session, rows }. Node only reads it here; src/chat-yes.js says what counts in it.
+function here(env = process.env) {
+  const session = env.CLAUDE_CODE_SESSION_ID;
+  const [own] = session ? filesOf(session, env) : [];
+  if (!own) throw new Error(`${session ? 'the record of this session is not on this machine' : 'this runs in no session of Claude Code'}; expected the session in which the person types; remedy: the person taps Bless on the page`);
+  return { session, rows: jsonl(own) };
+}
+
+module.exports = { measured, pathsOf, here };
