@@ -928,11 +928,11 @@ function startCockpit() {
     info();
     if (view === 'statistics') stats.listed();
   }
-  // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
-  // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
   // What went in without the person since yesterday (SPEC R5.o), on top of the list, where a project has the setting judgement on.
   const without = withoutYou({ el, gh, repoPath, nextLink, box: $('#without-you'), every: LIST_MS, on: (repo) => { const { values } = traces.get(repo) || {}; return !!values && judging(values); },
     title: (repo, n) => (issues.get(keyOf(repo, n)) || (finished.of(repo) || []).find((d) => d.number === n) || {}).title || '', failed: (e) => { if (rateLimited(e)) handleError(e); } });
+  // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
+  // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
   const DONE_TITLE = 'Issues with a design or a result that an agent handed in, or closed as completed, in the last 60 minutes';
   function drawDone() {
     const head = $('#queues [data-queue="buffer"] > summary');
