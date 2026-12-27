@@ -326,6 +326,15 @@ async function agentBypass(ctx) {
   return 'the program starts in the mode bypassPermissions';
 }
 
+// The record of the session that runs this. It gives counts, and no word of the person.
+function typedMessage(ctx) {
+  let got;
+  try { const { session, rows } = require('./transcript.js').here(ctx.env); got = require('../chat-yes.js').signsIn(rows, session); } catch (e) { throw unknown(e.message.split(';')[0]); }
+  if (got.typed) return `${got.typed} message(s) of this session have the sign of a typed one${got.unsure ? `, and ${got.unsure} have no sure sign` : ''}`;
+  if (got.unsure) throw broken(`none of the ${got.unsure} message(s) of this session that name no other sender has the sign of a typed one`);
+  throw unknown('nobody typed in this session');
+}
+
 // ---------- the table ----------
 
 const TABLE = [
@@ -377,6 +386,7 @@ const TABLE = [
   { id: 'session-starts-session', says: 'Only a session that a person started may start sessions without asking.', leans: ['src/node/sessions.js', 'src/roles.js'], source: null, byHand: 'From a session you started, let it start a second one, and let that one start a third. A prompt in the second one means that it still holds: then the integrator, which the dispatcher starts, asks for each worker. Archive both.', broken: 'Correct who starts whom in how integrator.' },
   { id: 'session-tools', says: 'A cloud session has the tools that start, message and wake sessions, under the names of the allow list.', leans: ['src/node/sessions.js', 'src/roles.js'], source: null, byHand: 'Ask a new cloud session to list its tools whose names begin with mcp__claude-code-remote__, and compare them with the rules setup writes into .claude/settings.json.', broken: 'Correct the names in src/roles.js: the rules follow them.' },
   { id: 'session-long-call', says: 'A cloud session may cut a call of an MCP tool after 60 s, whatever the documented limit (28 hours, or `timeout` in .mcp.json) says.', leans: ['src/node/round.js', 'src/node/sessions.js', 'src/roles.js'], source: `${CC}mcp`, probe: reads(/add a `timeout` of at least 1000 to that server's configuration entry/), byHand: 'Seen on 22 Dec 2026, five times: MCP server "flow" tool "round" timed out after 60s. In a cloud session with a merge on its way, call round with wait: each call answers within a minute.', broken: 'Nothing stops: round answers before 60 s. Read the page, and correct ENTRY in src/node/sessions.js.' },
+  { id: 'session-typed-message', says: 'The record of a session shows which message a person typed (origin human, turnOrigin human, promptSource sdk or typed; one that waited: queued_command with humanTurn), and what is from another session, a notice or a timer.', leans: ['src/chat-yes.js', 'src/node/transcript.js', 'src/commands/chat-yes.js'], source: null, probe: typedMessage, broken: 'No yes in the chat counts, and the person taps on the page: look at the rows of a session in which somebody typed, and correct talkOf in src/chat-yes.js.' },
   { id: 'session-new-tools', says: 'A guard that names tools knows every tool the agent has.', leans: ['SE: .claude/settings.json'], source: `${CC}tools-reference`, byHand: 'Run `node flow.html platform --only agent-result --json`, and compare its list `tools` with the table of the guard. Let the guard refuse a name it does not know.', broken: 'Give the new tool an entry in the guard.' },
 ];
 
@@ -385,7 +395,7 @@ const TABLE = [
 async function run({ only = [], ...opts } = {}) {
   const odd = only.filter((id) => !TABLE.some((r) => r.id === id));
   if (odd.length) throw new Error(`the table has no row "${odd.join(', ')}"; expected one of ${TABLE.map((r) => r.id).join(', ')}; remedy: --only with ids of the table`);
-  const ctx = { now: Date.now(), root: process.getuid && process.getuid() === 0, wait: () => new Promise((r) => { setTimeout(r, 1000); }), ...opts, pages: new Map() };
+  const ctx = { now: Date.now(), root: process.getuid && process.getuid() === 0, wait: () => new Promise((r) => { setTimeout(r, 1000); }), env: process.env, ...opts, pages: new Map() };
   return Promise.all(TABLE.filter((r) => !only.length || only.includes(r.id)).map(async (r) => {
     const out = { id: r.id, says: r.says, leans: r.leans, source: r.source, state: OPEN, why: '', hand: !!r.byHand };
     try {

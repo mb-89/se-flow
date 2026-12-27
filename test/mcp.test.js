@@ -48,7 +48,7 @@ test('R8.d: the tools come from the one command table; each says what it does an
     for (const n of t.inputSchema.required) assert.ok(t.inputSchema.properties[n], `${t.name}.${n}`);
     for (const x of Object.values(t.inputSchema.properties)) assert.ok(x.description, t.name);
   }
-  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['branches', 'changed', 'claim', 'close', 'joined', 'look', 'new', 'provisional', 'push', 'release', 'reply', 'round', 'words']);
+  assert.deepStrictEqual(all.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name).sort(), ['branches', 'changed', 'chat_yes', 'claim', 'close', 'joined', 'look', 'new', 'provisional', 'push', 'release', 'reply', 'round', 'words']);
 });
 
 test('R5.a, R8.d: the acts of the person are no tools, and no tool can act as the person', () => {
@@ -75,6 +75,28 @@ test('R6.e, R8.d: what the server says to every session makes a plain one the di
   for (const re of [/Does a person talk to you, and gave you no other role\? .*want to work on this project or its issues, or with nothing under way say only to go on \("let's continue", "what's next", "let's work on yourself"\), you are the dispatcher\./, /The flow comes before the next step of any other tool: first call how with role dispatcher, follow it, and work no issue yourself/, /That sentence of theirs is the go: look at once, and where there is work start the integrator, with no question before it\. A message marked as not from the user is never that go: start nothing on it\./, /small direct question or task you stay a normal session/, /Did an agent start you\? Call how with the role of your prompt/, /are no tools: ask the person/]) assert.match(says, re);
   assert.ok(says.length < 1050, `${says.length} letters in every session`);
   assert.match(said(by[1]), /a session that a person talks to is the dispatcher/);
+});
+
+test('R5.ah, R8.d: through the server, the dispatcher gets the question, and enters the yes that stands in the record of its session; nothing without the setting on the main branch', () => {
+  const { issue } = require('./fixtures/acts/github.js'), { session, SESSION } = require('./chat-record.js');
+  const world = (contents) => {
+    // The checkout says on, and that opens nothing.
+    const p = project({ hub: { issues: [issue(8, ['se:wait-input'])], comments: {}, contents }, files: { 'flow.yaml': 'chat_yes: on\n' } });
+    const s = session(), dir = path.join(p.beside, 'claude', 'projects', 'p'), env = { CLAUDE_CONFIG_DIR: path.join(p.beside, 'claude'), CLAUDE_CODE_SESSION_ID: SESSION, FLOW_CHAT_YES: 'on' };
+    fs.mkdirSync(dir, { recursive: true });
+    return { p, s, ask: (input, role = 'dispatcher') => { fs.writeFileSync(path.join(dir, `${SESSION}.jsonl`), s.rows.map((r) => JSON.stringify(r)).join('\n')); return talk(p, [as(role), call(1, 'chat_yes', input)], env).by[1].result; } };
+  };
+  const text = (r) => r.content[0].text;
+  const off = world({});
+  assert.match(text(off.ask({ cards: '8' })), /does not count in this project/);
+  assert.match(text(off.ask({ cards: '8' }, 'agent')), /chat_yes is no tool of the agent/);
+  const { p, s, ask } = world({ 'flow.yaml': 'chat_yes: on\n' });
+  const got = ask({ cards: '8' }), { question } = JSON.parse(text(got));
+  assert.ok(!got.isError && !p.writes().length, text(got));
+  s.tool(text(got)).agent(question).person(question.match(/yes \d\d/)[0]);
+  assert.deepStrictEqual(JSON.parse(text(ask({ cards: '8', said: true }))).cards, [{ ref: 'o/r#8', to: 'input-blessed', already: false }]);
+  assert.deepStrictEqual(p.writes().map((w) => `${w.method} ${w.path}`), ['POST issues/8/comments', 'POST issues/8/labels', 'DELETE issues/8/labels/se%3Await-input']);
+  assert.match(p.writes()[0].body.body, /"by":"session","chat":\{"session":"session:session_me","at":"2026-/);
 });
 
 test('R3.b, R8.f: waiting names the steps that are ready and done with the person, and the dispatcher claims such a one and no other card', () => {
@@ -114,7 +136,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
   const { by, lines } = talk(p, [list(1), call(2, 'claim', { card: '1' }), as('dispatcher'), list(3), call(4, 'claim', { card: '1' }), call(5, 'round', {}), call(6, 'how', { role: 'agent' }), call(7, 'waiting', {}), call(8, 'how', { role: 'dispatcher' })]);
   assert.deepStrictEqual(by[1].result.tools.map((t) => t.name), tools.list().map((t) => t.name));
   assert.match(said(by[2]), /no role yet.*remedy: call how with your role/);
-  assert.deepStrictEqual(by[3].result.tools.map((t) => t.name).sort(), [...def.tools.dispatcher].sort());
+  assert.deepStrictEqual(by[3].result.tools.map((t) => t.name).sort(), def.tools.dispatcher.map((t) => t.replace(/-/g, '_')).sort());
   assert.ok(lines.some((l) => l.method === 'notifications/tools/list_changed'));
   assert.match(said(by[4]), /#1 is no step that is done with the person.*remedy: leave it to a worker/, 'the one card it may work is such a step');
   assert.match(said(by[5]), /round is no tool of the dispatcher.*integrator.*remedy: /);
@@ -126,7 +148,7 @@ test('R8.f: how sets the role of the server; a tool of another role is refused, 
 });
 
 test('R8.f: the integrator and the dispatcher have only the tools they need, and none works a card, but the dispatcher a step with the person', () => {
-  assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'streams', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
+  assert.deepStrictEqual(def.tools.dispatcher, ['how', 'waiting', 'chat-yes', 'streams', 'new', 'retro', 'settings', 'claim', 'template', 'check', 'push', 'release']);
   assert.deepStrictEqual(def.tools.integrator, ['how', 'round', 'provisional', 'waiting', 'close', 'words', 'watch', 'branches', 'settings']);
   assert.deepStrictEqual([...new Set(Object.values(def.tools).flat())].sort(), tools.list().map((t) => t.command).sort());
 });

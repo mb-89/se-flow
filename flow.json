@@ -266,6 +266,31 @@
     {
       "from": "wait-input",
       "to": "input-blessed",
+      "act": "yes in the chat",
+      "by": [
+        "dispatcher"
+      ],
+      "setting": "chat_yes",
+      "new": true
+    },
+    {
+      "from": [
+        "input-blessed",
+        "build"
+      ],
+      "to": "wait-input",
+      "act": "take back",
+      "by": [
+        "person",
+        "dispatcher"
+      ],
+      "setting": "chat_yes",
+      "guard": "a yes of the person stands",
+      "new": true
+    },
+    {
+      "from": "wait-input",
+      "to": "input-blessed",
       "act": "pass",
       "by": [
         "tool"
@@ -415,6 +440,52 @@
       ],
       "reserved": true,
       "git": "the tool merges the branch once the check is green on it with the newest base"
+    },
+    {
+      "from": "wait-output",
+      "to": "done",
+      "act": "yes in the chat",
+      "by": [
+        "dispatcher"
+      ],
+      "setting": "chat_yes",
+      "git": "the tool merges the branch once the check is green on it with the newest base",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "done",
+      "act": "take out",
+      "by": [
+        "person"
+      ],
+      "guard": "its work is merged",
+      "git": "an urgent issue, blessed with the second tap, takes the work out again",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "wait-output",
+      "act": "take back",
+      "by": [
+        "person",
+        "dispatcher"
+      ],
+      "setting": "chat_yes",
+      "guard": "a yes of the person stands",
+      "new": true
+    },
+    {
+      "from": "wait-output",
+      "to": "wait-output",
+      "act": "take back",
+      "by": [
+        "person",
+        "dispatcher"
+      ],
+      "setting": "chat_yes",
+      "guard": "a yes of the person stands",
+      "new": true
     },
     {
       "from": "wait-output",
@@ -723,6 +794,12 @@
       "id": "order",
       "value": "the weights of order.work.terms",
       "does": "A project sets its own weights for the work order. The terms and the tiers are code; a new term is a change to the tool."
+    },
+    {
+      "id": "chat_yes",
+      "value": "off",
+      "does": "Whether your yes in the chat with the dispatcher counts. on: it asks with a fixed question and a number, you type yes and that number, and the issue has your yes. Only the word on, on the default branch on GitHub, opens it. setup also locks the tool in .claude/settings.json (deny): take these two lines out yourself. A lock is a rule and no wall: an agent that cheats could still enter a yes that you never gave.",
+      "new": true
     },
     {
       "id": "price_urgent_behind",
@@ -1663,6 +1740,14 @@
       "json": true
     },
     {
+      "cmd": "chat-yes <issue>...",
+      "who": "dispatcher",
+      "setting": "chat_yes",
+      "says": "The yes that the person gives in the chat, for at most five issues. Without more it gives the question to ask with, and its number. With said it looks into the record of this session: only a typed yes with that number, right after the question, counts, and then each issue has the yes. With back it takes a yes back on their typed word, before the merge. Off unless the setting chat_yes is on.",
+      "json": true,
+      "new": true
+    },
+    {
       "cmd": "send-back <issue>",
       "who": "person",
       "reserved": true,
@@ -1791,6 +1876,7 @@
     "dispatcher": [
       "how",
       "waiting",
+      "chat-yes",
       "streams",
       "new",
       "retro",

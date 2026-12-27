@@ -27,6 +27,7 @@ module.exports = [
   require('./tested.js'),
   require('./provisional.js'),
   require('./bless.js'),
+  require('./chat-yes.js'),
   require('./send-back.js'),
   require('./park.js'),
   require('./urgent.js'),

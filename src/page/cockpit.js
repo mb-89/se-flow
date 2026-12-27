@@ -22,7 +22,6 @@ const REPLIES = require('./replies.js');
 const VERSION_ORDER = require('../version-order.js');
 const FINISHED = require('./done.js');
 const { withoutYou } = require('./without-you.js');
-const { judging } = require('../merge.js');
 const { fitTable } = require('./table.js');
 const { firstWords } = require('../template/versions.js');
 const READER = require('../template/reader.js');
@@ -32,6 +31,8 @@ const { planDone } = require('./plan-done.js');
 const { phaseOf } = require('../road.js');
 const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
+const { takeBack } = require('./take-back.js');
+const MERGE = require('../merge.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
 const { forHuman, reviewOf } = require('../card.js');
@@ -117,7 +118,7 @@ function startCockpit() {
   const { STATES, ANSWERED } = SEChecks;
   // The acts of a row, in their order. Bless and Send back answer a line too.
   const ROW_ACTS = [BLESS, SEND_BACK, PARK, UNPARK], LINE_ACTS = [BLESS, SEND_BACK];
-  const SAID = Object.assign({}, ...ROW_ACTS.map((a) => a.said));
+  const SAID = Object.assign({ 'take-back': 'Yes taken back' }, ...ROW_ACTS.map((a) => a.said));
   // How the record of a person's answer reads, or ''.
   const saidOf = (a) => (['input', 'output'].includes(a.tab) && SAID[a.act]) || '';
 
@@ -402,7 +403,8 @@ function startCockpit() {
   const personAnswers = (comments) => ANSWERS.records(comments).filter((r) => !r.integrator && r.by !== 'tool' && !(r.design && r.tab === 'input'));
   // Who gave such an answer: a session writes with the token of the person, and its record says so.
   const ENTERED = 'Entered by a session for you';
-  const whose = (a, own) => (a.by === 'session' ? ENTERED : own);
+  const IN_CHAT = 'Your word in the chat';
+  const whose = (a, own) => (a.chat ? IN_CHAT : a.by === 'session' ? ENTERED : own);
   function repliesIn(comments) {
     const last = personAnswers(comments).pop();
     return last && REPLIES.noteOf(last) ? comments.slice(comments.lastIndexOf(last.c) + 1).filter(REPLIES.speaks).reverse() : [];
@@ -933,7 +935,7 @@ function startCockpit() {
     if (view === 'statistics') stats.listed();
   }
   // What went in without the person since yesterday (SPEC R5.o), on top of the list, where a project has the setting judgement on.
-  const without = withoutYou({ el, gh, repoPath, nextLink, box: $('#without-you'), every: LIST_MS, on: (repo) => { const { values } = traces.get(repo) || {}; return !!values && judging(values); },
+  const without = withoutYou({ el, gh, repoPath, nextLink, box: $('#without-you'), every: LIST_MS, on: (repo) => { const { values } = traces.get(repo) || {}; return !!values && MERGE.judging(values); },
     title: (repo, n) => (issues.get(keyOf(repo, n)) || (finished.of(repo) || []).find((d) => d.number === n) || {}).title || '', failed: (e) => { if (rateLimited(e)) handleError(e); } });
   // How many issues the agents finished in the last hour (SPEC R5.s), beside the count of the buffer: 0 says that the loop
   // stands. Only a number that GitHub confirmed a moment ago shows; it goes down by the clock alone.
@@ -1065,6 +1067,7 @@ function startCockpit() {
     try {
       const comments = await commentsOf(i);
       const a = personAnswers(comments).pop(), after = a ? repliesIn(comments) : [];
+      const yes = i.state === 'open' && MERGE.standingYes({ ...cardOf(i), comments }), stands = !!yes && yes.c.id === a.c.id;
       const show = (html) => {
         const says = JSON.stringify([a && [a.act, a.c.created_at, a.text], after.map((c) => c.body), html]);
         if (!here() || says === now.says) return;
@@ -1072,7 +1075,7 @@ function startCockpit() {
         if (after.length) notes.set(i._key, after);
         p.replaceChildren(a ? el('section', { class: 'your-answer', 'data-your-answer': '1' },
           el('p', { class: 'reply-meta', text: whose(a, 'Your answer') + ': ' + (saidOf(a) || 'Answered') + ' · ' + new Date(a.c.created_at).toLocaleString() }),
-          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '') : '',
+          a.text ? el('p', { class: 'answer-quote', text: a.text }) : '', ...(stands ? TAKE.button(i._repo, i.number) : [])) : '',
         (after.length && repliesEl(i._key)) || '', html ? buildTicket(html, i.state === 'closed' || stateOf(i)[0] === LABEL['done'] ? 'output' : 'input', comments) : '');
       };
       if (!was.says) show('');
@@ -1397,7 +1400,7 @@ function startCockpit() {
     }
     const mine = personAnswers(comments).filter(saidOf);
     const rows = VERSION_ORDER.order(agent, mine, comments).map((r) => (r.kind ? r
-      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: saidOf(r), by: '', what: r.text, who: whose(r, 'Your action'), note: r.by === 'session' ? 'What the session wrote' : 'Your note' }));
+      : { kind: 'person', date: String(r.c.created_at || '').slice(0, 10), event: saidOf(r), by: '', what: r.text, who: whose(r, 'Your action'), note: r.chat ? 'What you said' : r.by === 'session' ? 'What the session wrote' : 'Your note' }));
     const box = el('section', { class: 'versions', 'data-section': 'Versions' });
     box.append(el('p', { class: 'versions-head', text: 'Versions, newest first' }));
     const body = el('tbody');
@@ -2106,7 +2109,7 @@ function startCockpit() {
       now.why = path + ' could not be read (' + e.message + '). Remedy: ' + (e instanceof HttpError ? 'give its token "Contents: Read" in the help.' : 'fix the file.');
     }
     traces.set(repo, now);
-    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values || judging(old.values) !== judging(now.values || old.values)) renderSoon();
+    if (now.trace !== old.trace || now.streams !== old.streams || now.why !== old.why || !old.values || MERGE.judging(old.values) !== MERGE.judging(now.values || old.values)) renderSoon();
     if (now.records !== old.records) drawRecords(repo);
     if (now.trace !== old.trace) for (const e of document.querySelectorAll('.meta-box')) e.drawTrace();
   }
@@ -2810,6 +2813,9 @@ function startCockpit() {
   $('#lost > button').addEventListener('click', () => location.reload());
   // What a write told of the token; the steps of the setup say it.
   function mayWrite(repo, yes) { rs(repo).noWrite = !yes; if (setupOf(repo).wrote !== yes) setSetup(repo, { wrote: yes }); }
+  // The way back of a yes (src/page/take-back.js).
+  const TAKE = takeBack({ el, box: $('#take-back'), gh, repoPath, nextLink, repos, cardOf, commentsOf, open: () => [...issues.values()].filter((i) => i.state === 'open'),
+    waits: (k) => !!outbox.find(k), wrote(repo, issue) { const k = keyOf(repo, issue.number); opened.delete(k); proof.delete(k); review.forget(k); merge(repo, [issue]); render(); saveSoon(); } });
   // The network is back, or the page comes into sight again: ask at once. Out of sight, the browser may stop the page at
   // any time: what the person typed is kept.
   window.addEventListener('online', () => { if (tokens().length) outbox.pump(); if (running || document.body.dataset.ready) lookNow(); });
@@ -2911,7 +2917,7 @@ function startCockpit() {
     addTokens($('#t-token').value);
     await start();
   });
-  for (const dlg of [help, settings, $('#first'), $('#adding')]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
+  for (const dlg of [help, settings, $('#take-back'), $('#first'), $('#adding')]) dlg.querySelector('[data-action="close"]').addEventListener('click', () => dlg.close());
   $('#f-save').addEventListener('click', async () => {
     const list = parseRepos($('#f-repo').value);
     const tok = $('#f-token').value.trim();
@@ -3070,6 +3076,7 @@ function startCockpit() {
     const a = b.dataset.action;
     if (a === 'help') showHelp();
     else if (a === 'settings') showSettings();
+    else if (a === 'take-back') TAKE.show();
     else if (a === 'refresh') start(true);
     else if (a === 'forget') {
       setTokens([]);

@@ -207,11 +207,13 @@ function drawAll() {
   // The end stands right under the state that leads to it, so the way there is straight.
   const end = life.splice(life.findIndex((n) => n.id !== 'new' && n.kind === 'end'), 1)[0];
   life.splice(life.findIndex((n) => F.transitions.some((t) => t.to === end.id && [].concat(t.from).includes(n.id))) + 1, 0, end);
-  const lifeEdges = [];
-  for (const t of F.transitions) {
-    [].concat(t.from).forEach((from) => lifeEdges.push({from, to: t.to, new: t.new && !t.by.includes('tool'), reserved: t.reserved,
+  const lifeEdges = [], opened = (t) => !!t.setting || ([].concat(t.from).includes(t.to) && !t.by.includes('tool'));
+  for (const t of [...F.transitions.filter((x) => !opened(x)), ...F.transitions.filter(opened)]) {
+    // What a setting opens, and what the person does with an issue that stays where it is, stands on the line of a move that goes the same way, where there is one: a line more for each makes the drawing too wide to read.
+    const says = [t.act + ' · ' + by(t.by), 28], along = (from) => opened(t) && lifeEdges.find((e) => e.from === from && e.to === t.to);
+    [].concat(t.from).forEach((from) => along(from) ? along(from).text.push(says) : lifeEdges.push({from, to: t.to, new: t.new && !t.by.includes('tool'), reserved: t.reserved,
       tool: t.by.length === 1 && t.by[0] === 'tool',
-      text: [[t.act + ' · ' + by(t.by), 28]].concat(t.guard ? [[t.guard, 22]] : [])}));
+      text: [opened(t) ? [t.act, 28] : says].concat(t.guard && !opened(t) ? [[t.guard, 22]] : [])}));
   }
   draw('f-life', life, lifeEdges);
 

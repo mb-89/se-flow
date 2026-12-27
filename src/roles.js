@@ -23,6 +23,9 @@ const session = (name) => `mcp__claude-code-remote__${name}`;
 // The list is in pages, the newest first, and an older integrator may be on a later one. No time tells a dead one: updated_at stands still in a long turn.
 const integrators = `${session('list_sessions')} with limit 100, and on with after_id while has_more, by the whole title integrator <owner>/<name> (capitals do not count). Dead: archived, failed, or in its row session_status running with connection_status disconnected. Any other lives, however old its updated_at`;
 
+// Only where the person opened it (the setting chat_yes, SPEC R5.ah).
+const CHAT_YES = `, and a yes also here: they say yes to an issue, or want to? ${tool('chat_yes')} with its number gives a question; send that text as your whole message, word for word, and end your turn. They typed the yes with its number? ${tool('chat_yes')} with said enters it. Never enter one in another way, and never for "go on", "looks good", a wish or a plan: ask instead. They take a yes back? ${tool('chat_yes')} with back. A no, or other words to an issue, they give on the page`;
+
 // Each step of each procedure: (settings, the role that asks) -> the detail that goes after the label, or ''.
 const steps = {
   // The whole way of a card, for the drawing: no role follows it by itself, so its steps need no more words.
@@ -43,7 +46,7 @@ const steps = {
   },
   dispatcher: {
     started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${above}`,
-    talk: (v) => `${tool('new')} puts a card in, ${tool('new')} with attach puts a find on an open card that it fits, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page; "with_you" in the answer of ${tool('waiting')} names the steps of the process that are done with them: name the first one, and when they say yes, claim it by its number with ${tool('claim')}, work it with them here as the text of the issue says, and hand it in with ${tool('push')}; ${tool('template')} with kind step gives the format, ${tool('check')} names what the push would refuse, and ${tool('release')} gives it back when they stop; ${tool('retro')} counts what went in by the rule and what they changed afterwards, for their retro${read(v, `. Your report says too how many results went in without them since the last one: ${tool('retro')} with days 1 gives the number, and the cockpit names each on top of its list`)}`,
+    talk: (v) => `${tool('new')} puts a card in, ${tool('new')} with attach puts a find on an open card that it fits, ${tool('waiting')} lists what waits for the person; their answers are theirs, in the page${v.chat_yes === 'on' ? CHAT_YES : ''}; "with_you" in the answer of ${tool('waiting')} names the steps of the process that are done with them: name the first one, and when they say yes, claim it by its number with ${tool('claim')}, work it with them here as the text of the issue says, and hand it in with ${tool('push')}; ${tool('template')} with kind step gives the format, ${tool('check')} names what the push would refuse, and ${tool('release')} gives it back when they stop; ${tool('retro')} counts what went in by the rule and what they changed afterwards, for their retro${read(v, `. Your report says too how many results went in without them since the last one: ${tool('retro')} with days 1 gives the number, and the cockpit names each on top of its list`)}`,
     look: () => `${tool('waiting')}. They named other projects too? Give them in "repos"`,
     work: () => `"work" in that answer names each repository with work, and how much: the issues that a worker may take now, the claims that nobody seems to work any more, and, where there is nothing else, the finished outputs to merge. Empty means no: then start no integrator and wake none. Issues that wait for the person are no work for an agent. This session may not read the ones in "unseen", so for these the answer is yes: their integrators look themselves. What the person answered on the page (blessed, sent back) is work at once: ask them for no further word. They said to look only, or to start nothing? Then tell them what is there, and start nothing`,
     wake: () => `${integrators}. Read on until one lives: ${session('send_message')} "There is work: do a round. Report to me from now on." None on any page? ${session('create_session')} with that title, source_url https://github.com/<owner>/<name> and no other source, model opus, permission_mode auto, and the prompt below; for another repository its own name, as "work" writes it, stands in all of these. One that says that there is a newer tool than its own is done too: start a new one, which it replaces. Did the person say something else about its timer? Add it to the message or to the prompt, in their words`,
@@ -198,7 +201,8 @@ function how(role, values, repo = '<owner>/<name>') {
   const moves = [];
   const seen = new Set();
   for (const t of def.transitions) {
-    if (!t.by.includes(role)) continue;
+    // What a setting opens for an agent is none of its moves before.
+    if (!t.by.includes(role) || (t.setting && role !== 'person' && values[t.setting] !== 'on')) continue;
     const from = [].concat(t.from).join(' or ');
     const line = `${t.act}: ${from} -> ${t.to}${t.guard ? ` when ${t.guard}` : ''}${t.git ? `; Git: ${withBase(t.git, values)}` : ''}${t.reserved ? ' (a person\'s act)' : ''}${role === 'person' && BY_HAND[t.act] ? `; by hand on GitHub: ${BY_HAND[t.act]()}` : ''}`;
     if (!seen.has(line)) { seen.add(line); moves.push(line); }

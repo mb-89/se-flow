@@ -47,7 +47,9 @@ test('R1.d: the flow page draws each state of the definition as one step, and ea
   assert.strictEqual(list.hidden, true, 'the list gives way');
   assert.strictEqual(document.body.dataset.docs, 'drawn');
   assert.deepStrictEqual(attrs($('#f-life'), '[data-node]', 'data-node').sort(), ['new', ...F.states.map((s) => s.id)].sort());
-  assert.deepStrictEqual(attrs($('#f-life'), '[data-move]', 'data-move').sort(), F.transitions.flatMap((t) => [].concat(t.from).map((from) => from + ' ' + t.to)).sort());
+  // A move that a setting opens stands on the line of another one that goes the same way.
+  const ways = (l) => [...new Set(l)].sort();
+  assert.deepStrictEqual(ways(attrs($('#f-life'), '[data-move]', 'data-move')), ways(F.transitions.flatMap((t) => [].concat(t.from).map((from) => from + ' ' + t.to))));
   const persons = $('#f-life').querySelectorAll('.person').map((e) => e.dataset.node);
   assert.deepStrictEqual(persons.sort(), F.states.filter((s) => s.person).map((s) => s.id).sort(), 'what waits for a person is marked');
   for (const [id, name] of [['f-overview', 'overview'], ['f-put', 'put'], ['f-loop', 'dispatcher'], ['f-runner', 'runner']]) assert.deepStrictEqual(attrs($('#' + id), '[data-node]', 'data-node').sort(), F.procedures[name].nodes.map((x) => x.id).sort(), name);

@@ -277,6 +277,18 @@ package flow
 	commands: [...string]
 }
 
+// `chat-yes <card>... --json`: the question with its number, where nothing is said yet; else what became of each issue.
+#ChatYes: {
+	question: string
+	// What the tool knows its own question by, one for each issue.
+	marks: [...string]
+	then: string
+} | {
+	cards: [...{ref: #Ref, to: string | null, already: bool}]
+	says: string
+	dry:  bool
+}
+
 // `settings --json`
 #Settings: {
 	// Where the project's section is; null for none.
@@ -375,6 +387,8 @@ setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.
 		by: [...string]
 		guard?:    string
 		git?:      string
+		// The setting that opens the act for an agent.
+		setting?:  string
 		reserved?: bool
 		new?:      bool
 	}]
@@ -396,5 +410,5 @@ setupFiles: [".github/workflows/flow-runner.yml", ".github/workflows/flow-sweep.
 		edges: [...([string, string] | [string, string, string])]
 	}}
 	// `reserved`: an act of the person, which no agent gets as a tool.
-	commands: [...{cmd: string, who: string, says: string, json: bool, reserved?: bool, new?: bool}]
+	commands: [...{cmd: string, who: string, says: string, json: bool, setting?: string, reserved?: bool, new?: bool}]
 }

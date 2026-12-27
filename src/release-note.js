@@ -31,7 +31,7 @@ function trailers({ body, id, seen, authors = [], yes = null, issue = '', steps 
   const named = who && isStep(body) && STEP.test(step);
   const mark = (s) => [`SE-Step: ${s.step}`, `SE-Inputs: ${s.inputs}`, `SE-Output: ${s.output}`];
   const own = named && steps.find((s) => s.step === step);
-  const blessed = who ? [`SE-Issue: ${issue}`, `SE-Blessed: ${who} ${yes.c.created_at}`, ...(own ? mark(own) : named ? [`SE-Step: ${step}`] : [])] : [];
+  const blessed = who ? [`SE-Issue: ${issue}`, `SE-Blessed: ${who} ${yes.c.created_at}`, ...(yes.chat ? [`SE-Blessed-In: chat ${yes.chat.session} ${yes.chat.at}`] : []), ...(own ? mark(own) : named ? [`SE-Step: ${step}`] : [])] : [];
   // The reader takes the last one as the newest. The checkpoints stand before the bless, for they hold none.
   const kept = squash ? steps.filter((s) => s !== own).reverse().flatMap((s) => [...mark(s), ...(s.review ? [`SE-Review: ${s.review}`] : [])]) : [];
   return [...(said ? [`${KEY}: ${said} (${id})`] : []), ...kept, ...blessed, ...new Set(authors.map((a) => `Co-authored-by: ${a}`))].join('\n');

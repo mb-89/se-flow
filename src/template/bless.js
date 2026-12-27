@@ -3,7 +3,8 @@
 // (blessed_part, blessed_as_it_stands). Shared: plain JS, no node built-ins, so the page writes the same record.
 //
 // The record is the first line of the comment: an HTML comment `<!-- se:answer {...} -- >` (without the space):
-//   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'drop', body_sha256, part_sha256?,
+//   { v: 1, tab: 'input'|'output', act: 'bless'|'bless-with-changes'|'send-back'|'take-back'|'drop', body_sha256, part_sha256?,
+//     chat?: { session, at } of a word in the chat that a session entered: whose record holds it, and when it was typed (src/chat-yes.js);
 //     lines?: { <row id>: act }, notes?: { <row id>: text }, forwards?: [{ to, fix }],
 //     rows?: of a send back by the tool after a yes: rowsOf the text that had the yes; conflict?: true where it
 //     conflicts with the base; stands?: of a yes by the tool: the id
@@ -40,7 +41,9 @@ function blessedPart(body, tab) {
   return (front ? [front] : []).concat(out).join('\n\n');
 }
 
-const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped' };
+const HUMAN = { bless: 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back', drop: 'Dropped', 'take-back': 'Yes taken back' };
+// How a word of the person in the chat reads, which a session entered (SPEC R5.ah).
+const CHAT = ' in the chat';
 const PART = { input: 'design input', output: 'design output', both: 'design, its decisions and the output' };
 
 // How the tool's own records read. They are no word of the person: `by` says so to every reader.
@@ -54,7 +57,7 @@ const rowsOf = (body) => ({ design: short(blessedPart(body, 'input')), ...Object
 // The comment of an answer. a: { tab, act, body, text?, lines?, notes?, forwards?, by?, rows?, conflict?, stands?, both?, built? }. `by`: 'tool' for the
 // tool's own. `both`: the yes to a provisional output is one to its design too. `built`: the issues that stand on work that is sent back.
 function record(a) {
-  const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), body_sha256: sha256(a.body || '') };
+  const rec = { v: 1, tab: a.tab, act: a.act, ...(a.by ? { by: a.by } : {}), ...(a.chat ? { chat: a.chat } : {}), body_sha256: sha256(a.body || '') };
   if (kindOf(a.body)) rec.part_sha256 = sha256(blessedPart(a.body, a.tab));
   if (a.lines && Object.keys(a.lines).length) rec.lines = a.lines;
   if (a.notes && Object.keys(a.notes).length) rec.notes = a.notes;
@@ -63,12 +66,12 @@ function record(a) {
   if (a.stands) rec.stands = a.stands;
   if (a.reader) rec.reader = a.reader;
   if (a.forwards && a.forwards.length) rec.forwards = a.forwards;
-  const both = a.both && /^bless/.test(a.act);
+  const both = a.both && a.act !== 'send-back' && a.act !== 'drop';
   if (both) rec.design = sha256(blessedPart(a.body, 'input'));
   const built = a.built && a.built.length ? `; built on it, so look at them too: ${a.built.join(', ')}` : '';
   if (a.by === 'session' && a.number && !answers.heard({ ...a, text: a.text }, a.number)) throw new Error(`a session's yes to the output of #${a.number} holds no word of the person about it; expected what they said, in quotation marks, and #${a.number}; remedy: ask the person, or let them bless it on the page`);
   const text = [...(a.forwards || []).map((f) => `Forwarded to ${/^\d/.test(f.to) ? '#' : ''}${f.to}: ${f.fix}`), String(a.text || '').trim()].filter(Boolean).join('\n\n');
-  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
+  return `<!-- ${MARK} ${JSON.stringify(rec)} ${CLOSE}\n**${(a.by === 'tool' ? TOOL : HUMAN)[a.act]}${a.chat ? CHAT : ''}** (${PART[both ? 'both' : a.tab]}${built})${text ? '\n\n' + text : ''}\n`;
 }
 
 // The body without the Versions rows of escalations: an escalation logs a move, not a change of the text.

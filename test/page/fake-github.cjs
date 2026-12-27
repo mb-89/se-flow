@@ -360,6 +360,13 @@ function createFake(opts = {}) {
       return r;
     }
     if (m[4] == null && req.method === 'GET') return sendGet(req, res, rec, issueJson(iss, html));
+    if (n == null && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || typeof b.title !== 'string') return send(res, rec, 422, { message: 'Validation Failed' });
+      const number = Math.max(0, ...fake.issues.keys()) + 1;
+      fake.add({ number, title: b.title, body: b.body, labels: b.labels });
+      return send(res, rec, 201, issueJson(fake.issues.get(number), false));
+    }
     if (m[4] == null && n != null && req.method === 'PATCH') {
       const b = await readBody(req);
       if (!b || typeof b.body !== 'string') return send(res, rec, 422, { message: 'Validation Failed' });

@@ -1208,6 +1208,76 @@ test('R5.f: the answer of an opened row, and the last answer on a line, say that
   eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
 });
 
+// A yes that the person gave in the chat, as src/commands/chat-yes.js writes it.
+const inChat = (tab, body) => entered(tab, 'bless', body, { chat: { session: 'session:s', at: '2026-12-27T14:55:00Z' } }).replace('**Blessed**', '**Blessed in the chat**') + 'Yes in the chat, entered by a session: "yes 47", 27 December 2026, 14:55 UTC.';
+const labelsNow = (fake, n) => fake.issues.get(n).labels.filter((l) => !/iter|package/.test(l)).sort().join();
+test('R5.ah: a yes given in the chat says so in the row, and one tap there takes it back, also from a build', async (b, fake) => {
+  fake.add({ number: 5, title: 'AB5 Blessed', labels: ['se:package', 'se:iter-2', 'se:input-blessed'], body: WI_BODY, comments: [{ body: inChat('input', WI_BODY) }] });
+  fake.add({ number: 6, title: 'AB6 Built', labels: ['se:package', 'se:iter-2', 'se:build'], body: WI_BODY, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  for (const [n, says] of [[5, 'Your word in the chat: Blessed'], [6, 'Your answer: Blessed']]) {
+    const at = '[data-item="' + n + '"] [data-your-answer]';
+    await page.click('[data-item="' + n + '"] > summary');
+    await page.waitForSelector(at + ' button', { timeout: 5000 });
+    assert((await page.textContent(at)).startsWith(says), await page.textContent(at));
+    eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/row-' + n + '.png' });
+    await page.click(at + ' button');
+    await until(() => labelsNow(fake, n) === 'se:wait-input', 5000, 'the design waits again');
+    const said = marker(fake.issues.get(n).comments.pop());
+    assert(said.act === 'take-back' && said.tab === 'input' && !said.by, JSON.stringify(said));
+    await until(async () => (await items(page, 'waiting')).includes(n), 5000, 'its row waits for the person');
+  }
+});
+
+test('R5.ah: the window lists each yes that stands; a result that is not in waits again, and one that waits needs a yes to both', async (b, fake) => {
+  const done = { labels: ['se:package', 'se:iter-2', 'se:output-blessed'], body: WI_BODY };
+  fake.add({ number: 5, title: 'AB5 Result', ...done, comments: [{ body: answer('input', 'bless', WI_BODY) }, { body: inChat('output', WI_BODY) }] });
+  fake.add({ number: 6, title: 'AB6 Waits', labels: ['se:package', 'se:iter-2', 'se:wait-output'], body: WI_BODY, comments: [{ body: answer('input', 'bless', WI_BODY) }] });
+  fake.add({ number: 7, title: 'AB7 By the rule', ...done, comments: [{ body: '<!-- se:answer ' + JSON.stringify({ v: 1, tab: 'output', act: 'bless', by: 'tool' }) + ' -->\n**Passed by the tool**' }] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="take-back"]');
+  await page.waitForSelector('#take-back[open] li:nth-child(2) button', { timeout: 5000 });
+  await until(async () => (await page.textContent('#take-back > .msg')) === '', 5000, 'all is read');
+  eq(JSON.stringify(await page.$$eval('#take-back li', (l) => l.map((x) => x.dataset.take))), '["acme/proj#5","acme/proj#6"]', 'the yes of the rule is none of theirs');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/window.png' });
+  for (const [n, labels, tab] of [[5, 'se:wait-output', 'output'], [6, 'se:provisional,se:wait-output', 'input']]) {
+    await page.click('[data-take="acme/proj#' + n + '"] button');
+    await until(() => labelsNow(fake, n) === labels, 5000, n + ' waits: ' + labels);
+    eq(marker(fake.issues.get(n).comments.pop()).tab, tab, 'which yes');
+    await until(async () => /^Taken back/.test(await page.textContent('[data-take="acme/proj#' + n + '"] p')), 3000, 'it says so');
+  }
+});
+
+test('R5.ah: merged work needs two taps: the first shows what goes out and what was built on it, the second writes the urgent issue', async (b, fake) => {
+  const merged = { state: 'closed', labels: ['se:package', 'se:iter-2', 'se:output-blessed'], body: WI_BODY };
+  fake.add({ number: 5, title: 'AB5 In', ...merged, comments: [{ body: answer('output', 'bless', WI_BODY) }] });
+  fake.add({ number: 6, title: 'AB6 On it', ...merged, blockedBy: [5], comments: [{ body: answer('output', 'bless', WI_BODY) }] });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await page.click('#menu > summary');
+  await page.click('#menu [data-action="take-back"]');
+  const at = '[data-take="acme/proj#5"] ';
+  await page.waitForSelector(at + 'button', { timeout: 5000 });
+  const before = fake.issues.size;
+  await page.click(at + 'button');
+  await page.waitForSelector(at + '.sure button', { timeout: 5000 });
+  const says = await page.textContent(at + '.sure');
+  assert(says.includes('This goes out: ') && says.includes('#6 AB6 On it'), says);
+  eq(fake.issues.size, before, 'the first tap writes nothing');
+  eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/sure.png' });
+  await page.click(at + '.sure button');
+  await until(() => fake.issues.size === before + 1, 5000, 'the issue').catch(async (e) => { throw new Error(e.message + ': ' + await page.textContent(at)); });
+  const [n, made] = [...fake.issues].pop();
+  await until(() => labelsNow(fake, n) === 'se:input-blessed,se:urgent', 5000, 'its yes and its mark');
+  assert(made.title.startsWith('Take out #5: ') && made.body.includes('#5, #6') && marker(made.comments[0]).act === 'bless', made.title);
+  await until(async () => (await page.textContent(at + 'p')).includes('#' + n + ' takes it out'), 3000, 'it says so');
+});
+
 test('T106 se-flow #27: a version row names its author, from the column By, or Model in an older table; a table with neither still reads', async (b, fake) => {
   const withModel = H(2, 'Versions') + '<table><thead><tr><th>Version</th><th>Date</th><th>Event</th><th>Model</th><th>What changed</th></tr></thead><tbody>' +
     '<tr><td>v1</td><td>2026-12-01</td><td>Initial version</td><td></td><td>Design input written.</td></tr>' +
@@ -6308,10 +6378,12 @@ test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thu
 // ---------- Nothing scrolls to the side (SPEC R5.d) ----------
 const WIDTHS = [360, 390, 768, 1280, 1848];
 // What must be in each drawing, from flow.json: the steps, and the moves as "from to".
+// A move that a setting opens, and one of the person that leaves the issue where it is, stands on the line of one that goes the same way.
+const onOther = (t) => !!t.setting || ([].concat(t.from).includes(t.to) && !t.by.includes('tool'));
 const moves = (list) => list.map(([x, y]) => x + ' ' + y).sort();
 const GIT = FLOW.transitions.filter((t) => t.git).length;
 const DRAWN = {
-  'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves(FLOW.transitions.flatMap((t) => [].concat(t.from).map((f) => [f, t.to]))) },
+  'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves([...FLOW.transitions].sort((a, b) => onOther(a) - onOther(b)).reduce((all, t) => all.concat([].concat(t.from).map((f) => [f, t.to]).filter(([f, to]) => !(onOther(t) && all.some((e) => e[0] === f && e[1] === to)))), [])) },
   'f-overview': FLOW.procedures.overview, 'f-put': FLOW.procedures.put, 'f-loop': FLOW.procedures.dispatcher, 'f-runner': FLOW.procedures.runner,
   // pull: its role, the four steps of the review, a question for the state and for each filter, and the five ends of the work.
   'f-pull': { count: [2 + 3 + 1 + FLOW.pull.work.filters.length + 4, 4 + 2 * (1 + FLOW.pull.work.filters.length) + 3] },
