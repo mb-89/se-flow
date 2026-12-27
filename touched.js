@@ -206,8 +206,8 @@ function filesUnder(root, dir) {
 }
 
 // The tests that run: what the caller asks for AND the change reaches. ask: files or folders, or none for all.
-// Gives { run: [{ file, cases }], left: [{ reason, tests: [{ file, cases }] }], loose }. cases: the names of the cases, or null for a whole
-// file. loose: the changed files that no test is proven to reach.
+// Gives { run: [{ file, cases, all, why }], left: [{ reason, tests: [{ file, cases }] }], loose }. cases: the names of the cases, or null for a whole
+// file; all: of each case of the file; why: the reasons of each case that runs. loose: the changed files that no test is proven to reach.
 function select(root, { files: changed, before = () => null }, ask = []) {
   const tests = filesUnder(root, 'test').filter(isTest).sort();
   const names = ask.map((a) => path.relative(root, path.resolve(root, a)).split(path.sep).join('/'));
@@ -221,7 +221,7 @@ function select(root, { files: changed, before = () => null }, ask = []) {
       const cases = casesOf(root, file, changed, before, reach);
       const hit = cases.filter((c) => c.why.length);
       for (const c of hit) for (const h of c.own ? [file, ...c.hits] : c.hits) met.add(h);
-      if (hit.length) { if (wants(file)) run.push({ file, cases: hit.map((c) => c.name), of: cases.length }); else left.get(UNASKED).push({ file, cases: hit.map((c) => c.name), of: cases.length }); }
+      if (hit.length) { if (wants(file)) run.push({ file, cases: hit.map((c) => c.name), of: cases.length, all: cases.map((c) => c.name), why: hit.map((c) => c.why) }); else left.get(UNASKED).push({ file, cases: hit.map((c) => c.name), of: cases.length }); }
       for (const r of [UNTOUCHED, UNPROVEN]) {
         const out = cases.filter((c) => !c.why.length && why(c.built) === r);
         if (out.length) left.get(r).push({ file, cases: out.map((c) => c.name), of: cases.length });
@@ -237,4 +237,23 @@ function select(root, { files: changed, before = () => null }, ask = []) {
   return { run, left: [...left].filter(([, t]) => t.length).map(([reason, t]) => ({ reason, tests: t })), loose: changed.filter((c) => !met.has(c)) };
 }
 
-module.exports = { changeOf, releaseOf, select, partsOf, refsOf, UNTOUCHED, UNPROVEN, UNASKED };
+// The name of a case as --list shows it: `.*` stands where the text of the test does not say it.
+const shown = (title) => title.replace(/\\(.)/g, '$1');
+// Does the case that has this title start by this pattern of names?
+const startsBy = (title, pattern) => new RegExp(`${pattern}$`).test(shown(title));
+
+// The cases of the page's tests that the caller names, touched or not: [{ file, cases, of, all, why }], as `run` of select. Each of `asked`
+// is a part of a name as --list shows it, or a whole name as a run shows it.
+function named(root, asked) {
+  const pages = BY_CASE.filter((f) => fs.existsSync(path.join(root, f))).map((file) => ({ file, all: partsOf(fs.readFileSync(path.join(root, file), 'utf8'), file).filter((p) => p.title).map((p) => p.title) }));
+  const fits = (title, part) => shown(title).includes(part) || startsBy(part, title);
+  const no = (part, what) => new Error(`tests: ${what}; expected a part of the name of a case of ${BY_CASE.join(', ')}; remedy: node run-tests.js --list ${BY_CASE.join(' ')} names each one, like --case "${part}"`);
+  const like = shown((pages.flatMap((p) => p.all)[0]) || 'T1');
+  for (const a of asked) {
+    if (!a.trim()) throw no(like, '--case has no name');
+    if (!pages.some((p) => p.all.some((t) => fits(t, a)))) throw no(like, `--case "${a}" fits no case`);
+  }
+  return pages.map(({ file, all }) => { const cases = all.filter((t) => asked.some((a) => fits(t, a))); return { file, cases, of: all.length, all, why: cases.map(() => ['you named it']) }; }).filter((t) => t.cases.length);
+}
+
+module.exports = { changeOf, releaseOf, select, named, shown, startsBy, refsOf, UNTOUCHED, UNPROVEN, UNASKED };
