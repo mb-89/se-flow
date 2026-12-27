@@ -49,6 +49,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 const cellsOf = (names, what) => [`Align with ${names}: ${what}`, `${names} changed after this text was written.`, 'decision',
   '`it still holds` or `send it back`: only you can say whether your yes stands', `Check it against ${names}, and change what does not fit.`, ''];
 
+// The first ID of an open point after all that the texts name.
+function unnamed(texts) {
+  const all = texts.join('\n').match(/\bOP\d{1,6}\b/g) || [];
+  return `OP${Math.max(0, ...all.map((x) => Number(x.slice(2)))) + 1}`;
+}
+
 async function travel(request, card, { ids, what, wording, by, dry = false }) {
   const clean = (t) => t.replace(/\|/g, '/');
   const n = card.number, names = ids.join(', '), text = plain(what || wording);
@@ -66,9 +72,13 @@ async function travel(request, card, { ids, what, wording, by, dry = false }) {
   const cells = cellsOf(names, text);
   const has = (chapter) => !!B.chapter(card.body, chapter);
   const comment = async (chapter) => {
-    const note = answers.marked(kept.note(`${names} changed: ${text}. The point below came from that.`, chapter, ['OP1', ...cells]));
-    if ((await pages(request, `issues/${n}/comments`)).some((c) => String(c.body || '').replace(/\r\n/g, '\n') === note)) return false;
-    await write([{ method: 'POST', path: `issues/${n}/comments`, body: { body: note } }]);
+    const head = `${names} changed: ${text}. The point below came from that.`;
+    // Only what the next worker reads counts.
+    const said = (await pages(request, `issues/${n}/comments`)).filter(answers.trusted).map((c) => String(c.body || ''));
+    if (said.some((t) => t.startsWith(head))) return false;
+    // A row that names an older point of the same ID would count as the answer to this one (R4.d).
+    const note = kept.note(head, chapter, [unnamed([card.body, ...said]), ...cells]);
+    await write([{ method: 'POST', path: `issues/${n}/comments`, body: { body: answers.marked(note) } }]);
     return true;
   };
   // Somebody works on it, or will read its comments first: its text is not ours to change now.

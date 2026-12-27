@@ -44,6 +44,8 @@ function world(cards) {
   return { ...f, store, notes, state, tell: (o) => changed(f.request, { ids: ['F12'], by: 'session:s1', ...o }) };
 }
 const points = (body, chapter = 'Design') => C.workItem(body).chapters[chapter].points.filter((p) => p.shape === 'open points');
+// The ID and the text of the point in a note.
+const noteOf = (c) => (/^\| (OP\d+) \| (Align with .*?) \|/m.exec(c.body) || []).slice(1);
 const answer = (body, tab = 'input') => bless.record({ tab, act: 'bless', body });
 
 test('R5.ae: an issue rests on an ID that its front matter, its Overview or its Design names; an ID of its own rows is none', () => {
@@ -111,10 +113,40 @@ test('R5.ae: an issue in work gets a comment, and its next hand-in keeps the poi
   const gaps = kept.gaps(acts.cardOf(w.store[5]), DESIGN, { comments: w.notes[5] });
   assert.strictEqual(gaps.length, 1);
   assert.match(gaps[0], /Align with F12/);
-  const answered = DESIGN.replace('\n### Open points\n', '\n### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH9 | OP1: F12 fits, the list was short already | A longer list | It has 5 rows. |\n\n### Open points\n');
+  const answered = DESIGN.replace('\n### Open points\n', `\n### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH9 | ${noteOf(w.notes[5][1])[0]}: F12 fits, the list was short already | A longer list | It has 5 rows. |\n\n### Open points\n`);
   assert.notStrictEqual(answered, DESIGN);
   assert.deepStrictEqual(kept.gaps(acts.cardOf(w.store[5]), answered, { comments: w.notes[5] }), []);
   assert.ok((await w.tell({ what: WHAT })).every((x) => x.did === 'says it already'));
+});
+
+test('R5.ae: a note has an ID that nothing names yet: an old row that names OP1 is no answer to it, and one row answers one note', async () => {
+  const table = (...rows) => `### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n${rows.map((x) => `| ${x} |\n`).join('')}\n### Open points\n`;
+  const old = 'CH1 | OP1: the help keeps its texts | New texts | They are few.';
+  const body = DESIGN.replace('### Open points\n', table(old));
+  const stranger = { body: 'OP999999999999999999999999', author_association: 'NONE', user: { login: 'x' } };
+  for (const state of ['design', 'build', 'sent-back', 'done']) {
+    const w = world({ 5: { state, body } });
+    w.notes[5].push(stranger);
+    await w.tell({ what: WHAT });
+    await w.tell({ ids: ['Q9'], what: 'the file is JSON' });
+    const ids = w.notes[5].slice(1).map((c) => noteOf(c)[0]);
+    assert.deepStrictEqual(ids, ['OP2', 'OP3'], state);
+    const lost = (...rows) => kept.gaps(acts.cardOf(w.store[5]), DESIGN.replace('### Open points\n', table(old, ...rows)), { comments: w.notes[5] }).map((g) => /^point (OP\d+)/.exec(g)[1]);
+    assert.deepStrictEqual(lost(), ids, state);
+    assert.deepStrictEqual(lost('CH2 | OP2: it fits | A new one | It is short.'), ['OP3'], state);
+    assert.deepStrictEqual(lost('CH2 | OP2: it fits | A new one | It is short.', 'CH3 | OP3: it fits | A new one | It is JSON.'), [], state);
+  }
+});
+
+test('R5.ae: a note that stands already with OP1 is known, and is answered as before', async () => {
+  const w = world({ 5: { state: 'build' } });
+  await w.tell({ what: WHAT });
+  w.notes[5][0].body = w.notes[5][0].body.replace(/^\| OP\d+ \|/m, '| OP1 |');
+  assert.strictEqual((await w.tell({ what: WHAT }))[0].did, 'says it already');
+  assert.strictEqual(w.notes[5].length, 1);
+  const body = DESIGN.replace('### Open points\n', '### Choices\n\n| ID | Choice | Instead of | Why |\n|---|---|---|---|\n| CH1 | OP1: it fits | A new one | It is short. |\n\n### Open points\n');
+  assert.strictEqual(kept.gaps(acts.cardOf(w.store[5]), DESIGN, { comments: w.notes[5] }).length, 1);
+  assert.deepStrictEqual(kept.gaps(acts.cardOf(w.store[5]), body, { comments: w.notes[5] }), []);
 });
 
 test('R5.ae: where the point makes the text untrue, the issue goes back to its worker', async () => {
