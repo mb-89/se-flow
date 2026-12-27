@@ -452,6 +452,16 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   afterwards (sent back, reopened, or corrected by a card that says so with `corrects`), with the kind of decision;
   and how many designs a second agent sent back. It names no threshold. One setting, `by_rule`, switches the rule off
   or narrows it by path or group, for designs and builds, from the next round on. (UC5)
+  - It also counts the decisions of the agents: each line `CH<n>` or `DV<n>` of an issue, as a row or as a point for the
+    builder. A line is sent back where one answer sent it back, though a later one says yes. A note makes it commented,
+    for a note can also say yes. With a yes to a whole issue the page writes a yes for each line, so such a line went
+    with the whole. What a session entered counts apart, and so do the answers to whole issues.
+  - And it counts how each hand-in of the window ended: by phase, the model asked for and the kind, and by phase, the
+    way (a batch, a run, a session) and the kind, with the mean of the costs that the comments name; what tries cost that handed nothing in stands
+    apart. Rows with fewer
+    than five stand together as too few to compare. Of the merged builds it names those that were opened again, and those that a
+    later issue names in `corrects`, by its number or by an id that one issue alone has.
+  - It reads GitHub alone, writes nothing and asks no model.
 - ac. A release is written from Git. Where the build of a card changes something a person sees (`visible`, as in o),
   the message of its merge ends with one trailer: `Release-Note: <the first sentence of the card's Outcome> (<ID>)`,
   for a merge commit and a squash alike. Another build has none. It stands in the last paragraph with the other

@@ -1647,7 +1647,7 @@
     {
       "cmd": "retro",
       "who": "person, dispatcher",
-      "says": "How many designs and builds went in by the rule, and which of them the person changed afterwards, with the kind of decision.",
+      "says": "How many designs and builds went in by the rule, and which of them the person changed afterwards, with the kind of decision; which choices and deviations of the agents the person sent back or commented; and how the hand-ins ended, by model and by way, with their cost. It only reads.",
       "json": true,
       "new": true
     },

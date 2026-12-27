@@ -6,6 +6,8 @@ const DAY = 24 * 3600000;
 // The last one of a comment: the words of the agent stand before the tool's own.
 const COST = /Cost: \$(\d+(?:\.\d+)?) of API credits/g;
 
+// What a comment says that it cost, or null.
+const costOf = (c) => { const m = [...String(c.body || '').matchAll(COST)].pop(); return m ? Number(m[1]) : null; };
 const usd = (x) => `$${x.toFixed(2)}`;
 const clock = (t) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
@@ -21,7 +23,7 @@ async function day(api, repo, limit, now) {
     mine.push(...got.filter((c) => def.github.bots.includes((c.user || {}).login) && Date.parse(c.created_at) > from));
     if (got.length < 100) break;
   }
-  const costs = mine.map((c) => ({ at: Date.parse(c.created_at), usd: Number(([...String(c.body || '').matchAll(COST)].pop() || [])[1] || 0) })).filter((c) => c.usd > 0).sort((a, b) => a.at - b.at);
+  const costs = mine.map((c) => ({ at: Date.parse(c.created_at), usd: costOf(c) || 0 })).filter((c) => c.usd > 0).sort((a, b) => a.at - b.at);
   const spent = costs.reduce((s, c) => s + c.usd, 0);
   let rest = spent;
   const opens = spent < limit ? null : (costs.find((c) => { rest -= c.usd; return rest < limit; }) || costs[costs.length - 1]).at + DAY;
@@ -30,4 +32,4 @@ async function day(api, repo, limit, now) {
 
 const words = (d, limit) => `the runs of the last 24 hours cost ${usd(d.spent)}, and the ceiling is ${usd(limit)} (day_budget_usd); it opens again at ${clock(d.opens)}`;
 
-module.exports = { day, words, usd };
+module.exports = { day, words, usd, costOf };

@@ -166,6 +166,16 @@ function workItem(body) {
 }
 // The deviation a point names in place of a text of its own (PS2.11), or null: that point says what the deviation says.
 const deviationOf = (w, p) => Object.values(w.chapters).flatMap((c) => c.points).find((x) => x.shape === 'deviations' && x.id === p.text.trim()) || null;
+// The choices and deviations of an issue: { id, tab }. Each is a row of its table, or a point `- CH1: ...` of the list for the builder.
+const AS_POINT = /^\s*[-*]\s+\**((?:CH|DV)\d+)\b\**\s*[:.]/;
+function decisionsOf(body) {
+  const out = new Map();
+  for (const ch of Object.values(workItem(body).chapters)) {
+    const ids = ch.points.filter((p) => ['choices', 'deviations'].includes(p.shape)).map((p) => p.id).concat(ch.builder.split('\n').map((l) => (AS_POINT.exec(l) || [])[1]));
+    for (const id of ids) if (/^(CH|DV)\d+$/.test(id || '') && !out.has(id)) out.set(id, { id, tab: ['Implementation', 'Field report'].includes(ch.name) ? 'output' : 'input' });
+  }
+  return [...out.values()];
+}
 // What each row and point of a body says, by its ID: { id: text }. An answer to one holds while its text stays (SPEC R5.g).
 function sayings(body) {
   const w = workItem(body);
@@ -445,6 +455,6 @@ function lineAnswers(comments) {
   }
   return out;
 }
-module.exports = { STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
+module.exports = { decisionsOf, STATE_IDS, ANSWERED, TEMPLATE, stateOfLabel, labelNames, states, stateIdsOf, isOpen, estimateOf,
   judge, problems, isWorkItem, isStep, workItem, deviationOf, sayings, workItemProblems, traceProblems, colourOf, isQuestion, asksPerson,
   naming, undecided, byWeight, bottomLine, blockers, lineAnswers, listOf, partsOf, inWay, inWhere };
