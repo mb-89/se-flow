@@ -34,10 +34,9 @@ const steps = {
     milestone: () => `an issue labelled ${def.github.milestone}; its dependencies are what it waits for`,
     fits_open: () => 'an open card of its subject, which a worker will still start; the person\'s new work goes on with the template',
     attach: (v, role) => (STOPS[role] ? `${tool('new')} with attach` : `${flow} new --attach <card> <file>`),
-    linked: () => 'a milestone or a card depends on it',
-    trivial: () => 'design_trivial and implementation_trivial are true, and row O3 says why; the person\'s own card is none',
+    says: () => 'its blocked_by has the word backlog: only where the person said so',
     backlog: () => `label ${def.states.find((s) => s.id === 'backlog').labels[0]}; only a person plans it out`,
-    ready: () => `label ${def.github.card}, no state label`,
+    ready: () => `label ${def.github.card}, no state label. A round starts the design of an agent's own find only where it is trivial, linked into a plan or urgent; the person may ask for it by its number`,
   },
   dispatcher: {
     started: () => `in Auto mode, by the agent file .claude/agents/dispatcher.md, or as a plain session that they told to work on the project. ${above}`,
@@ -98,7 +97,7 @@ Call ${tool('how')} with role agent, then claim nothing, change nothing, and sta
 1. ${tool('reply')} with the card gives you their words and the card. Look in the repository for what the answer rests on.
 2. ${tool('reply')} with the card and text: the answer first, in one sentence of simple English, then at most five more. They read it on a phone.
 Would their wish change the design or the result? Say in the text what would change, and that Send back with one word of theirs has it made: nobody makes it by your answer.
-Has the card "notes", which they wrote on lines of an output that they blessed? Their yes stands, and nobody else reads these. For each note: does it ask for something, a change or a rule for the future? Then ${tool('new')} puts it in as an issue of its own, for the backlog, which quotes the note and names the card and the line. Does it ask why? Then answer it. Your text names each line, with the number of its issue or with the answer.
+Has the card "notes", which they wrote on lines of an output that they blessed? Their yes stands, and nobody else reads these. For each note: does it ask for something, a change or a rule for the future? Then ${tool('new')} puts it in as an issue of its own, which quotes the note and names the card and the line. Does it ask why? Then answer it. Your text names each line, with the number of its issue or with the answer.
 Do you not know it? Say so, and what would settle it. Then send one line to the integrator's session, ${me}, and end.`,
   worker: (repo, { card, phase, me }) => `You are the worker agent (.claude/agents/worker.md) for ${repo}#${card}, phase ${phase}. The integrator's session is
 ${me}: report to it.`,
@@ -108,10 +107,11 @@ const PROMPTS_OF = {
   dispatcher: [['The integrator\'s prompt (give it to each integrator session you start)', 'integrator']],
 };
 
-// What Auto mode may refuse a role, although it is its work, and what the role does then (SPEC R6.f).
 // What a careful agent would else ask at each step (SPEC R6.e). It speaks to the agent only: a refusal still stops the call.
-const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card. When they say stop, or name less, that holds. After each finished step, and before each push, read your waiting messages: one may tell you to stop.';
-const REFUSED = 'A call may be refused, by a rule or by the check of Auto mode. Then say in one plain sentence what was refused and what stays undone, once, and go on with the rest. Do not try the same act another way, and do not ask another session to do it.';
+const GOES_ON = 'These steps are what the person asked for when they started the flow. Do each one when it comes, and ask neither the person nor another session for a go-ahead. Ask the person only for what is theirs: a bless, a send-back, a park, urgent, an answer to a question on a card, or an act that was refused. When they say stop, or name less, that holds. After each finished step, and before each push, read your waiting messages: one may tell you to stop.';
+// The one rule for an act that is refused (SPEC R6.f), for every role with a procedure.
+const REFUSED = 'A tool, a setting or a check may refuse an act, and so may a rule or Auto mode. Stop there. Name the lock to the person in plain words, say once what stays undone, and ask, before anything is written. A yes to the wish is no yes to a way around the lock, and an earlier case is no permission. Does no person read your session, as in a run? Then tell the one who can ask them: your integrator or dispatcher, or the report on the issue. Do not try the same act another way, and do not ask another session to do it. Go on with the rest. A refusal that names a fault in your own text or code is no lock: mend it.';
+// What Auto mode may refuse a session, although it is its work, and what the role does then.
 const STOPS = {
   dispatcher: [
     ['a page of the session list, refused or failed (list_sessions)', 'start none, and say so'],
@@ -172,7 +172,8 @@ function proceduresOf(role) {
 }
 
 // A text with the project's own base branch, where it speaks of one: a repository need have no branch main.
-const withBase = (text, values) => text.replace(/the base branch \(runner_base\)/g, (m) => `\`${values.runner_base}\`, ${m}`);
+// A text for a worker, with what the project's settings say of it.
+const withBase = (text, values) => text.replace(/setting `red_tests` is on/, (m) => `${m} (here it is ${values.red_tests})`).replace(/the base branch \(runner_base\)/g, (m) => `\`${values.runner_base}\`, ${m}`);
 
 // A role's steps: its procedures, the queues it pulls from, the moves it may make, and where flow.json names it.
 function how(role, values, repo = '<owner>/<name>') {
@@ -216,7 +217,7 @@ function text(h) {
   if (h.marks.length) out.push('', 'Marks you may set:', ...h.marks.map((s) => '  ' + s));
   if (h.named.length) out.push('', 'Where the flow names you:', ...h.named.map((s) => '  ' + s));
   for (const p of h.prompts || []) out.push('', `${p.title}:`, '', ...p.text.split('\n').map((l) => '    ' + l));
-  if (h.refused.length) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
+  if (def.procedures[OLD[h.role] || h.role]) out.push('', REFUSED, ...h.refused.map((s) => '  ' + s));
   if ((h.commands || []).length) out.push('', 'The tools of these steps, as the commands people type:', ...h.commands.map((s) => '  ' + s));
   else if (!STOPS[h.role]) out.push('', `Ask more: ${flow} moves <card>, ${flow} help <card>, ${flow} settings.`);
   return out.join('\n');

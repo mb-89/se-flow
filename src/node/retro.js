@@ -34,7 +34,7 @@ async function count(api, repo, { days = 14, now = Date.now() } = {}) {
   const before = (card, at) => passes.filter((p) => p.card === card && p.at < at).pop();
   const changed = [];
   const note = (p, how, kind, at) => { if (p) changed.push({ card: p.card, went: p.went, how, kind, at: new Date(at).toISOString() }); };
-  for (const r of said.filter((x) => x.by !== 'tool' && !x.integrator && x.act === 'send-back')) { const p = before(r.card, r.at); note(p, 'sent back', p && kindOf(r.lines, p.went), r.at); }
+  for (const r of said.filter((x) => x.by !== 'tool' && !x.integrator && x.act === 'send-back')) { const p = before(r.card, r.at); note(p, r.by === 'session' ? 'sent back, entered by a session for you,' : 'sent back', p && kindOf(r.lines, p.went), r.at); }
   for (const i of issues) {
     const m = /^(?:#)?(\d+)$/.exec(String(B.front(i.body).fields.corrects || '').trim());
     if (m) { const p = before(Number(m[1]), Date.parse(i.created_at)); note(p, `corrected by #${i.number}`, i.title, i.created_at); }

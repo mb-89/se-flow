@@ -199,7 +199,7 @@ async function walk({ root, repo, gh, write = false, signedIn = null }) {
   if (values.merge !== 'on') merges.says.push('The setting merge is off: somebody merges each blessed output by hand.');
   else {
     merges.status = 'unknown';
-    merges.says.push(`${workflows.WORKFLOWS.merge.name} merges the pull request of a blessed card once ${values.runner_check || 'runner_check'} is green with the newest ${values.runner_base} in it. ${parts.rule(values.runner_base)}`);
+    merges.says.push(`${workflows.WORKFLOWS.merge.name} merges the pull request of a blessed card once ${values.merge_test ? 'the test of the setting merge_test, which an integrator runs (node flow.html tested <card>),' : values.runner_check || 'runner_check'} is green with the newest ${values.runner_base} in it. ${parts.rule(values.runner_base)}`);
     if (gh) try {
       const how = await ways(gh, repo, values.runner_base);
       if (how.ways.length) merges.says.push(`It merges by ${how.ways[0]}${how.why ? `, for ${how.why}` : ''}.`);

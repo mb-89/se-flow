@@ -165,3 +165,23 @@ test('R6.d: the runner\'s job in flow.html holds a design of SE\'s recorded plan
     assert.match(r.stdout, says);
   }
 });
+
+test('R2.b: a round starts no design of an agent\'s own find before the person knows of it: a link, urgent or trivial lets it start, and a person\'s card starts as before', () => {
+  const body = (by, flags = 'false') => `---\ntemplate: work-item\ndesign_trivial: ${flags}\nimplementation_trivial: ${flags}\n---\n# A One\n\n## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-27 | Design | ${by} | The find |\n`;
+  const find = (n, more = {}, by = 'session:s1', flags) => mk(n, more.labels || [], { ...more, body: body(by, flags) });
+  const ctx = (c, more) => { const w = world([c]); return [w.plan.card(c.ref) || c, { queue: 'work', role: 'agent', ...w, ...more }, { act: 'pull', from: c.state, to: c.state === 'ready' ? 'design' : 'build', rework: false }]; };
+  const held = (c, more) => !!pull.filters.own_find(...ctx(c, more));
+  assert.strictEqual(held(find(1)), true);
+  assert.match(pull.filters.own_find(...ctx(find(1))), /remedy: the person links it/);
+  assert.strictEqual(held(find(1, {}, 'run:12/1')), true);
+  assert.strictEqual(held(find(1, {}, '')), false, 'the person wrote it, or nobody says who');
+  assert.strictEqual(held(find(1, {}, 'session:s1', 'true')), false, 'trivial');
+  assert.strictEqual(held(find(1, { labels: ['se:urgent'] })), false, 'urgent');
+  assert.strictEqual(held(find(1), { lift: true }), false, 'the person asks for more designs');
+  assert.strictEqual(held(find(1), { role: 'person' }), false);
+  assert.strictEqual(held(find(1), { planLinked: true }), false);
+  assert.strictEqual(held(find(1, { labels: ['se:input-blessed'] })), false, 'its design has the yes');
+  // A whole pull names it, and the other card goes on.
+  const o = pulled([mk(1, [], { body: mk(2, []).body + body('session:s1').replace(/^[^]*(?=## Versions)/, '\n') }), mk(2, [])], 'agent');
+  assert.deepStrictEqual([numbers(o.order), o.review.finds.length], [[2], 1]);
+});

@@ -58,9 +58,10 @@ function rules(t) {
     ...(flags.length ? [`${flags.join(', ')}: true or false.`] : []),
     ...(t.trivial ? [`Trivial means: ${t.trivial}. A card that is trivial says why in row O3.`] : []),
     'A list stands in its line: ["a", "b"].',
-    ...(keys.includes('blocked_by') ? ['blocked_by holds issues alone: "#12" or "owner/name#12".'] : []),
+    ...(keys.includes('blocked_by') ? ['blocked_by holds issues: "#12" or "owner/name#12"; or the word backlog, for a card that nobody starts now.'] : []),
     ...(keys.includes('where') ? ['where names files and folders that are there; one that the work makes says so: "src/x.js (new)".'] : []),
     ...((t.other || []).includes('Versions') ? [`Versions: each update adds a row; What changed has at most ${WORDS} words; By stays empty.`] : []),
+    ...(t.opening ? [`The Overview opens for one person on a phone who did not follow the work, with ${t.opening.map((x) => `"**${x}**"`).join(', ')}: no commit, branch, file, name in the code or history there, and none in a question or a choice. Such things go under "### ${t.builder}". node flow.html template worker says how ("What the person reads").`] : []),
     ...(t.chapters.length ? [`${first.length ? `A new card has the chapter ${first.join(', ')}` : 'A new card may have no chapter yet'}. Leave out each chapter whose work is not done: one with empty rows is refused.`,
       'The first chapter has its line "Outcome: ". Each chapter ends with its line "Bottom line: ".'] : []),
     ...(t.met && qs.length ? [`Met is ${t.met.join(', ')}. Each one but ${t.met[0]} says why in its Evidence; partly says "${t.partly[0]} <item>; <item>. ${t.partly[1]} <item>."`, 'The column ! holds ! for what the person must see, or nothing.'] : []),
@@ -72,6 +73,8 @@ function rules(t) {
   ];
 }
 
+// What stands behind each part of the opening (reader.js says how to write it).
+const OPEN = ['the thing, for somebody who never heard of it', 'at most three points, one line each, that are not so today', 'what their yes does. Nothing else to decide.'];
 // The body to fill. Each answer cell holds what its evidence must say, in angle brackets.
 function skeleton(kind) {
   const t = get(kind);
@@ -82,10 +85,11 @@ function skeleton(kind) {
   if ((t.other || []).includes('Versions')) out.push('## Versions', '', ...table(require('./versions.js').HEAD, [['v1', '<YYYY-MM-DD>', 'Card', '', `<what this version is, in at most ${require('./versions.js').WORDS} words>`]]), '');
   for (const ch of t.chapters) {
     out.push(`## ${ch.name}`, '');
-    if (ch === t.chapters[0]) out.push('Outcome: <what works when it is done>', '');
+    if (ch === t.chapters[0]) out.push(...(t.opening ? OPEN.flatMap((x, i) => [`**${t.opening[i]}** <${x}>`, '']) : []), 'Outcome: <what works when it is done>', '');
     const ev = (q) => `<${q.kinds ? `only for kind ${q.kinds.join(', ')}, any other kind leaves this row out: ` : ''}${q.evidence}>`;
     const rows = ch.questions.map((q) => (ch.shape === 'checklist' ? [q.id, q.question, '', '', ev(q)] : [q.id, q.question, '', ev(q)]));
     out.push(...table(t.heads[ch.shape], rows), '');
+    if (t.builder && (ch.points || []).some((p) => p.shape === 'choices')) out.push(`### ${t.builder}`, '', '- <what you chose, instead of what, and why; and what else only a builder needs>', '');
     for (const p of (ch.points || []).filter((x) => !x.setting || recordsOf())) out.push(`### ${p.name}`, '', ...table(t.heads[p.shape], []), '');
     out.push('Bottom line: <one sentence>', '');
   }

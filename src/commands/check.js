@@ -13,12 +13,14 @@
 // src/template/checks.js; without it, the project's (the setting trace).
 // --card: the file is the new text of that card: everything that push would refuse, from the same function
 // (src/acts.js refusals). It runs no test of a design: `red` does.
+// Lines that start with "warning" say where the person would stumble (the setting voice); they change no exit code.
 // Exit 0: no problem. Exit 1: problems, one per line; do not write. Exit 2: bad input.
 'use strict';
 const C = require('../template/checks.js');
 const kept = require('../template/kept.js');
 const records = require('../template/records.js');
 const template = require('../template/index.js');
+const reader = require('../template/reader.js');
 const acts = require('../acts.js');
 const R = require('../ref.js');
 const blockers = require('../blockers.js');
@@ -102,7 +104,8 @@ async function handIn(o) {
   const { request } = require('../node/github-write.js').client({ repo: o.repo });
   const card = acts.cardOf(await request('GET', `issues/${n}`));
   const { to } = acts.transition(card.state, 'push', 'agent');
-  return { number: n, title: card.title, problems: acts.refusals(card, readText(require('fs'), o.files[0]), to, { tests: require('../node/project.js').effective().values.red_tests === 'on', comments: await require('../node/act.js').comments(request, n) }) };
+  const text = readText(require('fs'), o.files[0]);
+  return { text, number: n, title: card.title, problems: acts.refusals(card, text, to, { tests: require('../node/project.js').effective().values.red_tests === 'on', comments: await require('../node/act.js').comments(request, n) }) };
 }
 
 // The files of `where` that are not there, as `new` refuses them; a folder with no repository says nothing.
@@ -135,7 +138,8 @@ module.exports = {
       return 2;
     }
     const one = hand || list.length === 1;
-    const results = hand ? [hand] : list.map(([issue, comments, more = []]) => {
+    const { text, ...found } = hand || {};
+    const results = hand ? [found] : list.map(([issue, comments, more = []]) => {
       const out = C.problems(issue, comments, trace).concat(more);
       // A new card: what `new` refuses beside.
       if (issue.number == null && !was && [null, 'backlog'].includes(issue.state)) out.push(...acts.newGaps(issue.body, require('../node/act.js').notAPerson(process.env) ? 'agent' : 'person'), ...missing(issue.body, o));
@@ -144,11 +148,15 @@ module.exports = {
       if (one && C.isOpen(issue) && C.ANSWERED[st] && comments === null) out.push('state ' + st + ' needs its comments to check its answer record; remedy: give --comments <file>');
       return { number: issue.number == null ? null : issue.number, title: issue.title || null, problems: out };
     });
+    // Where the person would stumble: for the agent that writes this one, and no problem.
+    const voice = require('../node/project.js').effective().values.voice === 'on';
+    const texts = hand ? [text] : list.map(([issue]) => (C.isOpen(issue) ? issue.body : ''));
+    if (voice && one) results.forEach((r, i) => { const w = reader.warnings(texts[i] || ''); if (w.length) r.warnings = w; });
     if (o.json) console.log(JSON.stringify(one ? results[0] : results, null, 2));
     else {
       for (const r of results) {
         const name = r.number == null && !r.title ? '' : '#' + (r.number != null ? r.number : '?') + (r.title ? ' ' + r.title : '') + ': ';
-        for (const p of r.problems) console.log(name + p);
+        for (const p of [...r.problems, ...(r.warnings || []).map((x) => 'warning: ' + x)]) console.log(name + p);
       }
     }
     return results.some((r) => r.problems.length) ? 1 : 0;

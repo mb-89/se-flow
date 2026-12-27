@@ -45,9 +45,18 @@ async function waiting(request, card) {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-// The cells of the point after its ID, for the Design, or for a result that waits.
-const cellsOf = (names, what) => [`Align with ${names}: ${what}`, `${names} changed after this text was written.`, 'decision',
-  '`it still holds` or `send it back`: only you can say whether your yes stands', `Check it against ${names}, and change what does not fit.`, ''];
+// The cells of the point after its ID. Where a worker reads it next (`own`), they decide; else it asks the person.
+const cellsOf = (names, what, own) => [`Align with ${names}: ${what}`, `${names} changed after this text was written.`, ...(own
+  ? ['design', `It is yours: the rows from D1 on were written before ${names} changed`, `Check the text against ${names}, decide, and write what you did as a row of Choices. Only where the change takes away something that the person said yes to, ask them: Needs \`decision\`, with the options.`]
+  : ['decision', '`it still holds` or `send it back`: only you can say whether your yes stands', `Check it against ${names}, and change what does not fit.`]), ''];
+// The states whose next reader is a worker. An issue that is done has its yes to the result.
+const OWN = ['design', 'input-blessed', 'build', 'sent-back'];
+
+// The first ID of an open point after all that the texts name.
+function unnamed(texts) {
+  const all = texts.join('\n').match(/\bOP\d{1,6}\b/g) || [];
+  return `OP${Math.max(0, ...all.map((x) => Number(x.slice(2)))) + 1}`;
+}
 
 async function travel(request, card, { ids, what, wording, by, dry = false }) {
   const clean = (t) => t.replace(/\|/g, '/');
@@ -63,18 +72,19 @@ async function travel(request, card, { ids, what, wording, by, dry = false }) {
   if (wording ? told : held) return 'says it already';
   if (wording) { await patch(row(card.body, card.body)); return 'a row in its Versions'; }
 
-  const cells = cellsOf(names, text);
+  const cells = cellsOf(names, text, OWN.includes(card.state));
   const has = (chapter) => !!B.chapter(card.body, chapter);
-  const comment = async (chapter) => {
-    const note = answers.marked(kept.note(`${names} changed: ${text}. The point below came from that.`, chapter, ['OP1', ...cells]));
-    if ((await pages(request, `issues/${n}/comments`)).some((c) => String(c.body || '').replace(/\r\n/g, '\n') === note)) return false;
-    await write([{ method: 'POST', path: `issues/${n}/comments`, body: { body: note } }]);
-    return true;
-  };
-  // Somebody works on it, or will read its comments first: its text is not ours to change now.
-  if (['design', 'build', 'sent-back', 'done'].includes(card.state)) {
-    const added = await comment(['build', 'done'].includes(card.state) ? 'Implementation' : 'Design');
-    return !added ? 'says it already' : card.state === 'done' ? 'a comment; its result has its yes already, so look at it' : 'a comment, which the next hand-in keeps or answers';
+  const head = `${names} changed: ${text}. The point below came from that.`;
+  // Only what the next worker reads counts. A hand-in after such a note has its answer.
+  const said = (await pages(request, `issues/${n}/comments`)).filter(answers.trusted).map((c) => String(c.body || ''));
+  if (said.some((t) => t.startsWith(head))) return 'says it already';
+  // A row that names an older point of the same ID would count as the answer to this one (R4.d).
+  const comment = (chapter) => write([{ method: 'POST', path: `issues/${n}/comments`, body: { body: answers.marked(kept.note(head, chapter, [unnamed([card.body, ...said]), ...cells])) } }]);
+  // Somebody works on it, or will read its comments first: its text is not ours to change now. A blessed design stays blessed: the one
+  // who builds it decides, and their choice stands in the result.
+  if ([...OWN, 'done'].includes(card.state)) {
+    await comment(['input-blessed', 'build', 'done'].includes(card.state) ? 'Implementation' : 'Design');
+    return card.state === 'done' ? 'a comment; its result has its yes already, so look at it' : 'a comment, which the next hand-in keeps or answers';
   }
   const chapter = card.state === 'wait-output' ? 'Implementation' : 'Design';
   if (!has(chapter)) { await patch(row(card.body, withInherited(card.body, `${names}: ${text}`))); return 'an entry of its inherited points'; }
@@ -86,9 +96,8 @@ async function travel(request, card, { ids, what, wording, by, dry = false }) {
     await write(acts.steps(card, 'checks fail', { problems: gaps }).steps);
     return 'back to its worker, with a comment';
   }
-  if (card.state !== 'input-blessed') { await patch(body); return `an open point of its ${chapter}`; }
-  await write(acts.steps(card, 'align', { body, text: `This design waits for you again: ${names} changed, and it rests on it.\n\n${text}\n\nIts newest open point asks whether it still holds.` }).steps);
-  return 'an open point, and its design waits for the person again';
+  await patch(body);
+  return `an open point of its ${chapter}`;
 }
 
 module.exports = { uses, waiting, travel };

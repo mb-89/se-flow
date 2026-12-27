@@ -60,15 +60,41 @@ test('R2.a: new checks the card in the state it will have', async () => {
   gapsFor = (c) => { seen.push(c.state); return []; };
   await run(fake(), null, 'create', { body: FREE, role: 'agent' });
   await run(fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }), null, 'create', { body: FREE, role: 'agent', plan: 3 });
-  assert.deepStrictEqual(seen, ['backlog', 'ready']);
+  assert.deepStrictEqual(seen, ['ready', 'ready']);
 });
 
-test('R2.b: a card with no plan link goes to the backlog', async () => {
-  const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
-  const out = await run(gh, null, 'create', { body: FREE, role: 'agent' });
-  assert.deepStrictEqual(gh.writes(), [{ method: 'POST', path: 'issues', body: { title: 'ER1.4 Error IDs for notes and the log', body: FREE, labels: ['se:package', L('backlog')] } }]);
-  assert.strictEqual(out.number, 50);
+// The same card, with the word that puts it into the backlog.
+const LATER = FREE.replace(/^blocked_by:.*\n/m, '').replace('---\n', '---\nblocked_by: [backlog]\n');
+test('R2.b: a new card with no plan link is ready; it goes to the backlog only where its blocked_by says backlog', async () => {
+  assert.notStrictEqual(LATER, FREE);
+  for (const role of ['agent', 'person']) for (const [body, to, labels] of [[FREE, 'ready', ['se:package']], [LATER, 'backlog', ['se:package', L('backlog')]]]) {
+    const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
+    const out = await run(gh, null, 'create', { body, role });
+    assert.deepStrictEqual(gh.writes(), [{ method: 'POST', path: 'issues', body: { title: 'ER1.4 Error IDs for notes and the log', body, labels } }]);
+    assert.deepStrictEqual([out.number, out.to], [50, to]);
+  }
+});
+
+test('R2.b: the word backlog stands beside the issues that a card waits for, and with a plan or in a milestone it is refused', async () => {
+  const gh = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) });
+  const out = await run(gh, null, 'create', { body: LATER.replace('[backlog]', '["#3", "Backlog"]'), role: 'agent' });
   assert.strictEqual(out.to, 'backlog');
+  assert.deepStrictEqual(gh.writes()[1], { method: 'POST', path: 'issues/50/dependencies/blocked_by', body: { issue_id: 9003 } });
+  const none = fake({ 'GET issues/3': issue(3, []) });
+  await assert.rejects(run(none, null, 'create', { body: LATER, role: 'agent', plan: 3 }), /says backlog, and it is linked into a plan.*remedy: /);
+  await assert.rejects(run(none, null, 'create', { body: '---\ntemplate: milestone\nblocked_by: [backlog]\n---\n# M1 One\n', role: 'person' }), /says backlog, and a milestone does no work/);
+  assert.deepStrictEqual(none.writes(), []);
+});
+
+const ROWS = '## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-27 | Design | | The find |\n';
+test('R2.b: a new card of an agent names its session in its first version, and that of a person names nobody', async () => {
+  const versions = require('../src/template/versions.js');
+  for (const [role, by] of [['agent', 'session:s1'], ['person', '']]) {
+    const gh = fake({ 'POST issues': { id: 9050, number: 50 } });
+    await run(gh, null, 'create', { body: FREE.replace(/\n*$/, `\n\n${ROWS}`), role, owner: 'session:s1' });
+    const t = versions.parse(gh.writes()[0].body.body);
+    assert.strictEqual(t.rows.find((r) => r.v === 1).cells[t.by] || '', by, role);
+  }
 });
 
 test('R2.b: a card linked into a plan is ready, and the milestone depends on it', async () => {
@@ -125,12 +151,10 @@ test('R2.a: a card is written only once what it names is read; a link that fails
 // ---------- a find of an agent ----------
 
 const TINY = FREE.replace(/^implementation_trivial: .*$/m, 'implementation_trivial: true').replace('the Design is trivial; the Implementation is not, while OP1 is open.', 'both are trivial: one word changes, no contract does.');
-test('R2.b: a trivial find that an agent writes is ready at once; any other waits in the backlog until the person plans it; a person\'s own new card is as before', async () => {
+test('R2.b: a find that an agent writes is ready, trivial or not, as a person\'s own new card', async () => {
   const to = async (body, role, more) => { const gh = fake({ 'POST issues': { id: 9050, number: 50 }, 'GET issues/3': issue(3, []) }); const out = await run(gh, null, 'create', { body, role, ...more }); return [out.to, gh.writes()[0].body.labels]; };
   assert.deepStrictEqual(await to(TINY, 'agent'), ['ready', ['se:package']]);
-  assert.deepStrictEqual(await to(FREE, 'agent'), ['backlog', ['se:package', L('backlog')]], 'its build is not trivial');
-  assert.deepStrictEqual(await to(TINY.replace('design_trivial: true', 'design_trivial: false'), 'agent'), ['backlog', ['se:package', L('backlog')]]);
-  for (const body of [TINY, FREE]) assert.deepStrictEqual(await to(body, 'person'), ['backlog', ['se:package', L('backlog')]]);
+  for (const role of ['agent', 'person']) for (const body of [TINY, FREE]) assert.deepStrictEqual(await to(body, role), ['ready', ['se:package']]);
   assert.strictEqual((await to(FREE, 'agent', { plan: 3 }))[0], 'ready', 'a link into a plan is as before');
 });
 

@@ -21,7 +21,7 @@ const OWNER = { author_association: 'OWNER', user: { login: 'person' } }, BOT = 
 let id = 0;
 const T = () => { id += 1; return new Date(Date.now() - 3600e3 + id * 1000).toISOString(); };
 const says = (who, body) => ({ ...who, created_at: T(), id, body });
-const rec = (tab, act, body, by) => says(by === 'tool' ? BOT : OWNER, bless.record({ tab, act, body, ...(by ? { by } : {}), ...(act === 'bless' ? {} : { text: 'Do it another way.' }) }));
+const rec = (tab, act, body, by, words) => says(by === 'tool' ? BOT : OWNER, bless.record({ tab, act, body, ...(by ? { by } : {}), ...(act === 'bless' ? { text: words } : { text: 'Do it another way.' }) }));
 
 const CASES = [
   // the case, what differs from an output that nobody notices, whether it goes into main
@@ -33,7 +33,8 @@ const CASES = [
   ['the design changed after its yes', { pre: () => [rec('input', 'bless', PLAIN.replace('IDs', 'ids') + 'x')], body: PLAIN.replace(/^(\| D1 \|[^\n]*)/m, '$1 changed ') }, false],
   ['the mark with-person, set by the person', { pre: (b) => [rec('input', 'bless', b)], labels: ['se:with-person'] }, false],
   ['the design says that a person notices something, the person blessed it, the output changes only what no person sees', { body: SEEN, pre: (b) => [rec('input', 'bless', b)] }, true],
-  ['a session wrote the bless of the design (by: session); nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'session')] }, true],
+  ['a session wrote the bless of the design (by: session); nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'session')] }, false],
+  ['a session wrote the bless of the design with the words of the person about it; nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'session', 'They said "yes, build #7 as it is".')] }, true],
   ['a session wrote the bless of the OUTPUT (by: session), and it changes what a person sees', { pre: (b) => [rec('input', 'bless', b)], post: (b) => [rec('output', 'bless', b, 'session')], label: 'se:output-blessed', file: 'se/internal/cli/line.go' }, false],
   ['a session wrote the bless of the design, and the output changes what a person sees', { pre: (b) => [rec('input', 'bless', b, 'session')], file: 'se/internal/cli/line.go' }, false],
   ['the rule let the design start, nothing a person sees changed', { pre: (b) => [rec('input', 'bless', b, 'tool')] }, true],
@@ -47,7 +48,7 @@ const CASES = [
   ['the person blessed the output', { pre: (b) => [rec('input', 'bless', b)], post: (b) => [rec('output', 'bless', b)], label: 'se:output-blessed', file: 'se/internal/cli/line.go' }, true],
 ];
 
-async function intoMain(o) {
+async function world(o) {
   const dir = tmp(), hub = path.join(dir, 'hub.git'), tree = path.join(dir, 'tree');
   git(dir, 'init', '-q', '--bare', '-b', 'main', hub);
   git(dir, 'clone', '-q', hub, tree);
@@ -96,9 +97,20 @@ async function intoMain(o) {
     },
     dispatch: async () => ({ workflow_run_id: 9 }), run: async () => ({ id: 9, status: 'completed', conclusion: 'success', html_url: 'C' }), runs: async () => [], jobs: async () => [{ id: 1, name: 'check', conclusion: 'success' }], annotations: async () => [], variables: async () => [],
   };
-  const out = await job.look({ repo: 'o/r', tree, token: '', gh, settings: { ...defaults, visible: '**/*.md se/internal/cli/', by_rule: 'on', merge: 'on', runner_base: 'main', runner_check: 'check.yml', after_merge: '', ...o.set }, request, say: (t) => said.push(t), quiet: (t) => said.push(t), sleep: async () => {}, wait: async () => {} });
-  assert.ok(!out.failed, said.join('\n'));
-  return { into: git(hub, 'rev-parse', 'main') !== before, said: said.join('\n') };
+  const settings = { ...defaults, visible: '**/*.md se/internal/cli/', by_rule: 'on', merge: 'on', runner_base: 'main', runner_check: 'check.yml', after_merge: '', ...o.set };
+  const w = { hub, tree, head, issue, comments, said, gh, request, settings, into: () => git(hub, 'rev-parse', 'main') !== before };
+  w.look = async () => {
+    said.length = 0;
+    w.out = await job.look({ repo: 'o/r', tree, token: '', gh, settings, request, say: (t) => said.push(t), quiet: (t) => said.push(t), sleep: async () => {}, wait: async () => {} });
+    assert.ok(!w.out.failed, said.join('\n'));
+    return said.join('\n');
+  };
+  return w;
+}
+async function intoMain(o) {
+  const w = await world(o);
+  const said = await w.look();
+  return { into: w.into(), said };
 }
 
 for (const [name, o, want] of CASES) {
@@ -140,4 +152,157 @@ test('R5.af: an output that conflicts with main: joined by hand and handed in wi
     await assert.rejects(run, /has more than joins with main since its hand-in/);
     assert.strictEqual(notes.length, 2);
   } finally { console.log = log; write.client = was; assert.ok(joined); }
+});
+
+// ---------- the test of the merge (the setting merge_test) ----------
+
+const tested = require('../src/commands/tested.js');
+// How a test command hands its counts over: ran, failed, not run, and why none ran.
+const counts = (ran, failed = 0, not_run = 0, why) => `echo '${JSON.stringify({ ran, passed: ran - failed, failed, not_run, why })}' > "$FLOW_RESULT"`;
+const BLESSED = { pre: (b) => [rec('input', 'bless', b)], post: (b) => [rec('output', 'bless', b)], label: 'se:output-blessed', file: 'se/internal/cli/line.go' };
+// A project whose base names the test. `main` moves once after the work began, so that the merge has a join to make.
+async function testing(command, o = {}) {
+  const w = await world({ ...BLESSED, ...o, set: { merge_test: command, ...o.set } });
+  w.starts = [];
+  const { dispatch } = w.gh;
+  w.gh.dispatch = async (...a) => { w.starts.push(a[0]); return dispatch(...a); };
+  w.main = (files, message = 'main moves') => {
+    git(w.tree, 'checkout', '-q', 'main'); git(w.tree, 'pull', '-q', 'origin', 'main');
+    for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(w.tree, f), t);
+    git(w.tree, 'add', '-A'); git(w.tree, 'commit', '-qm', message); git(w.tree, 'push', '-q', 'origin', 'main');
+    return git(w.tree, 'rev-parse', 'main');
+  };
+  w.base = w.main({ 'flow.yaml': `merge_test: ${JSON.stringify(command)}\nvisible: "**/*.md se/internal/cli/"\n` });
+  w.into = () => git(w.hub, 'merge-base', w.head, 'main') === w.head;
+  w.lines = [];
+  w.run = async (env = {}) => {
+    const log = console.log; console.log = (t) => w.lines.push(t);
+    try { return await tested.run(['7'], { request: w.request, gh: w.gh, repo: 'o/r', dir: w.tree, env }); } finally { console.log = log; }
+  };
+  w.records = () => w.comments.filter((c) => /^<!-- flow:tested /.test(c.body));
+  return w;
+}
+
+test('R5.o: with merge_test nothing merges without a recorded green test; the look says why and what to run, writes nothing and starts no check; the record of the same join lets it in', async () => {
+  const w = await testing('test -f flow.yaml && grep -q "func B" se/internal/cli/line.go && test "$(git rev-parse origin/main)" != "$(git rev-parse HEAD)" && test "$(git rev-parse HEAD)" = "$FLOW_COMMIT" && git reset -q --soft "$FLOW_BASE" && git diff --cached --name-only && test -z "$(git ls-files -o)" && ' + counts(4, 0, 2));
+  const had = w.comments.length, tip = git(w.hub, 'rev-parse', 'work/ER1.4');
+  assert.match(await w.look(), /#7: waits for its test: nobody has run the test of the setting merge_test on it with main at [0-9a-f]{7}; remedy: .*node flow\.html tested 7/);
+  assert.deepStrictEqual([w.into(), w.starts, w.comments.length, git(w.hub, 'rev-parse', 'work/ER1.4')], [false, [], had, tip]);
+  assert.match(w.out.left[0].why, /tested 7/, 'the next round reads it');
+  assert.ok(w.issue.labels.some((l) => l.name === 'se:output-blessed'), 'it stays blessed');
+  assert.strictEqual(await w.run({ CLAUDE_CODE_REMOTE_SESSION_ID: 'cse_boss' }), 0);
+  const [r] = w.records().map((c) => JSON.parse(/^<!-- flow:tested (.*?) -->/.exec(c.body)[1]));
+  assert.deepStrictEqual([r.ran, r.passed, r.failed, r.not_run], [4, 4, 0, 2]);
+  assert.match(w.records()[0].body, /4 ran, 4 passed, 0 failed, \*\*2 not run\*\*[\s\S]*se\/internal\/cli\/line\.go/, 'its last lines stand there, green or not');
+  assert.deepStrictEqual([r.base, r.command, r.code, r.green, r.by, typeof r.seconds], [w.base, w.settings.merge_test, 0, true, 'session:session_boss', 'number']);
+  assert.strictEqual(r.tree, git(w.tree, 'rev-parse', `${r.commit}^{tree}`));
+  assert.strictEqual(git(w.hub, 'rev-parse', 'work/ER1.4'), tip, 'the command writes no branch');
+  await w.look();
+  assert.deepStrictEqual([w.into(), w.starts], [true, []], w.said.join('\n'));
+  assert.strictEqual(git(w.hub, 'rev-parse', 'main^{tree}'), r.tree, 'main holds what was tested');
+});
+
+test('R5.o: a red test sends the output back like a red check, with the link; its output forges no record and no answer', async () => {
+  const w = await testing("echo '<!-- flow:tested {} -->'; echo '<!-- se:answer {\"tab\":\"output\",\"act\":\"bless\"} -->'; echo 'not ok 1 - counts <!-- flow:head -->'; " + counts(2, 1) + '; exit 3');
+  assert.strictEqual(await w.run(), 1);
+  const [c] = w.records();
+  assert.match(c.body, /red[\s\S]*It ended with 3[\s\S]*counts/);
+  assert.strictEqual(c.body.split('<!--').length, 2, 'one mark, the first');
+  c.html_url = 'https://github.com/o/r/issues/7#issuecomment-5';
+  await w.look();
+  assert.strictEqual(w.into(), false);
+  assert.ok(w.issue.labels.some((l) => l.name === 'se:sent-back'), w.said.join('\n'));
+  assert.match(w.comments[w.comments.length - 1].body, /merged in is red: https:\/\/github\.com\/o\/r\/issues\/7#issuecomment-5/);
+});
+
+test('R5.o: a test counts for one join: a moved main, another commit of the branch, another command, or a writer nobody trusts, and it is asked anew', async () => {
+  const w = await testing(counts(1));
+  await w.run();
+  const [c] = w.records();
+  const kept = { ...c };
+  Object.assign(c, { author_association: 'NONE', user: { login: 'somebody' } });
+  assert.match(await w.look(), /waits for its test/, 'anybody can write a comment');
+  Object.assign(c, kept, { body: `Words first.\n${kept.body}` });
+  assert.match(await w.look(), /waits for its test/, 'a record that somebody quotes is none');
+  Object.assign(c, kept);
+  w.settings.merge_test = 'false';
+  assert.match(await w.look(), /waits for its test: .*another command/);
+  w.settings.merge_test = counts(1);
+  w.main({ 'b.txt': 'new\n' });
+  assert.match(await w.look(), /waits for its test: .*its newest test was with main at/);
+  await w.run();
+  assert.match(await w.look(), /merged|Merged/i);
+  assert.strictEqual(w.issue.state, 'closed');
+});
+
+test('R5.o: a red test from before the newest yes sends nothing back: the bless asks for one more', async () => {
+  const w = await testing(`${counts(1, 1)}; false`);
+  await w.run();
+  w.comments.push(rec('output', 'bless', w.issue.body));
+  assert.match(await w.look(), /waits for its test: .*red.*before the newest yes/);
+  assert.ok(w.issue.labels.some((l) => l.name === 'se:output-blessed'));
+});
+
+const NO_RESULT = [
+  ['exit 0 and nothing ran', counts(0), /nothing ran/],
+  ['exit 0 and no counts', 'true', /no counts/],
+  ['a red exit and no counts', 'exit 1', /no counts/],
+  ['counts that no program can read', 'echo hello > "$FLOW_RESULT"', /no counts/],
+  ['counts that do not fit each other', `echo '{"ran":5,"passed":3,"failed":1,"not_run":0}' > "$FLOW_RESULT"`, /do not fit/],
+  ['a count that is missing', `echo '{"ran":5,"passed":5,"failed":0}' > "$FLOW_RESULT"`, /do not fit/],
+  ['nothing ran, with a reason and a red exit', `${counts(0, 0, 0, 'only words changed')}; exit 1`, /nothing ran/],
+  ['a command that is not there', 'no-such-program-of-flow', /127/],
+];
+for (const [name, command, why] of NO_RESULT) {
+  test(`R5.o: ${name}: no result, so nothing merges and nothing goes back, and the look says why`, async () => {
+    const w = await testing(command);
+    assert.strictEqual(await w.run(), 1);
+    const [c] = w.records();
+    assert.match(c.body, /no result/);
+    assert.match(c.body, why);
+    const said = await w.look();
+    assert.match(said, /#7: waits for its test: .*has no result: .*tested 7/);
+    assert.match(said, why);
+    assert.deepStrictEqual([w.into(), w.starts, w.records().length, w.issue.labels.some((l) => l.name === 'se:output-blessed')], [false, [], 1, true]);
+  });
+}
+
+test('R5.o: nothing ran, and the command says why no test uses the change: it goes in, and the record shows the reason', async () => {
+  const w = await testing(counts(0, 0, 0, 'no test uses se/internal/cli --' + '> <b>'));
+  assert.strictEqual(await w.run(), 0);
+  assert.match(w.records()[0].body, /0 ran[\s\S]*no test uses se\/internal\/cli/);
+  await w.look();
+  assert.strictEqual(w.into(), true);
+});
+
+test('R5.o: a failed test is red whatever the exit says; so is a red exit after tests that passed', async () => {
+  for (const command of [counts(3, 1), `${counts(3)}; exit 2`]) {
+    const w = await testing(command);
+    assert.strictEqual(await w.run(), 1);
+    await w.look();
+    assert.ok(w.issue.labels.some((l) => l.name === 'se:sent-back'), w.said.join('\n'));
+  }
+});
+
+test('R5.o: on GitHub, with no setting, or for an issue with no yes the command refuses with a remedy and writes nothing', async () => {
+  const w = await testing(counts(1), { post: () => [], label: 'se:wait-output' });
+  await assert.rejects(w.run({ GITHUB_ACTIONS: 'true' }), /GitHub.*remedy: /s);
+  await assert.rejects(w.run(), /nothing to test.*#7.*remedy: /s);
+  w.main({ 'flow.yaml': 'visible: "**/*.md"\n' });
+  await assert.rejects(w.run(), /merge_test.*remedy: /s);
+  assert.deepStrictEqual(w.records(), []);
+});
+
+test('R5.o: the command of the test comes from main, never from the branch of the issue or the files of the checkout', async () => {
+  const w = await testing(counts(1));
+  fs.writeFileSync(path.join(w.tree, 'flow.yaml'), 'merge_test: "exit 9"\n');
+  assert.strictEqual(await w.run(), 0);
+  assert.match(w.records()[0].body, /"code":0/);
+});
+
+test('R5.o: private data in the output of a red test stays out of the record, and the record is written', async () => {
+  const w = await testing(`echo "mail jane.doe@${'corp-mail'}.com"; ${counts(1, 1)}; exit 1`.replace('jane.doe@', "jane.doe'@'"));
+  assert.strictEqual(await w.run(), 1);
+  assert.strictEqual(w.records().length, 1);
+  assert.doesNotMatch(w.records()[0].body, /jane\.doe@/);
 });

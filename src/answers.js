@@ -14,6 +14,8 @@
 //   ahead(comments)    whether the newest hand-in was provisional: only such a one says what goes first (src/provisional.js)
 //   isFind(comment)    whether it is a find that an agent put on the card (`new --attach`); FIND: how it starts
 //   newer(comments)    the newest comment since the hand-in that says that it takes the place of the text of the issue, or null: no yes covers it
+//   heard(r, number)   whether a yes to an output is the person's: their own, or one that a session entered with their words about this issue
+//   heardDesign(r, number)  the same of a yes to a design, where a quotation itself must name the issue
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -29,7 +31,7 @@ const trusted = (item) => gh.trusted.includes(item.author_association) || gh.bot
 // Each comment of the tool has a mark: of its claim, its release, its commit, or this one, which says nothing more. What an
 // agent or a person wrote into a comment of the tool cannot bring one (`unmarked`, src/card.js).
 const TOOL = '\n\n<!-- flow:tool --' + '>';
-const MARKS = /<!-- flow:(?:tool|claim|release|head|first)\b/;
+const MARKS = /<!-- flow:(?:tool|claim|release|head|first|tested)\b/;
 // The comments of the versions before that had no mark, each by its whole form.
 const BEFORE = /^(?:Claimed by [^\n]*\((?:design|build)\)|Handed in \((?:wait-input|wait-output)\)\.|Released: [^\n]*\((?:session|run):[\w/-]+\)\.|The check refused a hand-in with the points below\.)/;
 const ofTool = (c) => { const t = String(c.body || ''); return gh.bots.includes((c.user || {}).login) || MARKS.test(t) || BEFORE.test(t); };
@@ -60,15 +62,18 @@ function parse(comment) {
   }
 }
 
-const both = (r) => (r.design ? [{ ...r, tab: 'input', part_sha256: r.design, lines: undefined, notes: undefined, text: '' }, r] : [r]);
+const both = (r) => (r.design ? [{ ...r, tab: 'input', part_sha256: r.design, lines: undefined, notes: undefined, text: '', words: r.text }, r] : [r]);
 const records = (comments) => (comments || []).filter(trusted).map((c) => ({ c, r: parse(c) })).filter((x) => x.r).flatMap((x) => both(Object.assign(x.r, { c: x.c })));
 // A session writes with the token of the person, and says so in its record: by "session". Its yes to a design lets a worker start. Its yes to
 // an output counts only with what the person said, in quotation marks, and with the number of the issue: else it is the session's own.
 const wordsOf = (r) => (/"[^"\n]*\S\s+\S[^"\n]*"/.exec(String(r.text || '')) || [''])[0].slice(0, 300);
-const heard = (r, number) => r.by !== 'session' || r.tab !== 'output' || !/^bless/.test(r.act) || (!!wordsOf(r) && new RegExp(`#${number}\\b`).test(r.text));
+const quotes = (r, number) => !!wordsOf(r) && new RegExp(`#${number}\\b`).test(r.text);
+const heard = (r, number) => r.by !== 'session' || r.tab !== 'output' || !/^bless/.test(r.act) || quotes(r, number);
+// Sessions started designs on a general word of the person, and such a comment may name its own issue: so here the quotation has to name it.
+const heardDesign = (r, number) => r.by !== 'session' || quotes({ text: (String(r.words || r.text || '').match(/"[^"\n]*"/g) || []).join(' ') }, number);
 
 // The answer that one stands for: a yes of the tool that says that a yes of before holds on is that one.
 const behind = (comments, r) => (r && r.stands && records(comments).find((x) => x.c.id === r.stands)) || r;
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, wordsOf };

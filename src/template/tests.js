@@ -61,7 +61,7 @@ const CLASSES = {
   program: ['needs a program that is not there or was refused', 'let it run without that program, or install it'],
   none: ['holds no test that runs', 'write a test into it'],
   unknown: ['fails, and nothing says that it fails at its own check', 'let it fail at a check of its own'],
-  language: ['is in no language that the red run knows (Go, Node, Python)', 'write it in one of them, or say "No new test" with the reason in a row of ### Choices'],
+  language: ['is in no language that the red run knows (Go, Node, Python)', 'write it in one of them, or say "No new test" with the reason under ### ' + checks.TEMPLATE.builder],
   exists: ['is there already', 'change it with a ```diff block'],
   patch: ['cannot be patched', 'make the patch against the base, and let git apply --check take it'],
   path: ['is no path inside the project', 'write the path from the root of the project, with /'],
@@ -78,8 +78,8 @@ function gaps(body, red) {
   const design = checks.workItem(body).chapters.Design;
   const tests = testsOf(body).filter((t) => named(t.path));
   if (!tests.length) {
-    if (design && design.points.some((p) => p.shape === 'choices' && WITHOUT.test(p.text))) return [];
-    return ['the Design brings no test; expected its new tests as code blocks under ### Tests, each with its path in its first line, like ```js test/x.test.js; remedy: write them, or a row of ### Choices that says why there is none: | CH<n> | No new test | <what a test would check> | <why> |'];
+    if (design && (design.points.some((p) => p.shape === 'choices' && WITHOUT.test(p.text)) || design.builder.split('\n').some((l) => WITHOUT.test(l.replace(/^\s*[-*]\s+/, ''))))) return [];
+    return ['the Design brings no test; expected its new tests as code blocks under ### Tests, each with its path in its first line, like ```js test/x.test.js; remedy: write them, or a point under ### ' + checks.TEMPLATE.builder + ' that says why there is none: - No new test: <why>'];
   }
   if (red === null) return [`${UNANSWERED}; expected a line for each test; remedy: node flow.html red <file> says what it finds, and the next run hands it in`];
   if (red === undefined) return [];

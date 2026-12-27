@@ -8,7 +8,7 @@ const bless = require('./template/bless.js');
 const merge = require('./merge.js');
 const steps = require('./steps.js');
 const answers = require('./answers.js');
-const trivial = require('./template/trivial.js');
+const blockers = require('./blockers.js');
 const provisional = require('./provisional.js');
 
 // The transitions, one per source state ("from" may be a list).
@@ -27,9 +27,6 @@ const phaseOf = (c) => ({ ready: steps.isStep(c.body) ? 'build' : 'design', 'inp
 // yes (SPEC R5.y) came from there.
 const sentBack = (c) => !!c.answer && c.answer.act === 'send-back' && (c.state !== 'build' || c.answer.tab === 'output');
 
-// Whether a card is linked into a plan: a milestone or another card depends on it.
-const linked = (c, ctx) => (ctx && ctx.planLinked != null ? !!ctx.planLinked : c.milestone != null || (c.blocking || []).length > 0);
-
 // A check a writer gives: (card, target) -> [problems]. `fits` defaults to the template's gaps of the target state
 // (src/template/index.js, on src/template/checks.js).
 function checked(ctx, name, c, target) {
@@ -42,13 +39,10 @@ function checked(ctx, name, c, target) {
 
 // Each guard of flow.json: (card, ctx) -> null when it holds, else why not.
 const guards = {
-  'no plan link': (c, ctx) => (linked(c, ctx) ? 'it is linked into a plan' : null),
-  'linked into a plan': (c, ctx) => (linked(c, ctx) ? null : 'it is linked into no plan; remedy: link it into a milestone or a card, or create it into the backlog'),
+  'its file says backlog': (c) => (c && blockers.named(c.body).backlog ? null : 'its blocked_by does not say backlog'),
+  'its file does not say backlog': (c) => (c && blockers.named(c.body).backlog ? 'its blocked_by says backlog' : null),
   'a step of the process': (c) => (c && steps.isStep(c.body) ? null : 'it is no step of the process; remedy: write `template: step` for one'),
   'a step with its result': (c) => (c && steps.hasResult(c.body) ? null : 'it is no step of the process with the chapter Result'),
-  'a step before its result': (c) => (c && steps.isStep(c.body) && !steps.hasResult(c.body) ? null : 'it is no step of the process that is still to do'),
-  // An agent's own find: the mark of the card, by the template's rule (src/template/trivial.js).
-  'trivial, with its reason': (c) => (c && trivial.isTrivial(c.body) && !trivial.gaps(c.body).length ? null : 'it is not marked trivial with its reason'),
   // The pick rule is pull's filters; pull checks them (src/pull.js), and an act with a ctx.pick answer uses it.
   'pick rule': (c, ctx) => {
     if (!ctx || !ctx.plan) return null;
@@ -76,8 +70,6 @@ const guards = {
   'a second agent found it weak': (c, ctx) => (c.comments && require('./design-rule.js').judge(c, ctx || {}).to === 'fix' ? null : 'no second agent found it wrong or weak'),
   'only the tool answered since the yes': (c) => (merge.lastYes(c) ? null : 'no yes to the output covers its text, or a person or a hand-in came since'),
   'a rework is left': (c) => (merge.tries(c.comments) < merge.TRIES ? null : `the tool sent it back ${merge.tries(c.comments)} times: the person says how it goes on`),
-  // Only who makes the change knows it (src/travel.js); the card alone does not say.
-  'something it rests on changed': (c, ctx) => (ctx && ctx.changed ? null : 'nobody said that something it rests on changed'),
   // Holds when the card's own checks fail (SPEC R4.c): ctx.checks gives its problems.
   // Without ctx.checks, the checks of the card in its state.
   'its own checks fail': (c, ctx) => {

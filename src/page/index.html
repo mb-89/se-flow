@@ -775,6 +775,8 @@ tr:has(.row-sign) { cursor: pointer; }
   .bubble::before { content: ''; position: absolute; left: -7px; top: 14px; width: 12px; height: 12px; border-left: 1px solid var(--edge); border-bottom: 1px solid var(--edge); transform: rotate(45deg); }
 }
 .ticket details.chapter.bottom-line { border-top: 0; }
+.ticket .opening ul { padding-left: 1.2em; }
+.ticket .lines + details.for-builder { border-top: 0; }
 .ticket details.chapter { scroll-margin-top: calc(var(--head-h, 0px) + 64px); }
 .sbar { display: flex; overflow: hidden; margin: 4px 0 8px; }
 .sbar > span.g, .dot.g { background: var(--ok); }
@@ -875,6 +877,7 @@ button.t-box { cursor: pointer; }
 #statistics .names:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 8px 0; }
 #statistics button { font: inherit; font-size: 14px; min-height: 36px; padding: 4px 12px; cursor: pointer; overflow-wrap: anywhere; }
 #statistics .bar { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 8px 0; color: var(--muted); font-size: 14px; }
+#statistics .bar button { flex: none; }
 #statistics .when { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .chart { --s1: var(--accent); --s2: var(--ok); margin: 24px 0; text-align: center; }
 .chart figcaption { font-weight: 600; }
@@ -1153,7 +1156,8 @@ button.t-box { cursor: pointer; }
       <li><b>Answer to:</b> when an agent answers a note you wrote, its answer stands folded at the top of the issue, under
           the first words of your note. Messages of the tool do not show there.</li>
       <li><b>Versions</b> at the top of an open issue: a table with one line per version, its number and the first words of
-          what changed, and your own answers ("Your action"), newest first. Click a row for its date, event, author and the
+          what changed, and your own answers ("Your action"), newest first. One that a session
+          entered in your name says so. Click a row for its date, event, author and the
           whole sentence. Each other table of an issue shows one line for each row too: tap a row to open or fold it.</li>
       <li><b>Buffer</b> in an opened row: done, this issue frees so many issues (those whose only open blocker
           it is). <b>Dependencies:</b> so many open issues depend on it, directly or through others. The Plan shows both
@@ -1194,6 +1198,8 @@ button.t-box { cursor: pointer; }
        back. A red line you have not blessed, or a line you sent back, greys out the Bless of the issue; point at it to
        read which lines wait. With no line answered and nothing red, Bless blesses every line. Your answer per line
        goes with the answer of the issue, and shows on that line again after the agent edits it.</p>
+    <p><b>An issue that opens for you</b>, with "What it is.", "What changes for you." and "What you decide.", shows these first, then its
+       questions and choices. All the rest, its Bottom line too, is folded behind "For the builder".</p>
     <p>Each answer is one comment on the issue, then one label change. If the issue changed after you opened it,
        nothing is written and the new version shows; read it and answer again. Done work (a blessed design output, or closed
        after the merge) is not shown and not read; only the Plan counts it. Each answered issue shows who answered, and through which app, if any.</p>

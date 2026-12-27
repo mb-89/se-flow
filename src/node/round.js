@@ -9,6 +9,8 @@
 // What the integrator did with the last answer comes in: `started` and `ended`, "12=session_x 14=session_y".
 // With `wait`, the call first waits for the run that the last round started, or found on its way: a merge, or the check of the sign-in. It ends by
 // itself in minutes, and nothing wakes the integrator when it does. While it goes on, the answer says so and asks for the next call.
+// With `free`, a round does only what starts no work: it ends claims and cut answers, lets the rule decide and starts the merge. What a full round would
+// start now it only names (`left_out`, and in `waits`), and keeps none of it as started.
 // `store` keeps between two rounds what GitHub does not know: the sessions that have not claimed yet, and what was told.
 'use strict';
 const { byId } = require('../named.js');
@@ -33,7 +35,7 @@ const watch = require('./runner/watch.js');
 const { cardsOf } = watch;
 const { apart, order } = require('../pull.js');
 const said = require('../merge.js');
-const { HELD, UNPROVEN, waitsFor } = said;
+const { HELD, UNPROVEN, UNTESTED, waitsFor } = said;
 const blockers = require('../blockers.js');
 const designRule = require('../design-rule.js');
 const sha256 = require('../sha256.js');
@@ -55,7 +57,7 @@ const ROUND_MIN = 10;
 // A merge without a check ends in a minute, and one with a check in half an hour (31 minutes on average in SE, 24 Dec 2026), one after the other. So a
 // call waits for a run that began at most SOON_MIN ago. For an older one the integrator ends its turn, and looks again after MERGE_MIN: the run needs nobody.
 const [SOON_MIN, MERGE_MIN] = [3, 20];
-const AWAY = `${WORKFLOWS.merge.name} works on GitHub by itself, one check after the other: set your timer to ${MERGE_MIN} minutes with the message "${WORKFLOWS.merge.name} is on its way: ask for a round.", and end your turn. Such a look does not count as one without work.`;
+const awayOf = (free) => `${WORKFLOWS.merge.name} works on GitHub by itself, one check after the other: set your timer to ${MERGE_MIN} minutes with the message "${WORKFLOWS.merge.name} is on its way: ask for a round${free ? ' with free' : ''}.", and end your turn. Such a look does not count as one without work.`;
 // So long GitHub may take to list a run that was started.
 const LISTED_MIN = 5;
 // So many sessions that end on a card with no claim are no accident: what stops them stops the next one too.
@@ -174,8 +176,19 @@ async function newNames({ gh, repo, ref, plan }) {
   return out;
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, last = false, started = '', ended = '', again = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
+// What a round with free left out, in one sentence for the integrator.
+function leftWords({ sessions, runs, batch, looks, answers, sign_in: signs, batch_out: out, later }) {
+  const named = (l) => `${l.slice(0, MANY).map((n) => `#${n}`).join(', ')}${l.length > MANY ? ` and ${l.length - MANY} more` : ''}`;
+  const all = [[sessions, 'session(s) for'], [runs, 'run(s) for'], [batch, 'issue(s) in a paid batch:'], [looks, 'design(s) for a second look:'], [answers, 'comment(s) of the person to answer, on']].filter(([l]) => l.length).map(([l, t]) => `${l.length} ${t} ${named(l)}`);
+  if (signs.length) all.push(`first ask whether the runs have a sign-in, for ${signs.length} issue(s): ${named(signs)}`);
+  if (later) all.push(`${later} more wait for a place, or for a build of the same file`);
+  return [all.length ? `This round started no work. A full round would start now: ${all.join('; ')}.` : 'This round started no work, and a full round would start none now.', out.length ? `A batch is out, for ${named(out)}: this round does not go on with it.` : ''].filter(Boolean).join(' ');
+}
+
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, last = false, free: noWork = false, started = '', ended = '', again = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
+  if (noWork && last) throw new Error('free and last do not go together: the last round says that no work is left, and one with free leaves work undone; expected one of them; remedy: give free alone');
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
+  const AWAY = awayOf(noWork);
   // `again`: the release that a card may start again after, by card. It holds until another word is the newest on the card.
   // `named`: what `again` named, until a round has read the cards. `lost`: the sessions that ended with no claim, by card.
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
@@ -204,7 +217,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (!got.ended && !news) {
       const what = st.merging ? WORKFLOWS.merge.name : 'the check of the sign-in';
       const min = Math.round((now() - on.at) / MIN);
-      return { repo, did: [`${what} is ${(got.run || {}).status === 'queued' ? 'still waiting to start' : 'still running'} (run ${on.id}, started ${min} min ago).`], start: [], look: [], archive: [], released: [], tell: [], waits: '', then: st.merging && now() - on.at >= SOON_MIN * MIN ? AWAY : `Still running: call round with wait again, now.`, idle: false };
+      return { repo, did: [`${what} is ${(got.run || {}).status === 'queued' ? 'still waiting to start' : 'still running'} (run ${on.id}, started ${min} min ago).`], start: [], look: [], archive: [], released: [], tell: [], waits: '', then: st.merging && now() - on.at >= SOON_MIN * MIN ? AWAY : `Still running: call round with wait${noWork ? ' and free' : ''} again, now.`, idle: false };
     }
   }
   const did = [];
@@ -310,7 +323,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     await github.pool(closed, github.POOL, (c) => github.comments(repo, src.api, c));
     const fresh = (c) => noted(c).filter((x) => x.at > now() - HEARD_DAYS * 24 * 60 * MIN);
     const out = waiting.concat(closed).filter((c) => unanswered(c) || fresh(c).length).sort((a, b) => a.number - b.number);
-    for (const c of out) if (!had.includes(c.number) && fresh(c).length) did.push(`#${c.number} is blessed, with ${fresh(c).length} note${fresh(c).length > 1 ? 's' : ''}: ${fresh(c).map((x) => `${x.id} "${x.note.slice(0, 160)}"`).join('; ')}. A session answers: a note that asks for something becomes an issue in the backlog.`);
+    for (const c of out) if (!had.includes(c.number) && fresh(c).length) did.push(`#${c.number} is blessed, with ${fresh(c).length} note${fresh(c).length > 1 ? 's' : ''}: ${fresh(c).map((x) => `${x.id} "${x.note.slice(0, 160)}"`).join('; ')}. A session answers: a note that asks for something becomes an issue of its own.`);
     st.heard.cards = out.map((c) => c.number);
     st.heard.open = cards.filter((c) => ['wait-output', 'done'].includes(c.state)).map((c) => c.number);
     return out;
@@ -324,6 +337,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const found = !lists[0] ? null : await merge.start({ gh, repo, ref, settings, mine, say: (l) => did.push(l), ended: (r) => { looked = r; } }, now());
   const merging = found && { id: found.id, at: st.merging && st.merging.id === found.id && st.merging.at || now(), round: now() };
   keep({ merging });
+  // The outputs that nobody has tested yet are work for the integrator itself, so each round names them.
+  const untested = await merge.untested(gh.api, repo, settings, cards);
+  if (untested.length) did.push(merge.wantTest(untested, settings.runner_base));
   // Why the last look of the merge left a card waiting: read once for each look. GitHub gives no answer: the next round asks.
   if (looked && looked.id !== st.left.run) st.left = await merge.told(gh, looked).catch(() => st.left);
 
@@ -388,6 +404,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
       keep({ check: { ...st.check, said: true } });
       return SILENT;
     }
+    if (noWork) { asking = true; return ''; }
     let id;
     try {
       const r = await gh.dispatch(WORKFLOWS.runner.file, ref, { card: String(card), ask: signIn.ASK, dry_run: 'true' });
@@ -408,18 +425,18 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   if (wantLook.length && !st.looker && free.sessions > 0) {
     free.sessions -= 1;
     const cards = wantLook.map((c) => c.number);
-    st.looker = { cards, at: now(), id: null };
+    if (!noWork) st.looker = { cards, at: now(), id: null };
     looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (second look)`, model: quick.length ? TIERS.haiku : TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.lookerPrompt(repo, { cards, me }), why: `a second look at ${cards.length} design(s) ${quick.length ? 'that say a person would notice nothing' : 'before the person reads them'}: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
   const wantReply = comments.filter((c) => (st.unreplied[c.number] || 0) < LOST).slice(0, LOOKS);
   if (wantReply.length && !st.replier && free.sessions > 0) {
     free.sessions -= 1;
     const cards = wantReply.map((c) => c.number);
-    st.replier = { cards, at: now(), id: null };
+    if (!noWork) st.replier = { cards, at: now(), id: null };
     looks.push({ card: cards[0], title: `worker ${repo}#${cards[0]} (answer)`, model: TIERS.sonnet, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.replierPrompt(repo, { cards, me }), why: `the person wrote on ${cards.length} card(s), and nobody has answered: ${cards.map((n) => `#${n}`).join(', ')}` });
   }
-  const [chosen, batch] = [[], []];
-  let [more, late] = [0, 0];
+  const [chosen, batch, late] = [[], [], []];
+  let more = 0;
   // Two builds of one file, and neither waits for the other: the first one starts now, and the second in a later round, so the pair is
   // named before both run (src/same-files.js). Nothing holds it longer: the merge takes the newest base.
   const refs = new Set(cards.map((c) => c.ref));
@@ -428,7 +445,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   for (const x of want) {
     const { ref: own } = by.get(x.number);
     if (x.phase === 'build' && meet.some((m) => m.pair.includes(own) && m.pair.some((r) => begins.has(r)))) { second.push(x.number); continue; }
-    if (asking && x.box !== 'session') { late += 1; continue; }
+    if (asking && x.box !== 'session') { late.push(x.number); continue; }
     const api = x.box !== 'session' && !shut;
     if (api && x.door === 'batch') { if (live(lists[1]) || out.size) more += 1; else batch.push(x.number); continue; }
     // A card of either box goes where fewer work; the probe of a closed API is a run.
@@ -437,7 +454,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     if (run) { free.runs -= 1; starts.push({ w: WORKFLOWS.runner, inputs: { card: String(x.number), ask: ASK }, what: `a run for #${x.number}${x.door === 'probe' ? ', as the probe of the API' : ''}` }); } else if (free.sessions > 0 && x.door !== 'probe') { free.sessions -= 1; chosen.push(x); } else more += 1;
   }
   if (batch.length) starts.push({ w: WORKFLOWS.sweep, inputs: { cards: batch.join(' ') }, what: `one sweep of ${batch.map((c) => `#${c}`).join(', ')}` });
-  for (const x of starts) {
+  const runsNow = starts.filter((x) => x.w === WORKFLOWS.runner).map((x) => Number(x.inputs.card));
+  const leftOut = !noWork ? null : { sessions: chosen.map((x) => x.number), runs: runsNow, batch, looks: looks.some((x) => /second look/.test(x.title)) ? wantLook.map((c) => c.number) : [], answers: looks.some((x) => /answer/.test(x.title)) ? wantReply.map((c) => c.number) : [], sign_in: late, batch_out: [...out.values()].flatMap((x) => x.cards), later: more + second.length };
+  for (const x of noWork ? [] : starts) {
     const cards = String(x.inputs.card || x.inputs.cards).split(/[\s,]+/).filter(Boolean);
     keep({ asked: { ...st.asked, ...Object.fromEntries(cards.map((n) => [n, now()])) } });
     try {
@@ -451,7 +470,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
       did.push(`${x.what} did not start: ${e.message}; remedy: node flow.html setup says what the project lacks`);
     }
   }
-  const start = looks.concat(chosen.map((x) => {
+  const start = noWork ? [] : looks.concat(chosen.map((x) => {
     const back = (by.get(x.number).sentBack || {})[x.phase === 'build' ? 'output' : 'input'] || 0;
     const model = (back >= settings.sent_back_limit || (x.phase === 'design' && designRule.fixes(by.get(x.number)) > 1)) && higher(x.model.id) ? TIERS[higher(x.model.id)] : x.model.id;
     return { card: x.number, title: `worker ${repo}#${x.number}`, model, source_url: `https://github.com/${repo}`, permission_mode: 'auto', prompt: roles.workerPrompt(repo, { card: x.number, phase: x.phase, me }), why: x.box === 'session' ? x.why : 'no run takes it now, so a session does' };
@@ -476,7 +495,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const [stay, unproven, still] = [[], [], []];
   for (const c of cards.filter((x) => ['wait-output', 'done'].includes(x.state) && !spoken.some((w) => w.card === x.number))) {
     // The reason of the last look says more than the time that has passed.
-    const why = leftBy(c);
+    const left = leftBy(c), why = left.startsWith(UNTESTED) ? '' : left;
     const t = why && c.state === 'done' ? '' : stands(c, settings, now());
     if (why.startsWith(HELD)) stay.push([c.number, [why.slice(HELD.length + 2)]]); else if (why.startsWith(UNPROVEN)) unproven.push([c.number, [why.slice(UNPROVEN.length + 2)]]); else if (t || why) still.push([c.number, t || `${WORKFLOWS.merge.name} left it: ${why}`]);
   }
@@ -495,9 +514,10 @@ unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitH
     ...released.map((r) => `#${r.card} starts no more by itself: ${r.why}. It starts again once that is repaired.`),
     unsigned ? 'The answers of a batch are paid for and wait: the API has no sign-in; remedy: node flow.html setup says how to give it one.' : '',
     // A project that said that it has no sign-in needs no word about it.
-    shut && !(wrote && !wrote.sign_in && /sign-in/.test(shut)) ? `No run starts now, and sessions take the issues: ${shut}.` : '',
+    !noWork && shut && !(wrote && !wrote.sign_in && /sign-in/.test(shut)) ? `No run starts now, and sessions take the issues: ${shut}.` : '',
     apart([...proposal.broken, ...order({ role: 'person', plan: src.plan, settings }).broken], src.plan),
     proposal.review.why ? `${proposal.review.held} design(s) held back: ${proposal.review.why}.` : '',
+    proposal.review.finds.length ? `${proposal.review.finds.length} issue(s) of agents are ready, and no round starts their design before the person asks for it: ${proposal.review.finds.slice(0, 10).map((r) => src.plan.short(r)).join(', ')}${proposal.review.finds.length > 10 ? ' and more' : ''}.` : '',
 stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds already, so nobody builds them again: ${named(new Map(stay), 30)}. The person's yes closes a card; one that has its yes and still stands here the integrator closes with that proof (close).` : '',
     unproven.length ? `${unproven.length} output(s) not proven, look by hand: ${named(new Map(unproven), 30)}. Is the work in ${settings.runner_base}? Then the yes of the person, and the integrator closes the card with the commit and its files (close). Is it not? Then a send-back has it built again.` : '',
     ...gathered([...designs.stay, ...designs.look.filter((c) => (st.unlooked[c.number] || 0) >= LOST && !designs.gaps.has(c.number)).map((c) => [c.number, 'its design waits for you: two sessions were to look at it and left no word']), ...comments.filter((c) => (st.unreplied[c.number] || 0) >= LOST).map((c) => [c.number, 'your comment has no answer: two sessions were to write one and left no word'])]),
@@ -525,15 +545,16 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   if (st.closed && proposal.api.open) tell.unshift('The API takes work again.');
   // What comes next, so that the integrator judges nothing. A round that would only find the same again is not asked for.
   const far = !!merging && now() - merging.at >= SOON_MIN * MIN;
-  const say = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', ((merging && !far) || asking) && 'wait'].filter(Boolean).join(', ');
+  const next = [start.length && 'started (each session you started, as <card>=<session id>)', look.length && 'ended (each one that has ended, the same way)', ((merging && !far) || (asking && !noWork)) && 'wait'].filter(Boolean);
+  const say = next.concat(noWork && next.length ? 'free' : []).join(', ');
   const handOver = old && !Object.keys(st.sessions).length;
   const tidy = done.length ? 'Archive the sessions of "archive".' : '';
   // It ends each turn with one timer. How it counts hangs on its workers.
-  const rest = far ? AWAY : `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
+  const rest = far ? AWAY : noWork ? `Your next round is with free too, until work may start again. ${st.began.length ? 'A worker of yours is at work: set your timer 1 for such a round' : 'No worker of yours is at work: end your turn, and set no timer'}.` : `Go on with your timer: ${st.began.length ? 'a worker of yours is at work, so it is timer 1' : 'no worker of yours is at work'}.`;
   const then = last && quiet ? 'Close down, as your last step says.' : handOver ? `${tidy ? `${tidy} ` : ''}There is a newer tool than the one of this session: tell the dispatcher so, for it starts a new integrator in your place. Then end your turn, set no timer, and do no more rounds.` : [
-    spoken.length && 'Say with the tool words what became of each entry of "words".', start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
+    untested.length && 'Run the test of one issue that waits for it, as "did" says.', spoken.length && 'Say with the tool words what became of each entry of "words".', start.length && 'Start the sessions of "start".', look.length && 'Look at the sessions of "look".', tidy,
     !say ? rest
-      : (merging && !far) || asking ? `Then call round with ${say}: it answers within a minute, and says whether ${merging && !far ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
+      : next.includes('wait') ? `Then call round with ${say}: it answers within a minute, and says whether ${merging && !far ? WORKFLOWS.merge.name : 'the check of the sign-in'} still runs.`
         : `Then call round with ${say}. ${start.length ? `Did you start none${look.length ? ', and has none ended' : ''}` : 'Has none ended'}? ${rest}`,
   ].filter(Boolean).join(' ');
   // Why each is done: where its card stands, and the worker's own words where it gave the card back.
@@ -542,14 +563,15 @@ stay.length ? `${stay.length} output(s) whose work ${settings.runner_base} holds
   const cut = (clock.now ? clock.now() : Date.now()) - t0 > CUT_S * 1000;
   // The comments that this round read are the next one's too.
   if (src.save) src.save();
-  store.set({ ...st, told: cut ? st.told : words, closed: cut ? st.closed : !proposal.api.open, red: cut || !seen.red ? st.red : seen.red.map((x) => x.id), ...(cut ? { began: [...st.began, ...done] } : {}) });
+  store.set({ ...st, told: cut ? st.told : noWork ? [...new Set([...st.told, ...words])] : words, closed: cut ? st.closed : !proposal.api.open, red: cut || !seen.red ? st.red : seen.red.map((x) => x.id), ...(cut ? { began: [...st.began, ...done] } : {}) });
   // An agent tells the person what stands here, so each issue has its id.
   const says = (x) => byId(x, src.cards), why = (all) => all.map((x) => (x.why ? { ...x, why: says(x.why) } : x));
   return {
     repo, did: did.map(says), start: why(start), look: why(look), archive: why(archive), released: why([...released, ...designs.weak]), words: spoken, tell: tell.map(says),
-    waits: says([second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late ? `${late} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
+    ...(leftOut ? { left_out: leftOut } : {}),
+    waits: says(leftOut ? leftWords(leftOut) : [second.length ? `${second.length} build(s) wait for a later round, for each changes a file of a build that starts now: ${second.map((n) => `#${n}`).join(', ')}.` : '', late.length ? `${late.length} card(s) wait until the check of the sign-in has said whether the runs have one.` : more && old ? `${more} more card(s) wait for the new integrator.` : more ? `${more} more card(s) wait for a place: at most ${settings.max_workers} (max_workers) sessions and as many runs at once, and one sweep.` : ''].filter(Boolean).join(' ')),
     then,
-    idle: !start.length && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !live(runs),
+    idle: !start.length && !(leftOut && Object.values(leftOut).some((l) => l.length || l > 0)) && !look.length && !released.length && !designs.weak.length && !held && !ready.length && !spoken.length && !untested.length && !live(runs),
   };
 }
 

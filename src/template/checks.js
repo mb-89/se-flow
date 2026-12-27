@@ -110,7 +110,7 @@ function workItem(body) {
     if (level === 2) {
       const def = T.chapters.find((c) => B.same(c.name, name));
       if (!def) { if (!T.other.some((o) => B.same(o, name))) w.extra.push(name); ch = null; continue; }
-      ch = { name: def.name, def, rows: [], points: [], bottom: null, outcome: null, last: '', text: [] };
+      ch = { name: def.name, def, rows: [], points: [], bottom: null, outcome: null, last: '', text: [], builder: '' };
       w.chapters[def.name] = ch;
       w.order.push(def.name);
       sub = null;
@@ -159,6 +159,7 @@ function workItem(body) {
       const oc = /^Outcome:\s*(.*)$/.exec(line.trim());
       if (oc && ch.outcome == null) ch.outcome = oc[1];
       ch.text.push(line);
+      if (norm(sub) === norm(TEMPLATE.builder)) ch.builder += `${line}\n`;
     }
   }
   return w;
@@ -415,7 +416,8 @@ function bottomLine(w, review, more = []) {
   const counted = all.filter((l) => l.colour !== 'n');
   const n = counted.length;
   const share = (c) => (n ? Math.round(100 * counted.filter((l) => l.colour === c).length / n) : 0);
-  const g = n ? share('g') : 100, y = share('y');
+  // Both may round up.
+  const g = n ? share('g') : 100, y = Math.min(share('y'), 100 - g);
   const bottoms = w.template.chapters.map((def) => ({ chapter: def.name, text: w.chapters[def.name] ? w.chapters[def.name].bottom : null }));
   // What the person decides here: the questions, and the choices the worker made in place of one.
   const questions = lines.filter(isQuestion), choices = lines.filter((l) => l.shape === 'choices');
@@ -436,7 +438,7 @@ const blockers = (lines, answers) => lines.filter((l) => (answers || {})[l.id] =
 function lineAnswers(comments) {
   const out = {};
   for (const a of ANSWERS.records(comments).reverse()) {
-    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', at: a.c.created_at || '' };
+    for (const id of Object.keys(a.lines || {})) if (!out[id]) out[id] = { act: a.lines[id], note: (a.notes || {})[id] || '', by: a.by || '', at: a.c.created_at || '' };
   }
   return out;
 }

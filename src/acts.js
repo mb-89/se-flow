@@ -14,8 +14,8 @@
 // text matches `when`. `stop(results)`: the refusal that ends the act once the step has run.
 //
 // The acts and their opts:
-//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built?, after?, settings?, gaps? }   a new card: backlog, or ready when
-//                 planned; a step with its result waits for its output's bless at once, with its branch and its pull request, and one without
+//   create      { body, title?, role, kind?, plan? (a milestone's number), base?, built?, after?, settings?, gaps? }   a new card: ready, or backlog where its
+//                 blocked_by says so; a step with its result waits for its output's bless at once, with its branch and its pull request, and one without
 //                 it is ready. after: the refs of the steps before it (src/steps.js `before`); gaps: what node found
 //                 beside (src/node/where.js)
 //   pull        { role, comments, base?, by?, owner?, only?, provisional?, branch?, on? }   the claim; a build gets its branch. only: the
@@ -138,7 +138,7 @@ const issuesOf = (v) => list(v == null ? [] : v).flatMap((x) => String(x).split(
 
 // What `new` refuses beside the gaps of the template: what the front matter names and nothing would act on, and a mark trivial of an
 // agent that does not hold; private data; and a row of Versions that is too long.
-const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n or owner/name#n; remedy: name the issue, or leave blocked_by empty`), privateGaps(body), versions.long('', body));
+const newGaps = (body, role) => template.strays(body).concat(role === 'agent' ? trivial.gaps(body) : [], [blockers.named(body)].flatMap((x) => [...x.ids, ...x.loose]).map((x) => `front matter blocked_by: "${x}" names no issue; expected a number, #n, owner/name#n or the word backlog; remedy: name the issue, or leave blocked_by empty`), privateGaps(body), versions.long('', body));
 
 // What the check of a hand-in finds: the gaps of the target state, what it dropped (src/template/kept.js), and a change of what the
 // person blessed (src/template/bless.js). opts:
@@ -264,12 +264,15 @@ const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
     const plan = issuesOf(o.plan)[0];
-    // A trivial find of an agent needs no plan of the person.
     const step = kind === 'step';
+    const later = blockers.named(o.body).backlog;
     const done = step && processSteps.hasResult(o.body);
-    const t = transition(null, 'create', o.role, done ? 'wait-output' : step || plan || (o.role === 'agent' && trivial.isTrivial(o.body)) ? 'ready' : 'backlog');
-    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role), o.gaps || []), t.to);
+    const t = transition(null, 'create', o.role, done ? 'wait-output' : later ? 'backlog' : 'ready');
+    const both = later && (kind === 'milestone' ? 'a milestone does no work of its own' : plan ? 'it is linked into a plan' : done ? 'its result is there' : '');
+    mustHaveNoGaps(template.gaps(o.body, t.to, { kind }).concat(newGaps(o.body, o.role), both ? [`front matter blocked_by says backlog, and ${both}; expected one of the two; remedy: take backlog out of blocked_by, or the other away`] : [], o.gaps || []), t.to);
     const title = o.title || (B.lines(o.body).find((l) => l.level === 1) || {}).name || '';
+    // Who wrote it, for the pick of the work: no round starts the design of an agent's own find (src/pull.js own_find).
+    const text = o.role === 'agent' && o.owner ? versions.fill('', o.body, o.owner) : o.body;
     if (!title.trim()) throw refuse('the card has no title', 'a line "# <id> <title>" after the front matter', 'write the title line, or give --title');
     // A card and a milestone wait for the issues they name; a planned card is one a milestone depends on. What the card names
     // is read first: a name that leads nowhere writes no card.
@@ -279,7 +282,7 @@ const ACTS = {
     const branch = step ? branchOf({ body: o.body, title: title.trim(), number: '' }) : null;
     if (step && branch === 'work/') throw refuse('the step has no id, and the id names its branch', 'an id with a number at the start of the title, such as gate-5, or `id:` in the front matter', 'write it, and push the result to work/<id>');
     if (done) steps.push(...hasWork({ branch, base: o.base || 'main' }, o.built || {}));
-    steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: o.body, labels: newLabels(kind, t.to).concat(!done && processSteps.withYou(o.body, o.settings) ? [labelOf('with-person')] : []) }, save: 'new' });
+    steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: text, labels: newLabels(kind, t.to).concat(!done && processSteps.withYou(o.body, o.settings) ? [labelOf('with-person')] : []) }, save: 'new' });
     refs.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
     if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
     if (done) steps.push(...opens({ branch, base: o.base || 'main', title: title.trim() }, ['Step: #', from('new.number')]), handedIn('{new.number}', `Handed in (${t.to}).`));
@@ -483,12 +486,6 @@ const ACTS = {
     const text = `${merge.WAITS}${o.text}${o.detail ? `\n\n${o.detail}` : ''}${merge.headMark(o.head)}`;
     // A card that waits already keeps its label.
     return { from: card.state, to: t.to, steps: [comment(card.number, text), ...(t.to === card.state ? relabel(card.number, [], o.unmark ? [labelOf('with-person')] : []) : relabel(card.number, [labelOf(t.to), again(card, o)], gone(card, o)))] };
-  },
-  // Something that a blessed design rests on changed (src/travel.js): it waits for the person again, with the open point in
-  // its text. The label goes first: while it says blessed, the text is frozen.
-  align(card, o) {
-    const t = transition(card.state, 'align', 'tool');
-    return { from: card.state, to: t.to, steps: [...relabel(card.number, [labelOf(t.to)], stateLabels(card)), { method: 'PATCH', path: `issues/${card.number}`, body: { body: o.body } }, comment(card.number, o.text)] };
   },
   // A find that fits this card: one comment, which its next worker and the person read. Where nobody reads the card again before its
   // end, it would be lost.
