@@ -46,7 +46,7 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - It does not stand on `provisional/together`: it meets #58 in four files. If you take both, an agent joins them.
 - The way in: take the commit. The way out: revert it.
 
-### A step of the process takes only your own yes: `provisional/whose-yes`, 6dd108b
+### A step of the process takes only your own yes: `provisional/whose-yes`, 44f7755
 - What you see: a yes that an agent wrote down for you does not count for a step of the process, such as the end of a chapter. The step waits and says that you press Bless yourself. For every other issue nothing changes.
 - SE needs it for its #2516. Git then says for each step whether you or a session gave the yes.
 - After any change of the step, a conflict or a red check, you press once more.
