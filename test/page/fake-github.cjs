@@ -310,7 +310,7 @@ function createFake(opts = {}) {
     if (u.pathname === '/graphql' && fake.git) {
       const { query } = await readBody(req);
       Object.assign(rec, { query: { graphql: query }, write: false });
-      const said = (fake.graph || {}).says && fake.graph.says(rec);
+      const said = (fake.graph || {}).says && await fake.graph.says(rec); // a promise holds the answer, now that the question is known
       return send(res, rec, 200, said || graphql(query, fake.git, fake.graph, [...fake.repos.get(JSON.parse(`[${/owner:("[^"]*"),name:("[^"]*")/.exec(query).slice(1)}]`).join('/')).values()].map((i) => ({ ...i, created_at: i.created_at || i.updated_at }))));
     }
     // The whole list of the files of a commit.
