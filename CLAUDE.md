@@ -7,7 +7,8 @@ hosting, the versions and the contracts.
 ## Build and test
 
 - `npm test` builds `flow.html` and runs the tests that your change is proven to reach (SPEC R10), no others; the log names each
-  one that did not run, and why. A change of `src/page/` also runs the small set of `test/page/set.json` (SPEC R10.d). Node 22, no dependencies. GitHub runs no test: `check.yml` is
+  one that did not run, and why. A case of the page's tests is tied to the functions that Chromium saw it run (SPEC R10.d). The ties
+  stand in `.git/flow-ties`: a fresh clone has none, and `node run-tests.js --tie <text>` makes those of the cases that you name. Node 22, no dependencies. GitHub runs no test: `check.yml` is
   always green, so run them before each push. `battery.yml` runs all of them, for a release only.
   `npm test -- test/x.test.js` asks for one. Every test runs only in a release, which only the person asks for. Do not go
   round it with `node --test` or `node test/page/run.cjs`. A test takes its folders from `test/tmp.js`: one that is left behind fails the run.

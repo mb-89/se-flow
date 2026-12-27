@@ -11,7 +11,8 @@ const { tmp } = require('../tmp.js');
 let chromium = null;
 try { ({ chromium } = require('playwright')); } catch (e) { chromium = null; }
 const { createFake, renderMarkdown } = require('./fake-github.cjs');
-const { covered } = require('./cover.cjs');
+const { watch } = require('./cover.cjs');
+const { openTies } = require('../../ties.js');
 const ANSWERS = require('../../src/answers.js');
 const { blessedPart } = require('../../src/template/bless.js');
 const VERSION = require('../../package.json').version;
@@ -8319,35 +8320,24 @@ test('R5.d: each tab can be read in light and dark: the contrast of each word is
   }
 });
 
-test('R10.d: a case of the small set fails where the set names a page file that the case does not run beyond the opening of the page', async (b) => {
-  // A page of three modules, in the form of build.js: `early` runs at the opening, `late` at a tap, `never` not at all.
-  const mod = (name, code) => JSON.stringify('./page/' + name + '.js') + ': function (module, exports, require) {\n' + code + '\n}';
-  const code = '(function (s) { for (const k in s) s[k]({}, {}, null); })({\n' + [mod('early', 'const f = () => 1; f();'), mod('late', 'window.tap = () => 1;'), mod('never', 'window.no = () => 1;')].join(',\n') + '\n});';
-  const show = async (x) => { const page = await x.newPage(); await page.goto('about:blank'); await page.evaluate((c) => { new Function(c)(); }, code); return page; };
-  const says = async (files, tap = true) => {
-    const one = [{ name: 'a case', fn: async (x) => { const page = await show(x); if (tap) await page.evaluate(() => window.tap()); await page.context().close(); } }];
-    covered(one, { 'a case': files }, show);
-    return one[0].fn(b, null).then(() => 'fine', (e) => e.message);
-  };
-  eq(await says(['late.js']), 'fine', 'what it runs');
-  assert(/runs never\.js, and Chromium.*; expected .*; remedy: .* It runs late\.js$/.test(await says(['late.js', 'never.js'])), 'a file that it only loads');
-  assert(/runs early\.js, and Chromium/.test(await says(['early.js'])), 'a file that runs at the opening alone');
-  assert(/It runs none$/.test(await says(['late.js'], false)), 'a case that stopped running it');
-});
-
-// The small set (SPEC R10.d). Only its cases change here, so this has a name of its own, and no other case uses it.
-const SET = covered(tests, require('./set.json'), async (b) => {
-  for (const view of ['mvp', 'queues']) {
-    const fake = createFake({ owner: 'acme', repo: 'proj' });
-    await fake.start();
-    try {
-      seedStates(fake);
-      const { page, ctx } = await open(b, fake, { view });
-      await ready(page);
-      await until(async () => (await polls(page)) > 5, 5000, 'some polls');
-      await ctx.close();
-    } finally { await fake.stop(); }
-  }
+test('R10.d: Chromium says which functions, files and rules of the look a case ran, also before the case loads the page anew; a red case gives none', async () => {
+  // A page of three sources, in the form of build.js: `early` runs a function at the opening, `late` at a tap, `never` not at all.
+  const mod = (name, code) => JSON.stringify(name) + ': function (module, exports, require) {\n' + code + '\n}';
+  const code = '(function (s) { for (const k in s) s[k]({}, {}, null); })({\n' + [mod('./page/early.js', 'const f = () => 1; f();'), mod('./page/late.js', 'window.tap = () => [1].map((x) => (y) => x + y);\nfunction no() {}'), mod('../flow.json', 'module.exports = {};')].join(',\n') + '\n});';
+  // A browser of its own: the one of all cases writes down already what this case runs.
+  const own = await chromium.launch();
+  try {
+    const show = async (page) => { await page.route('http://page.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><style>/* a */ p { top: 0; }\ni { top: 0; }</style><p>x' })); await page.goto('http://page.test/'); await page.evaluate((c) => { new Function(c)(); }, code); };
+    const names = (got, file) => (got[file] ? [...got[file].ran].map((k) => got[file].units[k].name || got[file].units[k].kind).sort().join() : null);
+    const got = await watch(own, async (b) => { const page = await b.newPage(); await show(page); await page.evaluate(() => window.tap().length); await show(page); });
+    eq(names(got, 'src/page/early.js'), 'f,module', 'a function that runs at the opening');
+    eq(names(got, 'src/page/late.js'), '[1].map(),module,window.tap =', 'what ran before the page came anew, and not what stands in it');
+    eq(names(got, 'flow.json'), 'module', 'a file with no function');
+    eq(names(got, 'src/page/index.html'), 'module', 'the markup');
+    eq(names(got, 'src/page/look'), 'p', 'the rule that was used');
+    const red = await watch(own, async (b) => { await show(await b.newPage()); throw new Error('red'); }).then(() => 'ties', (e) => e.message);
+    eq(red, 'red', 'a red case');
+  } finally { await own.close(); }
 });
 
 // Each page test is a test of node:test, so a failure names itself in the TAP of the full run ("not ok … R5.d: T5 …").
@@ -8361,6 +8351,7 @@ if (!chromium) {
   // node test/page/run.cjs <filter>: only the tests whose name holds the filter.
   const filter = process.argv[2] || '';
   let browser = null;
+  const ties = openTies(path.join(__dirname, '..', '..')), known = new Map();
   nodeTest.before(async () => { browser = await chromium.launch(); });
   nodeTest.after(async () => { if (browser) await browser.close(); });
   for (const t of tests.filter((x) => x.name.includes(filter))) {
@@ -8372,7 +8363,9 @@ if (!chromium) {
       await fake.start();
       const ctxs0 = new Set(browser.contexts());
       try {
-        await t.fn(browser, fake);
+        // A green case renews its ties: what it ran, as Chromium says it (SPEC R10.d). A red one keeps its old ones, for it ran a part only.
+        const ran = await watch(browser, (b) => t.fn(b, fake), known);
+        if (ties) ties.keep(t.name, ran);
       } finally {
         for (const c of browser.contexts()) if (!ctxs0.has(c)) await c.close();
         await fake.stop();
