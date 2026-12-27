@@ -118,7 +118,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     copy of the last minute answers alone. A claim, the runner and each act ask GitHub.
   - Once most of the hour is used, sessions read from the copy alone, and say so: the rest is the person's. Most is
     4,000 calls, and it lasts until the hour is over.
-  - `calls` says what each door of a machine asked in the last hour. A job writes it into its log.
+  - `calls` says what each door of a machine asked in the last hour. A job writes it into its log. The settings of the
+    page say it for the page, with what GitHub named last as used and left of its hour.
   - Each read writes the cards that wait for the person into a small file, so that another program can show them.
   - Labels go out as those to add and those to remove, so a label that the person sets in that moment stays. (UC3,
     UC5)
