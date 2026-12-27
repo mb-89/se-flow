@@ -7,6 +7,7 @@ const SEChecks = require('./page-checks.js');
 const ORDER = require('./order.js');
 const { listTable } = require('./list.js');
 const LINKS = require('./links.js');
+const { reviewLines } = require('./lines.js');
 const { guardTaps } = require('./aim.js');
 const ACTS = require('../acts.js');
 const FORWARD = require('../forward.js');
@@ -29,7 +30,7 @@ const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
 const { forHuman, reviewOf, setsOf } = require('../card.js');
-const { firstOf, NOT_SAID } = require('../provisional.js');
+const { firstOf } = require('../provisional.js');
 const { repoList, parseRepos, repoName, REPO_RE } = require('./repo-list.js');
 const SETUP = require('./repo-setup.js');
 const R = require('../ref.js');
@@ -1465,41 +1466,11 @@ function startCockpit() {
   // A work item opens on the Bottom line chapter the page generates from the body: the status bar, one table of the
   // lines to answer, then each chapter's bottom line. The four chapters follow, folded. The rows come from the raw
   // body (SEChecks.workItem); the chapters' text comes from GitHub's sanitized HTML, as every ticket does.
-  // The person's answers per line stay in lineState, by line ID, until the item's answer writes them. An answer and its
-  // note are for the text the person read: with another text of the line, they are gone.
-  const lineState = new Map(); // key -> { ans: {ID: 'bless'|'send-back'}, notes: {ID: text}, open: Set of open line IDs, body, says }
+  // The lines, and the person's answers to them: lines.js.
+  const review = reviewLines({ labelsOf, isProvisional, recordsOf: (repo) => recordsOf(repo), repoOf: (k) => repoOfKey(k) });
   const MET_WORD = { yes: 'yes', partly: 'partly', no: 'no', 'n/a': 'n/a' };
   const COLOUR_WORD = { g: 'green', y: 'yellow', r: 'red', n: 'grey' };
   const LINE_ACT = { bless: 'Blessed', 'send-back': 'Sent back' };
-  function linesOf(k, issue) {
-    if (!lineState.has(k)) lineState.set(k, { ans: {}, notes: {}, open: new Set(), body: null, says: {} });
-    const ls = lineState.get(k);
-    if (ls.body !== issue.body) {
-      const says = SEChecks.sayings(issue.body);
-      for (const x of [ls.ans, ls.notes]) for (const id of Object.keys(x)) if (says[id] !== ls.says[id]) delete x[id];
-      Object.assign(ls, { body: issue.body, says });
-    }
-    return ls;
-  }
-  // The lines of an issue's review and the lines that keep Bless greyed out.
-  function reviewed(repo, issue) {
-    const review = reviewOf(labelsOf(issue));
-    return SEChecks.bottomLine(SEChecks.workItem(issue.body), review, review === 'implementation' ? [] : RECORDS.missing(issue, issue.body, recordsOf(repo)));
-  }
-  const wiLines = (k, issue) => reviewed(repoOfKey(k), issue).lines;
-  // A decision of a provisional build is kept, or changed to its other option, with one tap. Where it names no other, the person says what they want.
-  const isDecision = (l, issue) => l.shape === 'choices' && isProvisional(issue);
-  const otherOf = (l) => (l.instead && l.instead.trim() !== NOT_SAID ? l.instead : '');
-  // Why Bless waits: for lines that have no answer, and for those that the person sent back.
-  function waitText(k, issue, waits) {
-    const { ans } = linesOf(k, issue);
-    const sent = waits.filter((id) => ans[id] === 'send-back'), none = waits.filter((id) => !sent.includes(id));
-    const own = wiLines(k, issue).filter((l) => isDecision(l, issue)).map((l) => l.id);
-    const [bless, back] = waits.every((id) => own.includes(id)) ? ['keep', 'change'] : ['bless', 'send back'];
-    return [none.length ? 'Waits for ' + none.join(', ') + ': ' + bless + ' or ' + back + ' each line first.' : '',
-      sent.length ? 'You ' + (back === 'change' ? 'change ' : 'send back ') + sent.join(', ') + ': press Send back for the whole issue, or ' + bless + ' ' + (sent.length > 1 ? 'them' : 'it') + '.' : ''].filter(Boolean).join(' ');
-  }
-  function wiBlockers(k, issue) { return SEChecks.blockers(wiLines(k, issue), linesOf(k, issue).ans); }
   // A decision record as the project wrote it: its heading, then its bullets.
   function recordText(r) {
     const [head, ...rest] = r.text.replace(/\*\*/g, '').replace(/\n[ \t]+(?![-*] )/g, ' ').split(/\n+(?=\S)/);
@@ -1539,7 +1510,7 @@ function startCockpit() {
     return box;
   }
   function lineRow(k, d, l, last, issue) {
-    const st = linesOf(k, issue);
+    const st = review.linesOf(k, issue);
     const ln = el('details', { class: 'ln', 'data-line': l.id, 'data-colour': l.colour });
     ln.open = st.open.has(l.id);
     const id = d.dataset.key.replace(/[^\w-]/g, '_') + '-' + l.id;
@@ -1548,12 +1519,12 @@ function startCockpit() {
       el('span', { class: 'ltext', text: l.kind !== 'point' ? l.question : l.fate ? l.text + ': ' + l.fate : l.text }));
     const ta = el('textarea', { class: 'answer-text', id: 'ln-text-' + id, rows: '3', placeholder: 'Your comment on ' + l.id + '. It goes with the answer of the issue.' });
     ta.value = st.notes[l.id] || '';
-    ta.addEventListener('input', () => { st.notes[l.id] = ta.value; });
+    ta.addEventListener('input', () => review.write(st, l.id, ta.value));
     const bubble = el('div', { class: 'bubble', role: 'group', 'aria-label': 'Comment on ' + l.id },
       el('label', { class: 'bubble-head', for: 'ln-text-' + id, text: 'Your comment on ' + l.id }), ta, el('button', { type: 'button', class: 'bubble-close', text: 'Close' }));
     bubble.hidden = !(l.id in st.notes);
     const acts = el('span', { class: 'buttons row-acts', role: 'group', 'aria-label': 'Answer on ' + l.id });
-    const own = isDecision(l, issue);
+    const own = review.isDecision(l, issue);
     for (const [act, label] of [['bless', own ? 'Keep' : 'Bless'], ['send-back', own ? 'Change' : 'Send back'], ['comment', 'Comment']]) {
       const b = el('button', { type: 'button', 'data-act': act, text: label });
       if (act === 'comment') b.setAttribute('aria-expanded', String(!bubble.hidden));
@@ -1563,18 +1534,17 @@ function startCockpit() {
     const showBubble = (on, focus) => {
       bubble.hidden = !on;
       $('[data-act="comment"]', acts).setAttribute('aria-expanded', String(on));
-      if (on) { if (!(l.id in st.notes)) st.notes[l.id] = ''; if (focus) ta.focus(); }
-      else if (!st.notes[l.id]) delete st.notes[l.id];
+      review.box(st, l.id, on);
+      if (on && focus) ta.focus();
     };
     acts.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-act]');
       if (!b) return;
       if (b.dataset.act === 'comment') { showBubble(bubble.hidden, true); if (bubble.hidden) b.focus(); return; }
       // The page may hold a newer text by now: the answer is for the one this row shows.
-      linesOf(k, issue);
-      // A second click on a pressed answer takes it back.
-      if (st.ans[l.id] === b.dataset.act) delete st.ans[l.id]; else st.ans[l.id] = b.dataset.act;
-      if (own && !otherOf(l) && st.ans[l.id] === 'send-back') showBubble(true, true);
+      review.linesOf(k, issue);
+      review.press(st, l.id, b.dataset.act);
+      if (own && !review.otherOf(l) && st.ans[l.id] === 'send-back') showBubble(true, true);
       for (const x of acts.querySelectorAll('button[aria-pressed]')) x.setAttribute('aria-pressed', String(st.ans[l.id] === x.dataset.act));
       drawActs(d, true);
     });
@@ -1590,7 +1560,7 @@ function startCockpit() {
       e.preventDefault();
       if (e.target.closest('.fold-btn')) ln.open = !ln.open;
     });
-    ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); if (ln.open) st.open.add(l.id); else st.open.delete(l.id); });
+    ln.addEventListener('toggle', () => { fold.setAttribute('aria-expanded', String(ln.open)); review.fold(st, l.id, ln.open); });
     const det = lineDetail(l, d.dataset.repo);
     det.id = 'ln-' + id;
     ln.append(sm, det);
@@ -1599,8 +1569,8 @@ function startCockpit() {
   function buildWorkItem(k, d, issue, comments) {
     const w = SEChecks.workItem(issue.body);
     const tab = tabOf(issue);
-    const review = reviewOf(labelsOf(issue));
-    const b = reviewed(d.dataset.repo, issue);
+    const kind = reviewOf(labelsOf(issue));
+    const b = review.reviewed(d.dataset.repo, issue);
     const doc = new DOMParser().parseFromString('<div id="r">' + (issue.body_html || '') + '</div>', 'text/html');
     const all = splitSections([...doc.getElementById('r').childNodes], 2);
     // The list brings the text as it is written, and GitHub draws it only for the card itself: then a chapter shows it as written.
@@ -1625,7 +1595,7 @@ function startCockpit() {
     const s = b.shares;
     const bar = el('div', { class: 'sbar', role: 'img', 'aria-label': s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' });
     for (const c of ['g', 'y', 'r']) { const x = el('span', { class: c }); x.style.width = s[c] + '%'; bar.append(x); }
-    top.append(el('p', { class: 'meta', text: (w.template.name === 'step' ? 'Result' : { both: 'Design and implementation', implementation: 'Implementation', design: 'Design' })[review] + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
+    top.append(el('p', { class: 'meta', text: (w.template.name === 'step' ? 'Result' : { both: 'Design and implementation', implementation: 'Implementation', design: 'Design' })[kind] + ': ' + s.g + '% green, ' + s.y + '% yellow, ' + s.r + '% red' }), bar);
     const last = SEChecks.lineAnswers(comments);
     // The list shows the yellow and red lines only; the others (grey deviations) wait behind their count, one tap
     // away (CP1.15). What a bless names and what it waits for stay as they are.
@@ -1944,7 +1914,7 @@ function startCockpit() {
     if ((st !== LABEL['wait-input'] && st !== LABEL['wait-output']) || !SEChecks.isWorkItem(i.body)) return null;
     const w = SEChecks.workItem(i.body);
     if (!w.order.length) return null;
-    i._shares = reviewed(i._repo, i).shares;
+    i._shares = review.reviewed(i._repo, i).shares;
     return i._shares;
   }
   const flowOf = (i) => links.flow(i._key);
@@ -2284,9 +2254,9 @@ function startCockpit() {
     const noSum = d.dataset.noSummary === '1';
     const block = writeBlock();
     // A work item read in full: the lines that keep Bless greyed out (PS2.10 D2).
-    const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(k, o.issue) : [];
+    const waits = o ? review.waits(k, o.issue) : [];
     const unseen = d.open && $('.panel', d).dataset.loaded !== '1';
-    const wait = unseen ? UNSEEN : waits.length ? waitText(k, o.issue, waits) : '';
+    const wait = unseen ? UNSEEN : waits.length ? review.waitText(k, o.issue, waits) : '';
     const sig = [tab, parked, noSum, !!block, wait].join('|');
     if (bar.dataset.sig === sig) return;
     const had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
@@ -2392,22 +2362,6 @@ function startCockpit() {
   }
   const HUMAN = { input: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' },
                   output: { 'bless': 'Blessed', 'bless-with-changes': 'Blessed with changes', 'send-back': 'Sent back' } };
-  // The person's answers per line, for the record of an answer. A work item: Bless only when no line waits; the answer
-  // names each line (D2, D3). waits: the lines that keep a bless back.
-  function lineOpts(k, issue, act) {
-    if (!SEChecks.isWorkItem(issue.body)) return { waits: [] };
-    const all = wiLines(k, issue);
-    const ls = linesOf(k, issue);
-    if (act !== 'send-back') { const waits = SEChecks.blockers(all, ls.ans); if (waits.length) return { waits }; }
-    const lines = {}, notes = {};
-    for (const l of all) {
-      if (act !== 'send-back' || ls.ans[l.id]) lines[l.id] = ls.ans[l.id] || 'bless';
-      const other = isDecision(l, issue) && ls.ans[l.id] === 'send-back' && otherOf(l) ? 'Take the other option: ' + l.instead : '';
-      const note = (ls.notes[l.id] || '').trim() || other;
-      if (note) notes[l.id] = note;
-    }
-    return { waits: [], lines, notes };
-  }
   // ui (Swipe, CP1.13): { ask(text), refused(waits), back(note) } take the place of the row's bubble, fold and move.
   const reading = new Set();       // the cards whose answer waits for the read before it: a second tap is the same answer
   async function answer(k, act, ta, msg, buttons, ui) {
@@ -2423,10 +2377,10 @@ function startCockpit() {
     if (shown) opened.set(k, shown);
     // The person's answers per line of a work item (PS2.10): a line sent back is a reason of its own.
     const seen = (opened.get(k) || { issue: issues.get(k) }).issue || {};
-    const ls = linesOf(k, seen);
+    const ls = review.linesOf(k, seen);
     const notes = Object.keys(ls.notes).filter((id) => ls.notes[id].trim());
     // A decision that names no other option is changed by the words of the person alone.
-    const mute = SEChecks.isWorkItem(seen.body) ? wiLines(k, seen).filter((l) => isDecision(l, seen) && !otherOf(l) && !notes.includes(l.id)).map((l) => l.id) : [];
+    const mute = review.mute(k, seen);
     const lineSent = Object.keys(ls.ans).some((id) => ls.ans[id] === 'send-back' && !mute.includes(id));
     let changes = text;
     if (act === 'bless') try { changes = FORWARD.split(text).text; } catch (e) { msg.textContent = e.message; return; }
@@ -2447,11 +2401,11 @@ function startCockpit() {
     const n = o.issue.number;
     const tab = tabOf(o.issue);
     const wi = SEChecks.isWorkItem(o.issue.body);
-    const la = lineOpts(k, o.issue, act);
+    const la = review.lineOpts(k, o.issue, act);
     if (la.waits.length) {
       if (ui) ui.refused(la.waits, o.issue);
       else if (d0) { d0.open = true; drawActs(d0, true); }
-      msg.textContent = waitText(k, o.issue, la.waits);
+      msg.textContent = review.waitText(k, o.issue, la.waits);
       return;
     }
     if (!wi && (act === 'bless' || act === 'bless-with-changes') && !extractSummary(o.issue.body_html, tab)) {
@@ -2625,9 +2579,9 @@ function startCockpit() {
   // Bless is greyed out while a line waits, as the row's Bless is (PS2.10), and until the text of the card is there.
   function swActs() {
     const o = swTop && swNow.o;
-    const waits = o && SEChecks.isWorkItem(o.issue.body) ? wiBlockers(swTop, o.issue) : [];
+    const waits = o ? review.waits(swTop, o.issue) : [];
     const b = $('[data-act="bless"]', swEl.acts);
-    if (!o || waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = o ? waitText(swTop, o.issue, waits) : UNSEEN; }
+    if (!o || waits.length) { b.setAttribute('aria-disabled', 'true'); b.title = o ? review.waitText(swTop, o.issue, waits) : UNSEEN; }
     else { b.removeAttribute('aria-disabled'); b.title = ''; }
     if (o && swEl.msg.textContent === UNSEEN) swEl.msg.textContent = '';
     for (const x of swEl.acts.children) x.disabled = !!writeBlock();
@@ -2647,7 +2601,7 @@ function startCockpit() {
           if (r.status !== 304) {
             opened.set(k, { etag: r.etag, issue: r.data, repo: i._repo });
             // The list, out of sight now, may still show the text of before in an open row: a yes to a line there would look given to the new one.
-            if (itemEls.has(k) && itemEls.get(k).open && Object.keys((lineState.get(k) || { ans: {} }).ans).length) openPanel(k);
+            if (itemEls.has(k) && itemEls.get(k).open && review.given(k)) openPanel(k);
             saveSoon();
           }
         }
@@ -2665,7 +2619,7 @@ function startCockpit() {
   const swUi = {
     ask(text) { swComment(true); swEl.msg.textContent = text; swEl.text.focus(); },
     refused(waits, issue) {
-      swEl.msg.textContent = waitText(swTop, issue, waits);
+      swEl.msg.textContent = review.waitText(swTop, issue, waits);
       for (const id of waits) { const ln = $('.ln[data-line="' + id + '"]', swEl.body); if (ln) ln.classList.add('wait'); }
     },
     // The next card is on screen and stays: the top of the page says it, and the card has the words and the reason.
@@ -2693,7 +2647,7 @@ function startCockpit() {
     if (act === 'bless') {
       const b = $('[data-act="bless"]', swEl.acts);
       if (!o) { swEl.msg.textContent = UNSEEN; return; }
-      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(wiBlockers(k, o.issue), o.issue); return; }
+      if (b.getAttribute('aria-disabled') === 'true') { swUi.refused(review.waits(k, o.issue), o.issue); return; }
     }
     if (act === 'comment') {
       swComment(swEl.reason.hidden);
@@ -2804,7 +2758,7 @@ function startCockpit() {
       if (results.has(r.id)) continue;
       results.set(r.id, r);
       const mine = outbox.mine(r.id), hidden = (overrides.get(r.k) || {}).id === r.id;
-      if (r.ok && mine) { if (!NO_RECORD.includes(r.act)) lineState.delete(r.k); opened.delete(r.k); }
+      if (r.ok && mine) { if (!NO_RECORD.includes(r.act)) review.forget(r.k); opened.delete(r.k); }
       if (!r.ok && (mine || hidden || !r.seen)) { comeBack(r); if (!r.seen) said.push(r.id); }
       outbox.hear(r.id, fromOther(r));
     }
@@ -2883,7 +2837,7 @@ function startCockpit() {
       return back('Not written: ' + x.message + '.');
     }
     function done() {
-      if (!NO_RECORD.includes(e.act)) lineState.delete(k);
+      if (!NO_RECORD.includes(e.act)) review.forget(k);
       opened.delete(k);
       saveSoon();
       return { ok: true };
@@ -2926,10 +2880,9 @@ function startCockpit() {
   const typed = loadJson(KEY.typed, { notes: [], lines: [] });
   for (const [k, text, open] of typed.rows || []) rowTexts.set(k, [text, open]);
   for (const [k, t] of typed.notes || []) swTexts.set(k.toLowerCase(), t);
-  for (const [k, l] of typed.lines) lineState.set(k.toLowerCase(), Object.assign({ open: new Set(), body: null }, l));
+  review.take(typed.lines);
   function keepTyped() {
-    const some = (x) => Object.keys(x).length > 0;
-    const lines = [...lineState].filter(([, l]) => some(l.ans) || some(l.notes)).map(([k, l]) => [k, { ans: l.ans, notes: l.notes, says: l.says }]);
+    const lines = review.kept();
     const notes = [...new Map([...swTexts, [swTop, swEl.text.value]])].filter(([k, t]) => k && t.trim());
     const rows = [...rowTexts].map(([k, x]) => [k, ...x]);
     for (const [k, d] of itemEls) { const text = $('.answer-text', d).value; if (text.trim()) rows.push([k, text, !$('.bubble', d).hidden]); }
