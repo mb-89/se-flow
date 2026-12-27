@@ -180,16 +180,6 @@
       "guard": "its file does not say backlog"
     },
     {
-      "from": "new",
-      "to": "input-blessed",
-      "act": "take out",
-      "by": [
-        "person"
-      ],
-      "guard": "it takes out merged work",
-      "new": true
-    },
-    {
       "from": "backlog",
       "to": "ready",
       "act": "plan",
@@ -460,6 +450,17 @@
       ],
       "setting": "chat_yes",
       "git": "the tool merges the branch once the check is green on it with the newest base",
+      "new": true
+    },
+    {
+      "from": "done",
+      "to": "done",
+      "act": "take out",
+      "by": [
+        "person"
+      ],
+      "guard": "its work is merged",
+      "git": "an urgent issue, blessed with the second tap, takes the work out again",
       "new": true
     },
     {

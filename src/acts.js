@@ -450,14 +450,14 @@ const ACTS = {
 
   // The work of a merged issue goes out again: an urgent issue for it, with the yes that the person's second tap is. Until that stands, it only waits for them.
   'take out'(card, o) {
-    const t = transition(null, 'take out', o.role);
+    const t = transition('done', 'take out', o.role);
     if (card.open || !merge.standingYes({ ...card, state: 'done', comments: o.comments || [] })) throw refuse(`#${card.number} is ${card.open ? 'not merged yet' : 'closed without a yes of the person'}`, 'a merged result with their yes', card.open ? 'take the yes back: nothing of it goes in then' : 'write an issue by hand that says what goes out');
     const body = takeOut.body(card, o);
-    mustHaveNoGaps(template.gaps(body, 'wait-input').concat(newGaps(body, o.role)), t.to, 'issue');
-    return { from: 'new', to: t.to, steps: [
+    mustHaveNoGaps(template.gaps(body, 'wait-input').concat(newGaps(body, o.role)), 'wait-input', 'issue');
+    return { from: 'done', to: t.to, steps: [
       { method: 'POST', path: 'issues', body: { title: takeOut.title(card), body, labels: [...newLabels('work-item', 'wait-input'), labelOf('urgent')] }, save: 'new' },
       comment('{new.number}', bless.record({ tab: 'input', act: 'bless', body, text: `The person took their yes to #${card.number} back, and tapped a second time to take its work out.` })),
-      ...relabel('{new.number}', [labelOf(t.to)], [labelOf('wait-input')])] };
+      ...relabel('{new.number}', [labelOf('input-blessed')], [labelOf('wait-input')])] };
   },
 
   park(card, o) { return mark(card, 'parked', o); },

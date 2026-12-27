@@ -6355,11 +6355,12 @@ test('R5.s: with 250 cards on a phone the list has no sideways scroll, and a thu
 // ---------- Nothing scrolls to the side (SPEC R5.d) ----------
 const WIDTHS = [360, 390, 768, 1280, 1848];
 // What must be in each drawing, from flow.json: the steps, and the moves as "from to".
-// A move that a setting opens stands on the line of one that goes the same way.
+// A move that a setting opens, and one of the person that leaves the issue where it is, stands on the line of one that goes the same way.
+const onOther = (t) => !!t.setting || ([].concat(t.from).includes(t.to) && !t.by.includes('tool'));
 const moves = (list) => list.map(([x, y]) => x + ' ' + y).sort();
 const GIT = FLOW.transitions.filter((t) => t.git).length;
 const DRAWN = {
-  'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves(FLOW.transitions.reduce((all, t) => all.concat([].concat(t.from).map((f) => [f, t.to]).filter(([f, to]) => !(t.setting && all.some((e) => e[0] === f && e[1] === to)))), [])) },
+  'f-life': { nodes: ['new', ...FLOW.states.map((s) => s.id)], edges: moves([...FLOW.transitions].sort((a, b) => onOther(a) - onOther(b)).reduce((all, t) => all.concat([].concat(t.from).map((f) => [f, t.to]).filter(([f, to]) => !(onOther(t) && all.some((e) => e[0] === f && e[1] === to)))), [])) },
   'f-overview': FLOW.procedures.overview, 'f-put': FLOW.procedures.put, 'f-loop': FLOW.procedures.dispatcher, 'f-runner': FLOW.procedures.runner,
   // pull: its role, the four steps of the review, a question for the state and for each filter, and the five ends of the work.
   'f-pull': { count: [2 + 3 + 1 + FLOW.pull.work.filters.length + 4, 4 + 2 * (1 + FLOW.pull.work.filters.length) + 3] },
