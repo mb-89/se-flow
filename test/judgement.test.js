@@ -184,3 +184,11 @@ test('R5.o, R5.aa: look reads a finished result where judgement is on: the commi
     assert.match(posted[1], /it has a fault, so it goes back to a worker[\s\S]*exit 3/);
   } finally { https.fetch = real; console.log = log; for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k]; Object.assign(process.env, env); }
 });
+
+test('R6.a, R6.e: with judgement on each role hears its part of it, and with it off no word', () => {
+  const roles = require('../src/roles.js'), text = (role, judgement) => roles.text(roles.how(role, { ...defaults(), judgement }, 'o/r'));
+  for (const [role, re] of [['agent', /You find a fault in a finished result that waits/], ['integrator', /a result whose why says that it waits for you/], ['dispatcher', /how many results went in without them/]]) {
+    assert.match(text(role, 'on'), re);
+    assert.doesNotMatch(text(role, 'off'), re);
+  }
+});
