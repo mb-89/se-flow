@@ -1,6 +1,7 @@
 // What the person reads of an issue, and how to write it (SPEC R4.a): the one text on it, for the worker, for whoever writes a new issue and for the second
 // reader. The template names its parts (work-item.js `opening`, `builder`). Shared: runs in node and in the browser.
 //   TEXT              the chapter of the worker's text
+//   openOf(body, name)  how a chapter opens: its text before the first table, heading or fixed line; IS: how the first part of it starts
 //   openingOf(body)   what stands before the line Outcome of the Overview, with the questions and choices: all that the person needs to decide
 //   warnings(body)    what makes that hard to read, for the agent alone (the setting voice): it refuses nothing
 'use strict';
@@ -64,7 +65,7 @@ function openOf(body, name) {
     if (l.level || l.row || /^(?:Outcome|Bottom line):/.test(l.text.trim())) break;
     out.push(l.text);
   }
-  return out.join('\n').trim();
+  return out.join('\n').replace(/<!--[^]*?--\>/g, '').trim();
 }
 
 // A row as the person sees it: [what it is called, its text].
@@ -106,4 +107,4 @@ function warnings(body) {
   return out;
 }
 
-module.exports = { TEXT, openingOf, warnings };
+module.exports = { IS, TEXT, openOf, openingOf, warnings };
