@@ -1631,14 +1631,14 @@
     {
       "cmd": "look <issue>",
       "who": "agent",
-      "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes its word: nothing, seen (the person would notice it), or fix (wrong or weak, and nobody would see it).",
+      "says": "The second look at a design that says a person would notice nothing: gives the design and what a person sees; with found, writes its word: nothing, seen (the person would notice it), or fix (wrong or weak, and nobody would see it). With the setting judgement on, the same for a finished result: nothing (what the person said yes to), seen (one point is theirs) or fix (it has a fault).",
       "json": true,
       "new": true
     },
     {
       "cmd": "retro",
       "who": "person, dispatcher",
-      "says": "How many designs and builds went in by the rule, and which of them the person changed afterwards, with the kind of decision.",
+      "says": "How many designs and builds went in without the person, by the rule or because a second agent read them, and which of them they changed afterwards, with the kind of decision.",
       "json": true,
       "new": true
     },

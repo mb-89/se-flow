@@ -53,8 +53,9 @@ function looks(card) {
 // What agents said of the output at the commit `head`: { word, fixes }, for src/merge.js. `word`: the newest question or fault, else the newest `nothing`,
 // or null. A `nothing` takes no fault away, for that would be the easy way out; a question to the person does, for then they decide it knowingly. No worker
 // of the issue may say that it is right, and each agent may say that it is broken. `fixes`: at how many commits a fault was found since the person last answered.
+const resultLooks = (card) => looks(card).filter((l) => l.head && RESULT[l.found]);
 function readerOf(card, head) {
-  const all = looks(card).filter((l) => l.head && RESULT[l.found]);
+  const all = resultLooks(card);
   const workers = claimOwner.ownersOf(card.comments);
   const at = head ? all.filter((l) => (l.head.startsWith(head) || head.startsWith(l.head)) && l.part === wholeOf(card.body) && (l.found === 'fix' || (l.by && !workers.includes(l.by)))) : [];
   const last = answers.records(card.comments).filter((r) => !r.bad && !r.integrator && r.by !== 'tool').pop();
@@ -164,4 +165,4 @@ function byRule(card, ctx) {
   return { to: 'pass', why: '', by: look, serves: to };
 }
 
-module.exports = { FOUND, claims, fixes, judge, narrowed, documents, lookRecord, lookAt, readerOf, RESULT, authorOf, groupOf, whereOf, serves, partOf };
+module.exports = { FOUND, claims, fixes, judge, narrowed, documents, lookRecord, lookAt, readerOf, resultLooks, RESULT, authorOf, groupOf, whereOf, serves, partOf };

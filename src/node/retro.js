@@ -4,6 +4,7 @@
 const answers = require('../answers.js');
 const def = require('../definition.js');
 const B = require('../body.js');
+const { resultLooks } = require('../design-rule.js');
 
 const DAY = 86400000;
 const KIND = { CH: 'a choice', DV: 'a deviation', OP: 'an open point', O: 'the overview', D: 'the design', M: 'the build', F: 'the field report' };
@@ -19,8 +20,10 @@ async function pages(api, path) {
 }
 const numberOf = (c) => Number(/\/issues\/(\d+)$/.exec(c.issue_url || '')[1]);
 
-// { days, designs, builds, fixes: how often a second agent sent a design back to a worker, changed: [{ card, went: 'design' | 'build', how, kind, at }] }.
-async function count(api, repo, { days = 14, now = Date.now() } = {}) {
+// `read`: the results that went in because a second agent read them (the setting judgement); `stood`: the yeses of the person that stood over a join; `words`: what
+// the readers found, and `shown`: three of their `nothing` by chance, in full.
+// { days, designs, builds, read, stood, words, shown, fixes: how often a second agent sent a design back to a worker, changed: [{ card, went: 'design' | 'build', how, kind, at }] }.
+async function count(api, repo, { days = 14, now = Date.now(), random = Math.random } = {}) {
   const from = now - days * DAY;
   const since = new Date(from).toISOString().slice(0, 19) + 'Z';
   const [comments, issues] = await Promise.all([
@@ -28,8 +31,10 @@ async function count(api, repo, { days = 14, now = Date.now() } = {}) {
     pages(api, `repos/${repo}/issues?state=all&since=${since}&labels=${encodeURIComponent(def.github.card)}`),
   ]);
   const said = answers.records(comments.filter((c) => /\/issues\/\d+$/.test(c.issue_url || ''))).filter((r) => !r.bad).map((r) => ({ ...r, card: numberOf(r.c), at: Date.parse(r.c.created_at) }));
-  // A yes of the person that stood over a join is no word of the rule.
-  const passes = said.filter((r) => r.by === 'tool' && r.act === 'bless' && !r.stands && r.at >= from).map((r) => ({ card: r.card, went: r.tab === 'input' ? 'design' : 'build', at: r.at }));
+  // A yes of the person that stood over a join is no word of the rule: it is counted by itself. One that a second agent read counts with the results that it read.
+  const all = said.filter((r) => r.by === 'tool' && r.act === 'bless' && r.at >= from).map((r) => ({ card: r.card, went: r.tab === 'input' ? 'design' : 'build', at: r.at, stands: !!r.stands && !r.reader, read: !!r.reader }));
+  const passes = all.filter((p) => !p.stands || p.went === 'build');
+  const words = resultLooks({ comments }).filter((l) => /\/issues\/\d+$/.test(l.c.issue_url || '') && Date.parse(l.c.created_at) >= from);
   // A card that went in twice counts for each; what came after belongs to the newest one before it.
   const before = (card, at) => passes.filter((p) => p.card === card && p.at < at).pop();
   const changed = [];
@@ -45,7 +50,10 @@ async function count(api, repo, { days = 14, now = Date.now() } = {}) {
     if (!i || i.state !== 'open' || !i.state_reason) continue;
     for (const e of await pages(api, `repos/${repo}/issues/${n}/events`)) if (e.event === 'reopened' && !def.github.bots.includes((e.actor || {}).login)) { const p = before(n, Date.parse(e.created_at)); note(p, 'reopened', p && `the whole ${p.went}`, e.created_at); }
   }
-  return { days, designs: passes.filter((p) => p.went === 'design').length, builds: passes.filter((p) => p.went === 'build').length, fixes: said.filter((r) => r.by === 'tool' && r.tab === 'input' && r.act === 'send-back' && r.at >= from).length, changed: changed.sort((a, b) => a.at.localeCompare(b.at)) };
+  const by = (found) => words.filter((l) => l.found === found);
+  // Three by chance, in full: the person sees good ones and bad ones, and not only those that they changed.
+  const shown = by('nothing').map((l) => [random(), l]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([, l]) => ({ card: numberOf(l.c), by: l.by, text: String(l.c.body).replace(/<!--[\s\S]*?-{2}>/g, '').trim() }));
+  return { days, designs: passes.filter((p) => p.went === 'design').length, builds: passes.filter((p) => p.went === 'build' && !p.stands && !p.read).length, read: passes.filter((p) => p.read).length, stood: passes.filter((p) => p.stands).length, words: { nothing: by('nothing').length, seen: by('seen').length, fix: by('fix').length }, shown, fixes: said.filter((r) => r.by === 'tool' && r.tab === 'input' && r.act === 'send-back' && r.at >= from).length, changed: changed.sort((a, b) => a.at.localeCompare(b.at)) };
 }
 
 module.exports = { count };
