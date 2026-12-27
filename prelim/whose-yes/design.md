@@ -67,10 +67,11 @@ Bottom line: one question about a yes, asked in one place, for steps alone.
 
 ### For the builder
 
+- The commit under a yes: a mark of a commit counted in any comment, so a session could put unseen work under a press. Now it counts in a hand-in that nobody changed, and in a comment of GitHub's bot, which names where the branch is when it asks once more. Without the bot's, the person could never bless a branch that moved. A yes that a session writes as the tool is for the commit of the yes that it names. On all comments of SE the old and the new way name the same commit in each of 203 places.
 - A session that leaves its mark `by: session` out looked like the person. GitHub names the app that wrote a comment for an account (`performed_via_github_app`). All 250 answers in SE were read on 27 December: 130 have neither mark, 96 have both, and 14 have GitHub's mark alone. The other 10 are the tool's.
 - The page writes with a token of the person, which is no app. Somebody who signs in to the page with the token of an app could not bless a step. No such case is known.
 - SE's readers found three ways past the first form, and each was true in a test: a session writes a record as the tool that names an earlier press; the tool goes on with a press over a rework; the front matter names another step after the press. All three are closed by one rule: there is a press of the person for this very text, no hand-in came after it, and a yes of the tool after it names it. So a press with words needs no second one.
-- A fourth way is closed too: a session can change the person's own comment, and then GitHub names no app. A comment that was changed later does not count. All 130 presses in SE were never changed.
+- A fourth way is closed too: a session can change the person's own comment, and then GitHub names no app. A press that was changed later does not count, and where any other comment was changed since the press, they press again: it may have been a send back. All 130 presses in SE were never changed.
 - What stays open: a session with the person's token can delete a comment, such as a send back, and nothing shows it.
 - SE asked for the line behind every `SE-Blessed`. It stands for a step alone, so the messages of all other issues stay as they are.
 - Not repaired, and no matter of steps: for an ordinary issue the tool takes a record "as the tool" from anybody whose word counts. So a session can let a result in as if the rule had accepted it. It needs an issue of its own.

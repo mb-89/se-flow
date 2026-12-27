@@ -289,7 +289,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     session wrote down, with their words too, merges and closes no step. After the press comes at most a yes of the tool
     that names it, as where the words of a yes with changes are settled. After a new hand-in, a conflict or a red check
     they press again. A session is known by its record, and where that does not say so, by GitHub's note that an app
-    wrote the comment. A comment that was changed later does not count. A step with `bless: no` needs no yes. For every
+    wrote the comment. A comment that was changed later does not count, and where one was changed since the press, they
+    press again. A step with `bless: no` needs no yes. For every
     other issue nothing of this holds.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
@@ -297,6 +298,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     that from the difference, not the worker. The record names the files, choices, deviations and open points. A step
     with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows. Every other
     step waits for the person.
+  - The commit that a yes is for is the one of the hand-in before it, or the one that the bot of GitHub named since. A mark
+    of a commit in any other comment counts for nothing, and neither does one in a hand-in that was changed later.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
   - Not green. An output with a check that is not green, or with no branch, goes back to a worker once, then to the

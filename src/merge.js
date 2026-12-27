@@ -164,6 +164,8 @@ function notOwn(card) {
   if (press.integrator || answers.giver(press) !== 'person') return `a session wrote this yes, ${only}`;
   if (press.c.updated_at && press.c.updated_at !== press.c.created_at) return 'the comment of this yes was changed after it was written';
   if (all.slice(all.indexOf(press.c) + 1).some(answers.handedIn)) return 'it was handed in again since your yes';
+  // A session can change a comment: the hand-in that they read, or a send back that they wrote after their yes, which then is none any more.
+  if (all.some((c) => !byBot(c) && changed(c) && c.updated_at > press.c.created_at)) return 'a comment here was changed since your yes';
   return bless.fits(card.body, { body_sha256: press.body_sha256 }) ? '' : 'its text has changed since your yes';
 }
 
@@ -178,16 +180,23 @@ const HEAD = new RegExp(`<!-- ${MARK} \\{"sha":"([0-9a-f]{40})"\\} --` + '>');
 // The runner's report names the branch and the start of the commit, after the words of the agent.
 const REPORTED = /Branch `[^`\n]+` at `([0-9a-f]{7,40})`/g;
 
-// The commit the newest yes to the output was for, or its first letters; '' where nothing names it.
+// Whether a comment may say which commit waits: a hand-in, as it was written, or a word of the bot of GitHub, such as the question that names where the branch is now. A session writes
+// with the person's token, so its mark in any other comment, or one that it put in later, would bring work under their yes that they never saw.
+const changed = (c) => !!c.updated_at && c.updated_at !== c.created_at;
+const saysHead = (c) => answers.trusted(c) && (byBot(c) || (answers.handedIn(c) && !changed(c)));
+
+// The commit the newest yes to the output was for, or its first letters; '' where nothing names it. A yes of the tool that a session wrote, and that names an earlier one, is for the
+// commit of that one: it only says that it stands. One that the bot wrote may go on over a join.
 function blessedHead(comments) {
-  const all = (comments || []).filter(answers.trusted);
-  const yes = answers.records(all).filter((r) => r.tab === 'output' && saysYes(r)).pop();
+  const all = (comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => r.tab === 'output' && saysYes(r));
+  let yes = said.pop();
+  while (yes && byTool(yes) && yes.stands && !byBot(yes.c)) { const { stands } = yes; while (said.length && said[said.length - 1].c.id !== stands) said.pop(); yes = said.pop(); }
   return yes ? handedHead(all.slice(0, all.indexOf(yes.c) + 1)) : '';
 }
 
 // The commit the newest hand-in names, the same way.
 function handedHead(comments) {
-  const before = (comments || []).filter(answers.trusted).map((c) => String(c.body || '')).reverse();
+  const before = (comments || []).filter(saysHead).map((c) => String(c.body || '')).reverse();
   const marked = before.map((t) => HEAD.exec(t)).find(Boolean);
   if (marked) return marked[1];
   // A hand-in of an earlier version has no mark.

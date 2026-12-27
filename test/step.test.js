@@ -137,6 +137,11 @@ test('R5.o, R2.e: a step takes only the own yes of the person; every other issue
   assert.match(yesOf({ ...step(press), comments: [handed, press, { ...handed, id: 4, body: `Handed in (wait-output).${merge.headMark('c'.repeat(40))}` }, goesOn] }).why, /handed in again since/, 'the tool goes on with a press over a rework');
   for (const other of [BODY.replace('step: gate-5', 'step: gate-6'), BODY.replace('estimate_min: 10', 'estimate_min: 10\nwith_person: true'), BODY.replace('The architecture holds', 'Another title')]) assert.match(yesOf(step(press, other)).why, /its text has changed since/, 'the front matter and all the rest');
   assert.match(yesOf(step({ ...press, updated_at: '2026-12-22T22:00:00Z' })).why, /was changed after/, 'an old press that somebody made fit');
+  // A comment that was changed since the press: a send back that is none any more, or the hand-in that they read.
+  const later = '2026-12-22T23:00:00Z', plainWord = { ...say({}), id: 6, body: 'x', created_at: '2026-12-22T21:30:00Z' };
+  assert.strictEqual(yesOf({ ...step(press), comments: [handed, press, { ...plainWord, updated_at: plainWord.created_at }] }).head, TIP, 'a plain word changes nothing');
+  for (const all of [[handed, press, { ...plainWord, updated_at: later }], [{ ...handed, updated_at: later }, press]]) assert.match(yesOf({ ...step(press), comments: all }).why, /changed since your yes/);
+  assert.strictEqual(yesOf({ ...step(press), comments: [{ ...plainWord, created_at: '2026-12-22T19:00:00Z', updated_at: '2026-12-22T19:30:00Z' }, handed, press] }).head, TIP, 'one that was changed before it');
   const needs = (body, yes) => !!merge.notOwn({ body, comments: [yes] });
   assert.deepStrictEqual([needs(BODY, say(app)), needs(BODY.replace('step: gate-5', 'step: gate-5\nbless: no'), say(app)), needs('---\ntemplate: work-item\nstep: gate-5\n---\n# X', say({}, 'session'))], [true, false, false]);
   const asks = { merge: 'on', visible: 'x/' };
