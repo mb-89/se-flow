@@ -46,6 +46,14 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - It does not stand on `provisional/together`: it meets #58 in four files. If you take both, an agent joins them.
 - The way in: take the commit. The way out: revert it.
 
+### A step of the process takes only your own yes: `provisional/whose-yes`, 34b68b2
+- What you see: a yes that an agent wrote down for you does not count for a step of the process, such as the end of a chapter. The step waits and says that you press Bless yourself. For every other issue nothing changes.
+- SE needs it for its #2516. Git then says for each step whether you or a session gave the yes.
+- Limit: an agent on your own computer that uses your GitHub token looks like you.
+- Tests: 1127 module tests and 31 page cases, all that the change reaches. The new ones were red first.
+- It is not on `provisional/together`.
+- The way in: take the commit. The way out: revert it.
+
 ### All of it on one branch: `provisional/together`, 9f330af
 - It holds #47, #48, #56, #57, #58, #59 and the points of the progress map, on main 7791d3b. Each also stands alone.
 - Tests: 1516 module tests, all that the change reaches, and 25 page cases by name. Not run: all page cases together (OP10 of #57).
