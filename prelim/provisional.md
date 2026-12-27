@@ -1,6 +1,6 @@
 # What stands provisionally, 27 December 2026
 
-Each piece is a branch above main a311914. Nothing of it is on main. The way in: take the commit onto main. The way out: do not take it, or revert it.
+Each piece is a branch above main 5a54ceb or a little before it. Nothing of it is on main. The way in: take the commit onto main. The way out: do not take it, or revert it.
 
 ## Ready
 
@@ -16,12 +16,11 @@ Each piece is a branch above main a311914. Nothing of it is on main. The way in:
 - Tests: one page case R3.g, new; the module tests of the count. The case was written with the code and not seen red.
 - Not checked: the numbers of a real token on a real phone.
 
-### Small repairs: `provisional/small-repairs`, 5a54ceb
-- What you see: an issue that a line names (#12) is a link. The percent bar never says -1 %.
-- For agents: the text on how to write for you answers six questions that writers asked today.
-- Tests: the page cases R5.j, 99 module tests. The bar was red first.
-
-These three go together without a conflict.
+### The points of the progress map: `provisional/no-test-here`, 17e90df
+- What you see: a reached point on the Plan says "no test on GitHub", where GitHub tests nothing. Before, it was green and proved nothing.
+- Choices: it says so where the project sets `merge_test` or names no check. It does not show the record of the local test: that record stands with each issue, and a point has many issues.
+- Tests: the 7 page cases R5.v (the new part was red first), the tests of the spec.
+- Not checked: SE sets no `merge_test` yet, so its points stay green until it does.
 
 ## In work
 
@@ -30,7 +29,7 @@ These three go together without a conflict.
 
 ## Waiting for an answer
 
-- #57, only the tests that a change touches: `provisional/page-57`, 6e2ea89. It needs OP1 and OP10, and then a join with main.
+- #57, only the tests that a change touches: `provisional/page-57`, 69182bb. It is joined with main and tested. It needs OP1 and OP10.
 - #56, branches that are no longer needed: `provisional/branches-56`, 81406a7. Four questions.
 
 ## Small things, known and not done
