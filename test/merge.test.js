@@ -404,6 +404,9 @@ test('R5.o: a yes to a result that says it is the tool\'s counts only from the b
   assert.deepStrictEqual(go(asTool(3, {}, BOT), asTool(4, { stands: id }))[0], 'in', 'and it goes on with the rule');
   assert.deepStrictEqual(go(asTool(3), asTool(4, { stands: id }))[0], NO[0], 'one false yes behind another');
   assert.deepStrictEqual(go(asTool(4, { stands: id }))[0], NO[0], 'it names none that is there');
+  assert.deepStrictEqual(go({ ...asTool(3, {}, BOT), updated_at: '2026-12-22T09:00:00Z' }), NO, 'a comment of the bot that somebody changed');
+  const moved = { ...BOT, ...at(4), body: `Waits for you: Look.${merge.headMark('b'.repeat(40))}` };
+  assert.deepStrictEqual([merge.handedHead([handed, moved]), merge.handedHead([handed, { ...moved, updated_at: '2026-12-22T09:00:00Z' }])].map((x) => x[0]), ['b', 'a'], 'the bot names where the branch is, but not where somebody changed its words');
   const again = (who) => ({ ...who, ...at(5), body: `Handed in (wait-output).${merge.headMark('b'.repeat(40))}` });
   assert.deepStrictEqual(go(say(3), again(OWNER), asTool(6, { stands: id }))[0], NO[0], 'something was handed in since');
   assert.deepStrictEqual(go(say(3), again(OWNER), asTool(6, { stands: id }, BOT))[0], 'in', 'the merge itself goes on over a join');

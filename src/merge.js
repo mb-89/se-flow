@@ -161,10 +161,10 @@ const HEAD = new RegExp(`<!-- ${MARK} \\{"sha":"([0-9a-f]{40})"\\} --` + '>');
 // The runner's report names the branch and the start of the commit, after the words of the agent.
 const REPORTED = /Branch `[^`\n]+` at `([0-9a-f]{7,40})`/g;
 
-// Whether a comment may say which commit waits: a hand-in, as it was written, or a word of the bot of GitHub, such as the question that names where the branch is now. A session writes
-// with the person's token, so its mark in any other comment, or one that it put in later, would bring work under their yes that they never saw.
+// Whether a comment may say which commit waits: a hand-in, or a word of the bot of GitHub, such as the question that names where the branch is now, each as it was written. A session writes
+// with the person's token, and may change each comment, the bot's too. So its mark in any other comment, or one that it put in later, would bring work under their yes that they never saw.
 const changed = (c) => !!c.updated_at && c.updated_at !== c.created_at;
-const saysHead = (c) => answers.trusted(c) && (byBot(c) || (answers.handedIn(c) && !changed(c)));
+const saysHead = (c) => answers.trusted(c) && !changed(c) && (byBot(c) || answers.handedIn(c));
 
 // The commit the newest yes to the output was for, or its first letters; '' where nothing names it. A yes of the tool that a session wrote, and that names an earlier one, is for the
 // commit of that one: it only says that it stands. One that the bot wrote may go on over a join.
