@@ -46,14 +46,14 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - It does not stand on `provisional/together`: it meets #58 in four files. If you take both, an agent joins them.
 - The way in: take the commit. The way out: revert it.
 
-### No agent lets a result in by writing as the tool: `provisional/tools-own-yes`, c309d16
+### No agent lets a result in by writing as the tool: `provisional/tools-own-yes`, 6e700c4
 - Two holes are live on main. An agent can write a comment that looks like the tool's own yes, and its result goes in without you. Or it can put work that you never saw under your real press. Nobody has used either in SE.
 - What you see: nothing on a usual day. A result with such a false comment waits for you.
 - Limits: an agent that writes with your account can still write a yes that looks like your own press. A false yes of the tool to a design still starts its build.
 - Tests: 1127 module tests and 31 page cases, all that the change reaches. The new ones were red first, one with real Git. Of the real records of SE none would have been refused, but SE has no yes of the tool yet.
 - The way in: take the commit. The way out: revert it.
 
-### A step of the process takes only your own yes: `provisional/whose-yes`, c3a0f6d
+### A step of the process takes only your own yes: `provisional/whose-yes`, 4d1133c
 - What you see: a yes that an agent wrote down for you does not count for a step of the process, such as the end of a chapter. The step waits and says that you press Bless yourself. For every other issue nothing changes.
 - SE needs it for its #2516. Git then says for each step whether you or a session gave the yes.
 - After any change of the step, a conflict or a red check, you press once more.
