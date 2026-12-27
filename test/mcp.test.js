@@ -77,6 +77,28 @@ test('R6.e, R8.d: what the server says to every session makes a plain one the di
   assert.match(said(by[1]), /a session that a person talks to is the dispatcher/);
 });
 
+test('R5.ah, R8.d: through the server, the dispatcher gets the question, and enters the yes that stands in the record of its session; nothing without the setting on the main branch', () => {
+  const { issue } = require('./fixtures/acts/github.js'), { session, SESSION } = require('./chat-record.js');
+  const world = (contents) => {
+    // The checkout says on, and that opens nothing.
+    const p = project({ hub: { issues: [issue(8, ['se:wait-input'])], comments: {}, contents }, files: { 'flow.yaml': 'chat_yes: on\n' } });
+    const s = session(), dir = path.join(p.beside, 'claude', 'projects', 'p'), env = { CLAUDE_CONFIG_DIR: path.join(p.beside, 'claude'), CLAUDE_CODE_SESSION_ID: SESSION, FLOW_CHAT_YES: 'on' };
+    fs.mkdirSync(dir, { recursive: true });
+    return { p, s, ask: (input, role = 'dispatcher') => { fs.writeFileSync(path.join(dir, `${SESSION}.jsonl`), s.rows.map((r) => JSON.stringify(r)).join('\n')); return talk(p, [as(role), call(1, 'chat_yes', input)], env).by[1].result; } };
+  };
+  const text = (r) => r.content[0].text;
+  const off = world({});
+  assert.match(text(off.ask({ cards: '8' })), /does not count in this project/);
+  assert.match(text(off.ask({ cards: '8' }, 'agent')), /chat_yes is no tool of the agent/);
+  const { p, s, ask } = world({ 'flow.yaml': 'chat_yes: on\n' });
+  const got = ask({ cards: '8' }), { question } = JSON.parse(text(got));
+  assert.ok(!got.isError && !p.writes().length, text(got));
+  s.tool(text(got)).agent(question).person(question.match(/yes \d\d/)[0]);
+  assert.deepStrictEqual(JSON.parse(text(ask({ cards: '8', said: true }))).cards, [{ ref: 'o/r#8', to: 'input-blessed', already: false }]);
+  assert.deepStrictEqual(p.writes().map((w) => `${w.method} ${w.path}`), ['POST issues/8/comments', 'POST issues/8/labels', 'DELETE issues/8/labels/se%3Await-input']);
+  assert.match(p.writes()[0].body.body, /"by":"session","chat":\{"session":"session:session_me","at":"2026-/);
+});
+
 test('R3.b, R8.f: waiting names the steps that are ready and done with the person, and the dispatcher claims such a one and no other card', () => {
   const { issue } = require('./fixtures/acts/github.js');
   const step = (n, name) => issue(n, ['se:with-person'], { title: `${name} Write it`, body: `---\ntemplate: step\nstep: ${name}\nestimate_min: 10\n---\n# ${name} Write it\n\n## Work\n\nWrite it.\n` });

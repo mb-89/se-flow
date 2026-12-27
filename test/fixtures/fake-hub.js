@@ -16,7 +16,7 @@ function answer(method, url, body) {
   // Another repository answers from `others`, or as GitHub does for one that the token may not read.
   hub = repo && repo !== 'o/r' && home.others ? home.others[repo.toLowerCase()] : home;
   if (!hub) return null;
-  if (/^contents\//.test(p)) return null;
+  if (/^contents\//.test(p)) { const text = (hub.contents || {})[p.slice(9)]; return text === undefined ? null : { content: Buffer.from(text).toString('base64') }; }
   if (method !== 'GET') fs.appendFileSync(`${file}.log`, `${JSON.stringify({ method, repo, path: p, body })}\n`);
   const one = /^issues\/(\d+)(?:\/(.*))?$/.exec(p);
   if (method === 'POST' && /dispatches$/.test(p)) return { workflow_run_id: 1234567 };

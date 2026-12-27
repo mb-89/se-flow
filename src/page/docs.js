@@ -209,9 +209,11 @@ function drawAll() {
   life.splice(life.findIndex((n) => F.transitions.some((t) => t.to === end.id && [].concat(t.from).includes(n.id))) + 1, 0, end);
   const lifeEdges = [];
   for (const t of F.transitions) {
-    [].concat(t.from).forEach((from) => lifeEdges.push({from, to: t.to, new: t.new && !t.by.includes('tool'), reserved: t.reserved,
+    // What a setting opens stands on the line of a move that goes the same way, where there is one: a line more for each makes the drawing too wide to read.
+    const says = [t.act + ' · ' + by(t.by), 28], along = (from) => t.setting && lifeEdges.find((e) => e.from === from && e.to === t.to);
+    [].concat(t.from).forEach((from) => along(from) ? along(from).text.push(says) : lifeEdges.push({from, to: t.to, new: t.new && !t.by.includes('tool'), reserved: t.reserved,
       tool: t.by.length === 1 && t.by[0] === 'tool',
-      text: [[t.act + ' · ' + by(t.by), 28]].concat(t.guard ? [[t.guard, 22]] : [])}));
+      text: [says].concat(t.guard ? [[t.guard, 22]] : [])}));
   }
   draw('f-life', life, lifeEdges);
 
