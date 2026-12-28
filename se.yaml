@@ -5,3 +5,8 @@ runme:
   run: node $here/flow.html
 project:
   name: se-flow
+components:
+  se:
+    config:
+      process:
+        process.size: {value: full, why: 'The second iteration of se-flow goes through the chapters, provisional', by: agent, was: small, at: "2026-12-28T14:06:25Z"}
