@@ -254,3 +254,13 @@ test('R9.c: a session above several checkouts runs the file of one: the file nam
   assert.ok(looked.waiting > 0 && looked.first.length === Math.min(3, looked.waiting));
   assert.deepStrictEqual(looked.first[0], { ref: looked.next.card.ref, title: looked.next.card.title });
 });
+
+test('R9.c: a repository variable sets each setting of the flow, the brake `by_rule` too, and the list of settings says what holds', () => {
+  const { load, envName } = require('../src/node/runner/settings.js');
+  for (const s of require('../flow.json').settings.filter((x) => x.id !== 'order')) {
+    const say = typeof s.value === 'number' ? s.value + 1 : 'other';
+    assert.strictEqual(load({ [envName(s.id)]: String(say) }, { [s.id]: s.value })[s.id], say, s.id);
+    assert.strictEqual(load({ [envName(s.id)]: ' ' })[s.id], s.value, `${s.id}: an empty variable leaves it`);
+  }
+  assert.strictEqual(load({ FLOW_BY_RULE: 'off' }).by_rule, 'off');
+});
