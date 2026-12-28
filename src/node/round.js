@@ -42,7 +42,7 @@ const sha256 = require('../sha256.js');
 const { idOf } = require('../acts.js');
 const { sameFiles, filesOf } = require('../same-files.js');
 const { moved } = require('../moved.js');
-const { listOf } = require('../template/checks.js');
+const { listOf, isStep } = require('../template/checks.js');
 const red = require('../red-runs.js');
 const { WORKFLOWS } = require('./runner/workflows.js');
 
@@ -194,8 +194,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
   const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, saidNo: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
+  // `saidNo`: the comments with a no to a step that Git has already, by card.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
   const helps = new Map();
@@ -264,7 +265,12 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // The words of a yes with changes: the integrator says what became of them, and until then nobody works on them.
   if (src.api) await github.pool(cards.filter((c) => c.state === 'done' && !c.comments), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
   const spoken = cards.filter((c) => !engine.held(c)).map((c) => ({ card: c.number, title: c.title, words: said.openWords(c) })).filter((x) => x.words);
-  const ready = proposal.cards.filter((x) => by.has(x.number) && !spoken.some((w) => w.card === x.number));
+  // The no of the person to a step goes into Git before anybody works on it again. One that waits again has a yes that was taken back.
+  const steps = cards.filter((c) => !engine.held(c) && ['sent-back', 'wait-output'].includes(c.state) && isStep(c.body));
+  if (src.api) await github.pool(steps.filter((c) => !c.comments && c.commentCount), github.POOL, (c) => github.comments(repo, src.api, c));
+  const no = await deps.sayNo(repo, steps, { base: settings.runner_base, had: st.saidNo, say: (l) => did.push(l) });
+  st.saidNo = no.said;
+  const ready = proposal.cards.filter((x) => by.has(x.number) && !no.held.has(x.number) && !spoken.some((w) => w.card === x.number));
 
   // The sessions: those that hold a card, and those that are on their way to one.
   const look = [];

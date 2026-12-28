@@ -151,6 +151,8 @@ async function run(number, act, opts, how = {}) {
   if (opts.prove) opts = { ...opts, red: await opts.prove(card) };
   if (act === 'create') opts = { ...opts, after: await processSteps.before(opts.body, request) };
   const near = card && card.open ? await around(card, act, opts, notes, request, open) : {};
+  // A step that a session with the person takes has had no round before it (src/node/sent-back.js).
+  if (act === 'pull' && opts.sayNo && !opts.dry && card.state === 'sent-back') await opts.sayNo(repo.full, { ...card, comments: notes });
   const asked = Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts, near);
   // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
   const refused = async (e) => {

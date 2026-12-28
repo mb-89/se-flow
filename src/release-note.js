@@ -21,6 +21,9 @@ function outcome(body) {
   return (m ? m[0] : text).replace(/\.$/, '');
 }
 
+// A checkpoint as the lines of a message.
+const mark = (s) => [`SE-Step: ${s.step}`, `SE-Inputs: ${s.inputs}`, `SE-Output: ${s.output}`];
+
 // The last paragraph of a merge's message: the note, the bless, and the authors of the branch, with no empty line between them, or Git reads neither.
 // `yes`: the answer that let it in, with its comment, and `issue`: owner/name#n. Only a person's yes writes who blessed it and when, so that
 // another tool reads it from Git (R5.w). A step says too whether the person or a session wrote that yes down, and names itself, with the evidence of its checkpoint on the branch.
@@ -32,7 +35,6 @@ function trailers({ body, id, seen, authors = [], yes = null, issue = '', steps 
   const step = String(B.front(body).fields.step || '');
   const who = yes && yes.by !== 'tool' && !yes.integrator && yes.c && (yes.c.user || {}).login;
   const named = who && isStep(body) && STEP.test(step);
-  const mark = (s) => [`SE-Step: ${s.step}`, `SE-Inputs: ${s.inputs}`, `SE-Output: ${s.output}`];
   const own = named && at.find((s) => s.step === step);
   const blessed = who ? [`SE-Issue: ${issue}`, `SE-Blessed: ${who} ${yes.c.created_at}`, ...(named && (pressed || giver(yes) !== 'person') ? [`SE-Blessed-By: ${giver(yes)}`] : []), ...(own ? mark(own) : named ? [`SE-Step: ${step}`] : [])] : [];
   // The reader takes the last one as the newest. The checkpoints stand before the bless, for they hold none.
@@ -41,15 +43,15 @@ function trailers({ body, id, seen, authors = [], yes = null, issue = '', steps 
 }
 
 // The newest checkpoint of each step in `log`, newest first: the trailers of each commit, with \x1e after each. One that does not name the hash
-// of its output is left out, for nobody could tell whether the text that comes in is the one it was made for.
+// of its output is left out, for nobody could tell whether the text that comes in is the one it was made for. A no (src/node/sent-back.js) names the checkpoint that it is about, and is none.
 function checkpoints(log) {
   const out = [];
   for (const text of log.split('\x1e')) {
     const value = (key) => (new RegExp(`^${key}: *(.*)$`, 'm').exec(text) || ['', ''])[1].trim();
     const s = { step: value('SE-Step'), inputs: value('SE-Inputs'), output: value('SE-Output'), review: value('SE-Review') };
-    if (STEP.test(s.step) && s.inputs && s.output && !out.some((x) => x.step === s.step)) out.push(s);
+    if (!value('SE-Failed') && STEP.test(s.step) && s.inputs && s.output && !out.some((x) => x.step === s.step)) out.push(s);
   }
   return out;
 }
 
-module.exports = { checkpoints, KEY, outcome, trailers };
+module.exports = { checkpoints, mark, STEP, KEY, outcome, trailers };

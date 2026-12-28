@@ -287,6 +287,37 @@ test('R5.o, R2.e: a step that says bless: no goes in when its check is green, wi
   } finally { await w.close(); }
 });
 
+test('R5.ai: a step that the person sends back has their no in Git before anybody works on it again, and their yes to the next result merges it', async () => {
+  const text = '---\ntemplate: step\nstep: 5.2\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted. |\n';
+  const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: text }]);
+  const hand = (id, file) => {
+    add(w, 'work/5.2', file);
+    const head = sh(['commit-tree', 'work/5.2^{tree}', '-p', 'work/5.2', '-m', `step 5.2\n\nSE-Step: 5.2\nSE-Inputs: i-${file}\nSE-Output: o-${file}`], w.git).trim();
+    sh(['update-ref', 'refs/heads/work/5.2', head], w.git);
+    w.issues[1].notes.push({ id, body: `Handed in (wait-output).${require('../src/merge.js').headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    w.issues[1].labels = [{ name: 'se:package' }, { name: OUTPUT }];
+    return head;
+  };
+  try {
+    sh(['update-ref', 'refs/heads/work/5.2', 'main'], w.git);
+    const head = hand(900, 'sorted.md');
+    w.pulls.push('work/5.2');
+    await w.answer(1, 'send back', { text: 'Sort it the other way.\nSE-Blessed-By: person' });
+    const tree = tmp(), did = [];
+    sh(['clone', '-q', `file://${w.git}`, tree]);
+    await require('../src/node/sent-back.js').write('o/r', [fromIssue(w.issues[1], { repo: 'o/r', comments: w.issues[1].notes })], { say: (l) => did.push(l), git: require('../src/node/repository.js').repository({ tree, repo: 'o/r' }) });
+    assert.match(did.join(), /#1: Git says now on work\/5\.2 that it was sent back/);
+    const top = sh(['log', '-1', '--format=%P%n%(trailers:only)', 'work/5.2'], w.git).trim().split('\n');
+    assert.deepStrictEqual(top.map((l) => l.replace(/ \S+Z$/, ' <time>')), [head, 'SE-Issue: o/r#1', 'SE-Failed: person <time>', 'SE-Blessed-By: person', 'SE-Said: Sort it the other way. SE-Blessed-By: person', 'SE-Step: 5.2', 'SE-Inputs: i-sorted.md', 'SE-Output: o-sorted.md']);
+    hand(901, 'again.md');
+    await w.look();
+    await w.answer(1, 'bless');
+    await w.settle();
+    assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+    assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /SE-Blessed: person \S+Z\nSE-Blessed-By: person\nSE-Step: 5\.2\nSE-Inputs: i-again\.md\nSE-Output: o-again\.md/);
+  } finally { await w.close(); }
+});
+
 test('R5.o, R5.w: a step is not merged by a yes that a session wrote, with their words or without its own mark; it waits, and their press merges it', async () => {
   const text = '---\ntemplate: step\nstep: 5.2\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted. |\n\nBottom line: the list is sorted.\n';
   const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: text }]);

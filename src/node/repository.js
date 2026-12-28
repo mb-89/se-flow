@@ -60,6 +60,8 @@ function repository(ctx) {
     authors: (base, commit) => run(['log', '--format=%(trailers:key=Co-authored-by,valueonly)', `${base}..${commit}`]).split('\n').map((l) => l.trim()).filter(Boolean),
     // The checkpoints of the process on a branch, which SE writes into its commits.
     steps: (base, commit) => checkpoints(run(['log', '--format=%(trailers:only,unfold)%x1e', `${base}..${commit}`])),
+    // Who said no to a step on a branch, and when, as the commits of src/node/sent-back.js name it.
+    failed: (base, commit) => run(['log', '--format=%(trailers:key=SE-Failed,valueonly)', `${base}..${commit}`]).split('\n').map((l) => l.trim()).filter(Boolean),
     tree: (commit) => { try { return treeOf(commit); } catch (e) { if (e.fault) throw e; return ''; } },
     run,
     // Whether `tip` is `head` with nothing but the base merged in since, each time as git merges it.

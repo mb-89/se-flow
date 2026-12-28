@@ -523,6 +523,16 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     What an agent answers there stands below it.
   - Such an issue stands in no other list of the page, and in no number of what waits for the person. When its work leaves
     the branch, it is back where its state puts it. (UC5)
+- ai. A no to the result of a step stands in Git too, so that another tool does not lose it. The round writes it before it
+  starts a worker, and a claim does before it takes the step; where neither can, nobody starts on the step.
+  - It is one commit with no file, above the tip of the branch of the issue, pushed without force. Its last paragraph has
+    `SE-Issue: <owner/name#n>`, `SE-Failed: <login> <time>`, `SE-Blessed-By: person` or `session` by the rule of a yes (o),
+    `SE-Said: <the reason>` and the checkpoint that the merge would name (w). A comment that was changed later gets no
+    `SE-Blessed-By`.
+  - The reason is one line, so it makes no line of its own. Private data in it becomes "…", and words that would close
+    another issue do not. Then the line says that the tool changed the words.
+  - A yes to the result that was taken back before the merge is such a no. A send back of the tool is none, for the tool may take it back. With no
+    branch there is no commit, and the round says so. It names the checkpoint, and is none itself. (UC4, UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker

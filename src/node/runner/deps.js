@@ -130,6 +130,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
     // The tool's own yes to a design, by the rule (src/design-rule.js).
     pass: (repo, n, { text, bodySha }) => act().run(n, 'pass', { role: 'tool', text, bodySha }, door(repo)),
 
+    sayNo: (repo, cards, o) => require('../sent-back.js').write(repo, cards, o),
     stand: (repo, n, { text, stands }) => act().run(n, 'yes stands', { role: 'tool', text, stands }, door(repo)),
     fix: (repo, n, { text, bodySha }) => act().run(n, 'look fails', { role: 'tool', text, bodySha }, door(repo)),
 
