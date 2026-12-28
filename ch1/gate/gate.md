@@ -1,5 +1,17 @@
 # Gate 1
 
+> **This gate did not run as the process defines it.** Do not take it for done. Written on 28 December 2026 by the author, an agent.
+>
+> | What the process asks | What was done |
+> |---|---|
+> | The author runs all rounds on the own work before | no: only a check against the list of Passes when |
+> | Round 1 has a fresh reader of its own | no: one reader did all rounds in one session |
+> | A fresh reader does rounds 2 to 6 over everything | yes, twice. But the second reader was told that the first one had said "failed", and what to check. Later one text changed, and only that was read |
+> | The reviewer rates each finding, and the author gives it a place | the reviewer did both |
+> | The review checks that each step ran its finders and checks | nobody checked it |
+>
+> The verdict in this report is an agent's. The person has given none. What is not done stands in `docs/state.md`.
+
 Reviewed by the reviewer, an agent, who had not seen the work before. Read: the whole of `ch1/`, `docs/raid.md` and the report of the first review.
 This is a review of the whole chapter, for the first review failed.
 

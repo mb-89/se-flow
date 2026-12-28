@@ -8,6 +8,9 @@ Tools exist that start many agents, and tools exist that show their changes for 
 In Kandev a plan or a change stops for a review of the person, and in GitHub Copilot a pull request does. Of the others we do not know it. We found no page that says that work goes on without an answer, with each
 decision kept in plain words and a dislike taken days later as new work.
 
+Of the root causes in `ch1/as-is/`, causes 1 to 4 end when work goes on without a yes. Cause 5 stays: nothing tells the tool which decisions the person cares about.
+Each dislike is a first sign, and nobody collects them yet.
+
 In se-flow itself this is missing: an iteration runs on a branch while repairs go to the main branch; the steps of a process and the
 issues of the flow are one list; a word of the person comes back as an answer that they notice.
 

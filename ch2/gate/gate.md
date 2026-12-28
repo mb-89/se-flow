@@ -1,5 +1,17 @@
 # Gate 2: second review of chapter 2
 
+> **This gate did not run as the process defines it.** Do not take it for done. Written on 28 December 2026 by the author, an agent.
+>
+> | What the process asks | What was done |
+> |---|---|
+> | The author runs all rounds on the own work before | no: only a check against the list of Passes when |
+> | Round 1 has a fresh reader of its own | no: one reader did all rounds in one session |
+> | A fresh reader does rounds 2 to 6 over everything | yes, twice. But the second reader was told that the first one had said "failed", and what to check. Chapter 3 of `SPEC.md` was closed to them |
+> | The reviewer rates each finding, and the author gives it a place | the reviewer did both |
+> | The review checks that each step ran its finders and checks | nobody checked it |
+>
+> The verdict in this report is an agent's. The person has given none. What is not done stands in `docs/state.md`.
+
 By the reviewer, an agent. Read: `ch2/`, `docs/raid.md`, `docs/open-assumptions.md`, and chapters 1 and 2 of `SPEC.md`.
 Each finding stands in full once, in the table "Open points". The other sections give its number only.
 OP1 to OP12 are the points of the first review. New findings begin at OP13. OP19 is left out, for gate 1 has a point of that name.

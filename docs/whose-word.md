@@ -15,5 +15,15 @@ PROVISIONAL, 28 December 2026. The integrators of SE and se-flow agreed on it. T
 
 The gate of a chapter publishes nothing. So the yes in the chat is enough there.
 
-What stays open: on the person's own computer an agent may find their sign-in, and can then approve in their place. A passkey of the person would
-close that. It is the step after this one, and nobody has planned it.
+## How strong the door is
+
+A second searcher read GitHub's pages on 28 December and found the door weaker than we first wrote. Nobody tried it on a live repository.
+
+- It holds only against an agent that has neither the person's token nor the rights of an administrator. Such a token can approve, change the rules or add a key.
+- An administrator can pass by the door, unless the setting for that is switched off.
+- A rule for tags does not guard a release: the right to write the contents is enough to make one.
+- Whether an agent in the cloud can approve is not known. Its way to GitHub may use the person's own sign-in.
+- "Prevent self-review" must stay off. Else the person cannot approve a run that began under their account.
+
+So the door needs agents with an account or an app of their own. Without that it stops a slip, and no fraud. A second factor or a passkey of the
+person for each release would be stronger. Nobody has planned it.

@@ -4,7 +4,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 
 ## Vision
 
-One person leads several software projects, and agents do the work. The person looks at a phone twice a day. They see in
+One person leads several software projects, and agents do the work. The person looks at a phone once in an evening, or not for days. They see in
 plain words what was done and what was decided for them. They say what they do not like. Nothing stands still because
 they did not answer.
 

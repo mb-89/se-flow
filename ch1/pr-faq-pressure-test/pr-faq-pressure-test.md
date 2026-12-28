@@ -16,8 +16,8 @@ agent changes it. Nothing is released without you.
 - Why build it at all, and not just ask less with a tool that exists? Asking less is what it does. What we add is that you see what was
   decided meanwhile. If a trial of Kandev shows the same, we should use Kandev.
 - What if I find a bad decision after a week? Other work may stand on it. The tool can name what does. Taking it out can cost a day.
-- How do I know that the agents write down each decision? You do not. A second agent reads the work and looks for hidden ones. We have no
-  number for how many it misses.
-- Is it safe that agents write with my account? Not fully. An agent with your sign-in can write what you could write. The page shows
-  who entered an answer, and an agent can still lie.
+- How do I know that the agents write down each decision? You do not. A second agent reads the work and looks for hidden ones. In our own
+  cases one reader found about two thirds. A list that the machine draws from the change comes first.
+- Is it safe that agents write with my account? Not fully. An agent with your sign-in can write what you could write. So no comment lets anything out.
+  A release needs you at GitHub itself, or in your own terminal (`docs/whose-word.md`). On your own computer an agent could still use your sign-in.
 - Who else uses it? Nobody that we know of. Two repositories of one person do.

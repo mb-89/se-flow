@@ -1,5 +1,17 @@
 # Gate 3: the review
 
+> **This gate did not run as the process defines it.** Do not take it for done. Written on 28 December 2026 by the author, an agent.
+>
+> | What the process asks | What was done |
+> |---|---|
+> | The author runs all rounds on the own work before | no: only paths, values and cells were compared with the requirements |
+> | Round 1 has a fresh reader of its own | no: one reader did all rounds in one session |
+> | A fresh reader does rounds 2 to 6 over everything | yes, once |
+> | The reviewer rates each finding, and the author gives it a place | the reviewer did both |
+> | The review checks that each step ran its finders and checks | nobody checked it |
+>
+> The verdict in this report is an agent's. The person has given none. What is not done stands in `docs/state.md`.
+
 PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it. The reviewer had not seen the work before.
 
 ## Understand
