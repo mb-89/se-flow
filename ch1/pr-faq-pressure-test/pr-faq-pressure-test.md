@@ -11,7 +11,7 @@ agent changes it. Nothing is released without you.
 ## Hard questions
 
 - Why not simply read the pull requests? With many agents there are more than one person can read. The list shows decisions, not code.
-- What if I never look? The work goes on, on a branch of its own. Nothing is released. A release asks you once, with the whole list.
+- What if I never look? The work goes on, on a branch of its own or on the main branch, and it keeps the mark "provisional" there. Nothing is released. A release asks you once, with the whole list.
 - Can others see it? Yes, where your repository is public: each issue and each branch is public at once.
 - Why build it at all, and not just ask less with a tool that exists? Asking less is what it does. What we add is that you see what was
   decided meanwhile. If a trial of Kandev shows the same, we should use Kandev.
