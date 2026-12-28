@@ -12,6 +12,7 @@
 //   unblessed(card, yes)             whether the newest yes to an output leaves its design out
 //   message(card, body)              the message of its commit on the shared branch, with its decisions
 //   read(message), chapter(body, r)  the same decisions from messages, and the body with the chapters that show them
+//   pieces(commits)                  what stands on the shared branch, for the person to look through: one piece for each issue or ID, the newest first
 //   mark(first), firstOf(comments)   the issues that must go into the base before this one, in the newest comment that says so
 'use strict';
 const answers = require('./answers.js');
@@ -86,6 +87,35 @@ function read(text) {
   };
 }
 
+// The words of the commits on the shared branch (src/node/shared.js says what each one is).
+const WORDS = { JOINED: /^Provisional (?:(\S+) )?#(\d+)/, OUT: /^Take out (?:\S+ )?#(\d+)/, IN: /^Take in (?:\S+ )?#(\d+)/ };
+
+// A piece of work that somebody merged by hand: its ID may stand without an issue, and what it is may follow in plain words.
+const PIECE = /^Provisional (?=\S*\d)([\w.#-]+)(?: #(\d+))?(?:: (.+))?$/m;
+const START = /^Provisional list starts (?:here|after ([0-9a-f]{7,40}))\s*$/m;
+
+// The first-parent line of the shared branch, the newest commit first: [{ sha, message }]. It ends where the newest line START says so, and with none at
+// the first commit that is no word of this branch. A piece is of an issue, or of an ID alone (`number` 0). A decision that a later commit of it takes again stands once.
+// Whether the line goes on below `commits`: { more, pieces }.
+function pieces(commits) {
+  const mark = commits.findIndex((c) => START.test(c.message)), after = mark < 0 ? '' : START.exec(commits[mark].message)[1];
+  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.JOINED].some((re) => re.test(c.message.split('\n')[0]));
+  // Commits without a word for it may stand on top of the pieces, as a page about them does.
+  const first = commits.findIndex(ours);
+  const end = mark < 0 ? (first < 0 ? -1 : commits.findIndex((c, i) => i > first && !ours(c))) : after ? commits.findIndex((c) => c.sha.startsWith(after)) : mark + 1;
+  const all = new Map();
+  for (const { sha, message } of commits.slice(0, end < 0 ? commits.length : end).reverse()) {
+    const head = message.split('\n')[0], out = WORDS.OUT.exec(head) || WORDS.IN.exec(head), m = PIECE.exec(head);
+    if (out) all.delete(Number(out[1]));
+    if (!m || out) continue;
+    const alone = /^#(\d+)$/.exec(m[1]), number = Number(m[2] || (alone || [])[1] || 0), id = alone ? '' : m[1], key = number || id;
+    const was = all.get(key) || { decisions: [] }, { sees, decisions } = read(message);
+    all.delete(key);
+    all.set(key, { number, id: id || was.id || '', sha, what: m[3] || was.what || '', sees: sees || was.sees || '', decisions: was.decisions.filter((d) => !decisions.some((x) => x.choice === d.choice)).concat(decisions) });
+  }
+  return { more: end < 0, pieces: [...all.values()].reverse() };
+}
+
 // The body of an issue that was built outside this tool, with the chapters that its hand-in would have brought: what its commits say, and
 // where they say nothing, just that. What stands there already stays: of a chapter that somebody wrote, only the decisions change. A newer
 // one for the same open point takes the place of the older, and one that the person sent back (`refused`: their IDs) goes.
@@ -153,4 +183,4 @@ const mark = (first) => `\n\n<!-- ${MARK} ${JSON.stringify(first)} --` + '>';
 const FIRST = new RegExp(`<!-- ${MARK} (\\[[\\d,]*\\]) --` + '>');
 const firstOf = (comments) => (comments || []).filter(answers.trusted).map((c) => FIRST.exec(c.body || '')).filter(Boolean).map((m) => JSON.parse(m[1])).pop() || [];
 
-module.exports = { NOT_SAID, off, onto, gaps, says, TELL, is, unblessed, message, read, chapter, mark, firstOf };
+module.exports = { NOT_SAID, WORDS, pieces, off, onto, gaps, says, TELL, is, unblessed, message, read, chapter, mark, firstOf };

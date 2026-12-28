@@ -15,10 +15,8 @@
 // `repo` is the git of src/node/repository.js. Nothing here asks GitHub about an issue: src/node/provisional.js does.
 'use strict';
 const { between, uncovered } = require('./covered.js');
+const { JOINED, OUT, IN } = require('../provisional.js').WORDS;
 
-const JOINED = /^Provisional (?:(\S+) )?#(\d+)/;
-const OUT = /^Take out (?:\S+ )?#(\d+)/;
-const IN = /^Take in (?:\S+ )?#(\d+)/;
 const NAMED = /^Name (?:(\S+) )?#(\d+): ([0-9a-f]{40})/;
 // In a commit with the work of an issue, here and in the base: the commit of its branch that the work is from.
 const WORK = 'Provisional-Work';

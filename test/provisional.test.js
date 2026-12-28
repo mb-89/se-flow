@@ -311,3 +311,18 @@ test('R3.b, R5.y: the setting lets a session build a design that waits, never a 
   const o = pull.order(Object.assign({ role: 'agent' }, plans([mk(1, ['se:wait-input']), mk(9, []), ...more], on)));
   assert.deepStrictEqual(o.order.map((x) => x.card.number), [1]);
 });
+
+test('R5.ah: what stands on the shared branch is one piece for each issue or ID, with the decisions of all its commits; what went out is none', () => {
+  const at = (n) => String.fromCharCode(97 + n).repeat(40), say = (id, choice, sees = 'a list') => `Provisional ${id}\n\nWhat the person sees: ${sees}.\n\nProvisional decisions:\n- ${choice}; instead of B; why: C.\n`;
+  const line = (...said) => said.map((message, i) => ({ sha: at(i), message })).reverse(), names = (r) => r.pieces.map((p) => p.number || p.id);
+  const got = provisional.pieces(line('Work of before', say('A1 #1: the word is short', 'one'), say('A2 #2', 'two'), say('A1 #1', 'more', 'a table'), say('A3 #3', 'three'), 'Take out A3 #3: it was sent back', 'Provisional #4', 'Provisional GUARD1: a warning', 'Take in main'));
+  assert.deepStrictEqual(got.pieces.map((p) => [p.number, p.id, p.sha[0], p.what, p.sees, p.decisions.map((d) => d.choice)]), [[0, 'GUARD1', 'h', 'a warning', '', []], [4, '', 'g', '', '', []], [1, 'A1', 'd', 'the word is short', 'a table', ['one', 'more']], [2, 'A2', 'c', '', 'a list', ['two']]]);
+  assert.strictEqual(got.more, false);
+  assert.strictEqual(provisional.pieces(line(say('A1 #1', 'one'), say('A1 #1', 'one'))).pieces[0].decisions.length, 1, 'a decision stands once');
+  // Where the list ends: at the first commit without a word for it, or where the newest line says so.
+  const old = 'Provisional A9 #9';
+  assert.deepStrictEqual([names(provisional.pieces(line(old, 'A repair', 'Provisional A1 #1', 'A page about it'))), names(provisional.pieces(line(old, 'Provisional A1 #1\n\nProvisional list starts here', 'A repair', 'Provisional A2 #2'))),
+    names(provisional.pieces(line(old, 'Provisional A1 #1', 'A repair', 'Provisional A2 #2', `A page\n\nProvisional list starts after ${at(0).slice(0, 9)}`)))], [[1], [2, 1], [2, 1]]);
+  assert.deepStrictEqual(['Provisional A1 #1', 'Nothing of it'].map((x) => provisional.pieces(line(x)).more), [true, true], 'the line goes on below');
+  assert.deepStrictEqual(names(provisional.pieces(line('x', 'Provisional: the words of a page', 'Provisional list of all'))), [], 'words alone are no piece');
+});

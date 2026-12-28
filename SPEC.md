@@ -499,6 +499,19 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
 - ag. What an agent can do never waits for the person. A hand-in whose check or open point waits for a session of an
   agent is refused. The worker asks the integrator, which starts the session, and the result comes into the same
   hand-in. Where the integrator could not either, its words stand there, and the person hears it. (UC3, UC4, UC6)
+- ah. The page shows what stands on the shared branch of provisional work as a list, "Done without you", and asks nothing for it.
+  - It reads the branch `provisional/all`, where people join work by hand, else `provisional_branch`, and says which. It
+    follows the first parents: a commit `Provisional <ID> #<issue>: <what it is>` is a row, also with no issue, and what a
+    merge brings is none. The list ends at the newest line `Provisional list starts after <commit>` (or `starts here`), and
+    with no such line at the first commit that is none of the branch's own.
+  - It needs no label, no setting and no hand-in, so it also shows the work of a project whose own tool is older. A row is one
+    short sentence. Opened, it has what the person sees, and each decision with the other option and the reason.
+  - Each decision stays as it is while the person says nothing. That is no yes: nothing goes into the base by it.
+  - "I don't like this" takes their words. They go to the issue as their own comment, which names the decision and the
+    commit. It is no answer of the flow: no label moves, and no yes goes. For work with no issue their first word makes one.
+    What an agent answers there stands below it.
+  - Such an issue stands in no other list of the page, and in no number of what waits for the person. When its work leaves
+    the branch, it is back where its state puts it. (UC5)
 
 **R6 The loop.** The tool shall tell the agents how to run the loop:
 - a. Each repository with work has one integrator (`integrators_per_repo`). It keeps up to `max_workers` worker

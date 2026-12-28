@@ -322,6 +322,13 @@ function createFake(opts = {}) {
     }
     const inGit = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/(\w+)$/.exec(u.pathname);
     if (inGit && req.method === 'GET' && fake.git) return sendRaw(req, res, rec, fake.git.text(inGit[1]).toString('utf8'));
+    // A shared branch of provisional work: fake.shared = { name, commits: [{ sha, message, parents }] }, the newest first, in the first repository.
+    const ref = /\/git\/ref\/heads\/(.+)$/.exec(u.pathname), line = /\/commits$/.test(u.pathname) && u.searchParams.get('sha');
+    if (ref || line) {
+      const s = fake.shared, from = s && line ? s.commits.findIndex((c) => c.sha === line) : 0;
+      if (!s || from < 0 || !u.pathname.startsWith('/repos/' + home + '/') || (ref && decodeURIComponent(ref[1]) !== s.name)) return send(res, rec, 404, { message: 'Not Found' });
+      return sendGet(req, res, rec, ref ? { object: { sha: s.commits[0].sha } } : s.commits.slice(from, from + Number(u.searchParams.get('per_page'))).map((c) => ({ sha: c.sha, commit: { message: c.message }, parents: c.parents.map((sha) => ({ sha })) })));
+    }
     const m = /^\/repos\/([^/]+)\/([^/]+)\/issues(?:\/(\d+)(?:\/(comments|labels|events|dependencies)(?:\/([^/]+))?)?)?$/.exec(u.pathname);
     if (!m) return send(res, rec, 404, { message: 'Not Found' });
     // GitHub's names are case-blind (fake.caseBlind); its answers have its own case.
@@ -333,6 +340,10 @@ function createFake(opts = {}) {
     const iss = n != null ? store.get(n) : null;
     if (n != null && !iss) return send(res, rec, 404, { message: 'Not Found' });
 
+    if (n == null && req.method === 'POST') {
+      const b = await readBody(req), made = Math.max(0, ...store.keys()) + 1;
+      return send(res, rec, 201, issueJson(fake.add({ number: made, title: b.title, body: b.body, labels: b.labels || [], repo: rkey }), html));
+    }
     if (n == null && req.method === 'GET') {
       const q = u.searchParams;
       const want = (q.get('labels') || '').split(',').filter(Boolean);

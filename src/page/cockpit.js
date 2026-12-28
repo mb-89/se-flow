@@ -27,6 +27,7 @@ const PLAN = require('../plan.js');
 const { front, chapter: chapterOf } = require('../body.js');
 const OUTBOX = require('./outbox.js');
 const { takeBack } = require('./take-back.js');
+const { pieces } = require('./pieces.js');
 const sha256 = require('../sha256.js');
 const SETTINGS = require('../settings.js');
 const { reworkPhase } = require('../engine.js');
@@ -50,7 +51,7 @@ const N = require('../statistics.js');
 
 function startCockpit() {
   // ---------- Settings and storage ----------
-  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', planDone: 'se-flow.plan-done', runs: 'se-flow.runs' };
+  const KEY = { tokens: 'se-flow.tokens', tokenFor: 'se-flow.token-for', token: 'se-flow.token', noTokens: 'se-flow.tokens-forgotten', repos: 'se-flow.repos', removed: 'se-flow.repos-removed', setup: 'se-flow.setup', pieces: 'se-flow.pieces', piecesSeen: 'se-flow.pieces-seen', piecesMade: 'se-flow.pieces-made', oldRepo: 'se-flow.repo', iter: 'se-flow.iter', interval: 'se-flow.interval', outbox: 'se-flow.outbox', typed: 'se-flow.typed', list: 'se-flow.list', calls: 'se-flow.calls', planDone: 'se-flow.plan-done', runs: 'se-flow.runs' };
   // The page keeps its own store. Only the token of SE's cockpit is taken over, so nobody is asked for it again. It is
   // the one other name that a cockpit ever kept a token under, and the pages of one origin share the storage.
   const OLD_TOKEN = 'se-cockpit.token';
@@ -188,6 +189,10 @@ function startCockpit() {
       { key: 'changed', label: 'Last change', em: 11, value: (i) => i.updated_at, text: (i) => new Date(i.updated_at).toLocaleString() },
     ] });
   // The rows of the cards that wait for the person, under whatever header.
+  const PIECES = pieces({ el, gh, repoPath, repos, load: () => loadJson(KEY.pieces, {}), store: (it) => store(KEY.pieces, JSON.stringify(it)), seen: () => loadJson(KEY.piecesSeen, []), see: (l) => store(KEY.piecesSeen, JSON.stringify(l)),
+    made: () => loadJson(KEY.piecesMade, {}), make: (it) => store(KEY.piecesMade, JSON.stringify(it)), title: (repo, n) => (issues.get(keyOf(repo, n)) || {}).title, changed: pieceCame, walk: () => openView('queues'), writable: () => writeBlock(), wrote: () => lookNow() });
+  $('#q-list').prepend(PIECES.root);
+  $('#swipe').prepend(PIECES.link);
   const waitingRows = () => [...$('#queues').querySelectorAll('details.item[data-in-queue="waiting"]')];
   const listUnread = el('p', { class: 'meta unread' });
   $('#queues').append(listUnread);
@@ -340,7 +345,8 @@ function startCockpit() {
   // The header an item stands under; `part` tells its rows apart. The item checks are the shared ones
   // (src/template/checks.js), as `check` runs them.
   function classify(i) {
-    if (i.state === 'closed') return { q: 'done' };
+    // What is done on the provisional branch stands in a list of its own, and asks nothing (SPEC R5.ah).
+    if (i.state === 'closed' || PIECES.has(i._repo, i.number)) return { q: 'done' };
     const s = stateOf(i);
     const st = s.length === 1 ? s[0] : null;
     // A blessed design output is done: not checked and never shown, by the integrator (DEC-U76) or by the person (CP1.4).
@@ -621,6 +627,7 @@ function startCockpit() {
       const u = gh('/user').then((r) => { me = r.data.login; connected(); const block = writeBlock(); if (block) setBanner(block, 'login'); });
       await Promise.all([u, ...list.map((repo) => probe(repo))]);
       const ok = list.filter((repo) => !rs(repo).error);
+      for (const repo of ok) readPieces(repo);
       const each = async (state, labels) => Promise.all(ok.map(async (repo) => {
         try { await Promise.all((labels || [null]).map((l) => readList(repo, state, l))); } catch (e) { if (!repoError(e)) throw e; rs(repo).error = repoErrorText(e); rs(repo).conn = 'error'; }
       }));
@@ -656,6 +663,7 @@ function startCockpit() {
           if (!st.read) { await readRepo(repo); changed = true; continue; }
           if (await readChanges(repo)) { last = 200; changed = true; }
           if (listDue(st) && await openList(repo)) { last = 200; changed = true; }
+          readPieces(repo);
           if (st.error || st.conn !== 'ok') { st.error = null; st.conn = 'ok'; changed = true; }
         } catch (e) {
           if (!repoError(e)) throw e;
@@ -921,6 +929,7 @@ function startCockpit() {
     drawWhere();
     // "Ready": the full read of this start is drawn. While it runs, the queues fill item by item.
     if (!loading && !partial) document.body.dataset.ready = '1';
+    PIECES.draw();
     drawSwipe();
     drawDone();
     info();
@@ -1098,6 +1107,7 @@ function startCockpit() {
   }
   function planState(i) {
     if (i.state === 'closed') return ['done', 'done'];
+    if (PIECES.has(i._repo, i.number)) return ['working', 'done without you'];
     const s = stateOf(i);
     if (s.length > 1) return ['problem', 'two state labels'];
     const st = s[0] || null;
@@ -1139,7 +1149,7 @@ function startCockpit() {
     const whole = settled && [...issues.values()].every((i) => links.knows(i._key));
     const stops = [...shown, ...miles].map((i) => {
       const mile = !issues.has(i._key);
-      const phase = phaseOf(cardOf(i), labelsOf(i).includes(PROVISIONAL)), you = turn.get(i._key) || 0, [cat, word] = planState(i), n = i.issue_dependencies_summary || {};
+      const phase = phaseOf(cardOf(i), labelsOf(i).includes(PROVISIONAL) || PIECES.has(i._repo, i.number)), you = turn.get(i._key) || 0, [cat, word] = planState(i), n = i.issue_dependencies_summary || {};
       const blockers = openOf(i), at = mile ? '' : you ? { built: 'result waits for you', design: 'design waits for you' }[phase] || 'waits for you' : (placed.get(i._key) || { c: {} }).c.q === 'problem' ? 'problem' : cat === 'blocked' && blockers.length ? '' : word;
       return { ...named(i._repo, i), mile, phase, you, blockers, known: mile || links.knows(i._key), waits: n.blocked_by || 0, total: n.total_blocked_by || 0, goal: labelsOf(i).includes(MILESTONE) || front(i.body).fields.kind === 'milestone',
         level: Math.min(99, plan.depth(i._key)), held: plan.behind(i._key).length, sure: mile ? whole : flowOf(i).dep != null, word: [phase === 'provisional' && phase, at, labelsOf(i).includes(PARKED) && 'parked'].filter(Boolean).join(' \u00b7 ') };
@@ -2160,6 +2170,7 @@ function startCockpit() {
   }
   async function readCalibration(repo) {
     await readTrace(repo);
+    readPieces(repo);
     const old = calFiles.get(repo);
     try {
       const f = await readFile(repo, CALIBRATION, old);
@@ -2170,6 +2181,17 @@ function startCockpit() {
       calFiles.delete(repo);
     }
     calibrate();
+  }
+  // A card of MVP that is such a piece asks nothing any more: the next one comes, unless words stand on it.
+  function pieceCame() {
+    const i = issues.get(swTop);
+    if (i && PIECES.has(i._repo, i.number) && !swEl.text.value.trim()) swGo(null);
+    renderSoon();
+  }
+  // The provisional branch holds up nothing: the list comes when it is read, and what the device kept of it stands until then.
+  function readPieces(repo) {
+    // The start does not wait for the settings: most repositories name no branch of their own.
+    PIECES.read(repo, (traces.get(repo) || {}).values || SETTINGS.defaults()).catch((e) => { if (rateLimited(e)) handleError(e); });
   }
   function calibrate() {
     const seen = new Map();
@@ -3151,6 +3173,7 @@ function startCockpit() {
       const labels = labelsOf(i), st = stateOf(i);
       if (N.inBacklog(labels)) out.backlog += 1;
       if (!N.inPlan(labels) || st.length > 1) continue;
+      if (PIECES.has(repo, i.number)) continue;
       if (PERSONS.includes(st[0])) out.waits += 1;
       else if ((!st.length || ANSWERED[st[0]]) && !((i.issue_dependencies_summary || {}).blocked_by > 0) && !labels.includes(WITH_PERSON)) out.ready += 1;
     }

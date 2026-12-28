@@ -18,13 +18,13 @@ header .version { font: var(--text-sm) var(--font-ui); font-variant-numeric: tab
 #tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
 
 /* What you can press: one shape, a foot, and four states. */
-.buttons button, dialog button, #where > summary, #menu > summary, .where-body button, #statistics button,
+.buttons button, .piece-body button, #to-pieces, dialog button, #where > summary, #menu > summary, .where-body button, #statistics button,
 .rd-head button, .rd-more :is(button, a), .bubble .bubble-close, button.dictate {
   background: var(--surface); color: var(--fg); border: var(--hair) solid var(--edge); border-radius: var(--round-control); box-shadow: var(--foot);
   font-weight: var(--strong);
 }
-.buttons button:hover, dialog button:hover, #where > summary:hover, #menu > summary:hover, .where-body button:hover, #statistics button:hover, .rd-head button:hover, .rd-more button:hover, .rd-more a:hover, .bubble .bubble-close:hover, button.dictate:not([aria-pressed="true"]):hover { background: var(--hover); border-color: var(--field); }
-.buttons button:active, dialog button:active, #where > summary:active, #menu > summary:active, .where-body button:active, #statistics button:active, .rd-head button:active, .rd-more button:active, .rd-more a:active, .bubble .bubble-close:active, button.dictate:active { box-shadow: none; translate: 0 var(--hair); }
+.buttons button:hover, .piece-body button:hover, #to-pieces:hover, dialog button:hover, #where > summary:hover, #menu > summary:hover, .where-body button:hover, #statistics button:hover, .rd-head button:hover, .rd-more button:hover, .rd-more a:hover, .bubble .bubble-close:hover, button.dictate:not([aria-pressed="true"]):hover { background: var(--hover); border-color: var(--field); }
+.buttons button:active, .piece-body button:active, #to-pieces:active, dialog button:active, #where > summary:active, #menu > summary:active, .where-body button:active, #statistics button:active, .rd-head button:active, .rd-more button:active, .rd-more a:active, .bubble .bubble-close:active, button.dictate:active { box-shadow: none; translate: 0 var(--hair); }
 #menu > summary { min-height: var(--space-6); padding-inline: var(--space-3); display: flex; align-items: center; }
 :is(#where, #menu)[open] > summary { background: var(--hover); box-shadow: none; }
 button.dictate { border-radius: 50%; color: var(--muted); }
