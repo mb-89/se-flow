@@ -506,6 +506,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     with no such line at the first commit that is none of the branch's own.
   - It needs no label, no setting and no hand-in, so it also shows the work of a project whose own tool is older. A row is one
     short sentence. Opened, it has what the person sees, and each decision with the other option and the reason.
+  - The newest stands on top. A piece that they opened goes into the fold "Looked at" once they close it, and comes back when a
+    later commit changes it. A line `Theme <name>: <ID>, <ID>` in any commit of the branch puts pieces into one fold.
   - Each decision stays as it is while the person says nothing. That is no yes: nothing goes into the base by it.
   - "I don't like this" takes their words. They go to the issue as their own comment, which names the decision and the
     commit. It is no answer of the flow: no label moves, and no yes goes. For work with no issue their first word makes one.

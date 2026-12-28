@@ -324,5 +324,7 @@ test('R5.ah: what stands on the shared branch is one piece for each issue or ID,
   assert.deepStrictEqual([names(provisional.pieces(line(old, 'A repair', 'Provisional A1 #1', 'A page about it'))), names(provisional.pieces(line(old, 'Provisional A1 #1\n\nProvisional list starts here', 'A repair', 'Provisional A2 #2'))),
     names(provisional.pieces(line(old, 'Provisional A1 #1', 'A repair', 'Provisional A2 #2', `A page\n\nProvisional list starts after ${at(0).slice(0, 9)}`)))], [[1], [2, 1], [2, 1]]);
   assert.deepStrictEqual(['Provisional A1 #1', 'Nothing of it'].map((x) => provisional.pieces(line(x)).more), [true, true], 'the line goes on below');
+  const themes = provisional.pieces(line('x', 'Provisional A1 #1\n\nTheme Old: A1', 'Provisional A2 #2', 'Provisional #3', 'A page\n\nTheme Safe things: A1, #3.\nTheme Rest: A9')).pieces;
+  assert.deepStrictEqual(themes.map((p) => [p.number, p.theme]), [[3, 'Safe things'], [2, ''], [1, 'Safe things']], 'the newest word on a piece holds');
   assert.deepStrictEqual(names(provisional.pieces(line('x', 'Provisional: the words of a page', 'Provisional list of all'))), [], 'words alone are no piece');
 });

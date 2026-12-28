@@ -55,7 +55,7 @@ function pieces(o) {
     const text = el('textarea', { class: 'answer-text', rows: '3', 'aria-label': 'What you do not like', placeholder: 'What is wrong, or what you want instead' });
     const send = el('button', { type: 'button', 'data-send': '1', text: 'Send' });
     const area = el('div', { class: 'dislike', hidden: '' }, text, issueOf(p) ? null : el('p', { class: 'meta', text: 'It has no issue yet. Your first word makes one.' }), send);
-    const open = el('button', { type: 'button', 'data-dislike': '1', 'aria-expanded': 'false', text: d ? 'I don\'t like this' : 'Something else is wrong' });
+    const open = el('button', { type: 'button', 'data-dislike': '1', 'aria-expanded': 'false', text: d || !p.decisions.length ? 'I don\'t like this' : 'Something else is wrong' });
     open.addEventListener('click', () => { area.hidden = !area.hidden; open.setAttribute('aria-expanded', String(!area.hidden)); if (!area.hidden) text.focus(); });
     send.addEventListener('click', async () => {
       const words = text.value.trim();
@@ -103,9 +103,11 @@ function pieces(o) {
     const said = (l) => { for (const x of l) chat.append(el('p', { class: x.mine ? 'mine' : 'theirs' }, el('b', { text: x.mine ? 'You: ' : 'An agent: ' }), x.text)); };
     const next = el('button', { type: 'button', 'data-next': '1', text: 'Next' });
     next.addEventListener('click', () => {
-      const all = [...root.querySelectorAll('.piece')], to = all[all.indexOf(d) + 1];
+      const all = [...root.querySelectorAll('.piece')], to = all.slice(all.indexOf(d) + 1).concat(all).find((x) => x !== d && !x.closest('.looked') && !x.classList.contains('seen'));
       d.open = false;
-      if (to) { to.open = true; to.scrollIntoView(); to.querySelector('summary').focus(); } else { root.scrollIntoView(); root.querySelector('summary').focus(); }
+      if (!to) { root.scrollIntoView(); root.querySelector('summary').focus(); return; }
+      if (to.parentNode !== root) to.parentNode.open = true;
+      to.open = true; to.scrollIntoView(); to.querySelector('summary').focus();
     });
     d.append(el('div', { class: 'piece-body' },
       el('p', { class: 'sees', text: p.sees ? plain(p.sees) : 'Its commit does not say what you will see.' }),
@@ -121,35 +123,53 @@ function pieces(o) {
     const n = p.decisions.length;
     const d = el('details', { class: 'piece', 'data-piece': keyOf(p), 'data-sha': p.sha }, el('summary', {}, el('span', { class: 'name', text: short(p) }), el('span', { class: 'meta', text: n ? `${n} decision${n === 1 ? '' : 's'}` : 'no decision' })));
     d.addEventListener('toggle', () => {
-      if (!d.open) return;
-      if (!d.querySelector('.piece-body')) fill(d, p);
-      if (!o.seen().includes(p.sha)) { o.see([...new Set([...o.seen(), p.sha])].filter((x) => list().some((q) => q.sha === x))); draw(); }
+      if (d.open && !d.querySelector('.piece-body')) fill(d, p);
+      if (d.open && !o.seen().includes(p.sha)) o.see([...new Set([...o.seen(), p.sha])].filter((x) => list().some((q) => q.sha === x)));
+      draw();
     });
     return d;
   }
   const headText = el('span', { class: 'name' });
   const headSays = el('p', { class: 'meta' });
   root.append(el('summary', {}, headText), headSays);
+  // A fold in the list: a theme, or what they have looked at.
+  const folds = new Map();
+  function fold(name, cls) {
+    if (!folds.has(cls + name)) folds.set(cls + name, el('details', { class: cls }, el('summary', {}, el('span', { class: 'name' }))));
+    return folds.get(cls + name);
+  }
   // A row that did not change stays as it is, with the words in it.
   function draw() {
     const all = list(), seen = o.seen(), fresh = all.filter((p) => !seen.includes(p.sha)).length, keys = new Set();
     root.hidden = !all.length;
-    link.hidden = !all.length;
-    headText.textContent = `Done without you (${all.length}${fresh && fresh < all.length ? `, ${fresh} not looked at` : ''})`;
+    link.hidden = !fresh;
+    headText.textContent = `Done without you (${fresh ? `${fresh} new` : 'all looked at'})`;
     headSays.textContent = `Provisional: the agents did this and go on with it. Nothing here waits for you. From the branch ${[...new Set(all.map((p) => p.branch))].join(' and ')}.`;
-    link.textContent = `${all.length} done without you: look through`;
-    let last = null;
+    link.textContent = `${fresh} done without you: look through`;
+    // The pieces of no theme first, then the themes, the one with the newest piece on top; what they have looked at goes out of sight, at the end.
+    const looked = fold('', 'looked'), places = new Map([[root, []]]);
     for (const p of all) {
-      const k = keyOf(p), sig = `${p.sha} ${o.title(p.repo, p.number)}`;
-      const typed = rows.has(k) && [...rows.get(k).d.querySelectorAll('textarea')].some((t) => t.value.trim());
-      if (!rows.has(k) || (rows.get(k).sig !== sig && !typed)) { const d = row(p), old = rows.get(k); if (old) { old.d.replaceWith(d); if (old.d.open) d.open = true; } rows.set(k, { d, sig }); }
-      const { d } = rows.get(k);
-      d.classList.toggle('seen', seen.includes(p.sha));
+      const k = keyOf(p), sig = `${p.sha} ${short(p)}`, had = rows.get(k), typed = !!had && [...had.d.querySelectorAll('textarea')].some((t) => t.value.trim());
+      if (!had || (had.sig !== sig && !typed)) {
+        const d = row(p);
+        if (had) { had.d.remove(); if (had.d.open) d.open = true; }
+        rows.set(k, { d, sig });
+      }
+      const { d } = rows.get(k), known = seen.includes(p.sha);
       keys.add(k);
-      if (last ? last.nextElementSibling !== d : d.parentNode !== root) { if (last) last.after(d); else root.append(d); }
-      last = d;
+      d.classList.toggle('seen', known);
+      // One that is open stays where it is until they close it, and one with words that are not sent stays in sight.
+      const to = (d.open || typed) && d.parentNode ? d.parentNode : known ? looked : p.theme ? fold(p.theme, 'theme') : root;
+      places.set(to, (places.get(to) || []).concat(d));
     }
     for (const [k, { d }] of rows) if (!keys.has(k)) { d.remove(); rows.delete(k); }
+    const old = places.get(looked);
+    places.delete(looked);
+    if (old) places.set(looked, old);
+    const put = (box, kids) => { let last = null; for (const d of kids) { const next = last ? last.nextElementSibling : [...box.children].find((x) => x.localName === 'details'); if (next !== d) { if (last) last.after(d); else box.insertBefore(d, next || null); } last = d; } };
+    for (const [box, kids] of places) if (box !== root) { put(box, kids); box.querySelector('.name').textContent = box === looked ? `Looked at (${kids.length})` : `${[...folds].find(([, x]) => x === box)[0].slice(5)} (${kids.length})`; }
+    for (const box of folds.values()) if (!places.has(box)) box.remove();
+    put(root, [...places.get(root), ...[...places.keys()].filter((x) => x !== root)]);
   }
   return { root, link, read, has, draw };
 }

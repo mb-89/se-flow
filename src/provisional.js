@@ -92,6 +92,8 @@ const WORDS = { JOINED: /^Provisional (?:(\S+) )?#(\d+)/, OUT: /^Take out (?:\S+
 
 // A piece of work that somebody merged by hand: its ID may stand without an issue, and what it is may follow in plain words.
 const PIECE = /^Provisional (?=\S*\d)([\w.#-]+)(?: #(\d+))?(?:: (.+))?$/m;
+// Pieces of one theme, by ID or issue: "Theme Safety: VC2.9, GUARD1, #12". It may stand in any commit of the line, and the newest word on a piece holds.
+const THEME = /^Theme ([^:\n]+): (.+)$/gm;
 const START = /^Provisional list starts (?:here|after ([0-9a-f]{7,40}))\s*$/m;
 
 // The first-parent line of the shared branch, the newest commit first: [{ sha, message }]. It ends where the newest line START says so, and with none at
@@ -99,12 +101,13 @@ const START = /^Provisional list starts (?:here|after ([0-9a-f]{7,40}))\s*$/m;
 // Whether the line goes on below `commits`: { more, pieces }.
 function pieces(commits) {
   const mark = commits.findIndex((c) => START.test(c.message)), after = mark < 0 ? '' : START.exec(commits[mark].message)[1];
-  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.JOINED].some((re) => re.test(c.message.split('\n')[0]));
+  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.JOINED].some((re) => re.test(c.message.split('\n')[0])) || [...c.message.matchAll(THEME)].length > 0;
   // Commits without a word for it may stand on top of the pieces, as a page about them does.
   const first = commits.findIndex(ours);
   const end = mark < 0 ? (first < 0 ? -1 : commits.findIndex((c, i) => i > first && !ours(c))) : after ? commits.findIndex((c) => c.sha.startsWith(after)) : mark + 1;
-  const all = new Map();
+  const all = new Map(), themes = new Map();
   for (const { sha, message } of commits.slice(0, end < 0 ? commits.length : end).reverse()) {
+    for (const [, name, of] of message.matchAll(THEME)) for (const x of of.split(/[\s,]+/).filter(Boolean)) themes.set(x.replace(/\.$/, ''), name.trim());
     const head = message.split('\n')[0], out = WORDS.OUT.exec(head) || WORDS.IN.exec(head), m = PIECE.exec(head);
     if (out) all.delete(Number(out[1]));
     if (!m || out) continue;
@@ -113,7 +116,8 @@ function pieces(commits) {
     all.delete(key);
     all.set(key, { number, id: id || was.id || '', sha, what: m[3] || was.what || '', sees: sees || was.sees || '', decisions: was.decisions.filter((d) => !decisions.some((x) => x.choice === d.choice)).concat(decisions) });
   }
-  return { more: end < 0, pieces: [...all.values()].reverse() };
+  const theme = (p) => themes.get(p.id) || themes.get(`#${p.number}`) || '';
+  return { more: end < 0, pieces: [...all.values()].reverse().map((p) => ({ ...p, theme: theme(p) })) };
 }
 
 // The body of an issue that was built outside this tool, with the chapters that its hand-in would have brought: what its commits say, and
