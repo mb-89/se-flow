@@ -3,3 +3,5 @@ runme:
   need: node
   prepare: node build.js >/dev/null
   run: node $here/flow.html
+project:
+  name: se-flow
