@@ -205,7 +205,7 @@ const REMEDY = 'Write a card only through se-flow: `node flow.html new <kind> <f
 
 function gateText(problems, did) {
   if (!problems.length) return `${HEAD}: the body passes.`;
-  return [`${HEAD}: the body breaks its template. ${did || ''}`.trimEnd(), '', ...problems.map((p) => `- ${p}`), '', REMEDY].join('\n');
+  return answers.sealed([`${HEAD}: the body breaks its template. ${did || ''}`.trimEnd(), '', ...problems.map((p) => `- ${p}`), '', REMEDY].join('\n'));
 }
 
 const problemsOf = (body, state) => template.gaps(body, state || 'backlog');

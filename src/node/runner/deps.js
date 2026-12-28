@@ -14,6 +14,7 @@
 //      src/node/github-write.js  client({ repo }) -> { request, repo }
 //      src/template/index.js     gaps(body, state, { kind }), due(kind, state), kindOf(body)
 const fs = require('fs');
+const { sealed } = require('../../answers.js');
 const def = require('../../definition.js');
 const claimOwner = require('../../owner.js');
 const { trusted } = require('../../card.js');
@@ -71,7 +72,7 @@ function make({ mods = modules(), request = null, env = process.env, cache = nul
   const act = () => need(mods, 'act', 'src/node/act.js');
   const plans = new WeakMap();
 
-  const comment = (repo, n, text) => door(repo).request('POST', `issues/${n}/comments`, { body: text });
+  const comment = (repo, n, text) => door(repo).request('POST', `issues/${n}/comments`, { body: sealed(text) });
 
   // Settings that cannot be read end the run before it claims a card: the defaults are not what the project asks for.
   const projectValues = () => (mods.project ? mods.project.load().values : {});

@@ -310,6 +310,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     waits for the person.
   - The commit that a yes is for is the one of the hand-in before it, or the one that the bot of GitHub named since. A mark
     of a commit in any other comment counts for nothing, and neither does one in a comment that was changed later, the bot's too.
+  - A comment of the tool repeats words of others: a row, a title, an error, a changed line. No mark comes in with them:
+    each comment goes through one door, which breaks every mark that does not stand where the tool sets its own.
   - What waits all the same: an open point that asks the person, their mark with-person, an earlier send back of
     theirs, and what `by_rule` leaves to them.
   - A reader (the setting `judgement`: `off`, `on`, or paths and groups as in `by_rule`; it starts as `off`, and then

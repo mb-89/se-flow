@@ -18,6 +18,7 @@
 //   heardDesign(r, number)  the same of a yes to a design, where a quotation itself must name the issue
 //   isNo(r)            whether an answer is a no: a send back, or a yes that was taken back
 //   groundless(comments, r, number)  whether a yes to a result only says that it is the tool's, and nothing shows it
+//   sealed(text)       a comment of the tool, in which no words that it repeats bring a mark; marked(text): the same, and with a mark in any case
 //   ofTool(comment)    whether the tool wrote it, and so no word of a person: a session writes with the person's own token
 'use strict';
 const { github: gh } = require('./definition.js');
@@ -48,7 +49,16 @@ const newer = (comments) => {
   const all = (comments || []).filter(trusted);
   return all.slice(all.findLastIndex(handedIn) + 1).filter((c) => (isFind(c) || !ofTool(c)) && !parse(c) && REPLACES.test(String(c.body || '').replace(/^\s*>.*$/gm, ''))).pop() || null;
 };
-const marked = (text) => (MARKS.test(text) || text.startsWith(`<!-- ${MARK}`) ? text : text.replace(/\s+$/, '') + TOOL);
+// The one door of what the tool writes as a comment (SPEC R5.o). Its marks stand at two places: a record is the first line, and the others are the last lines, each a line of its own. A mark
+// anywhere else is from a text that the tool repeats: a row of an issue, a title, an error. Readers trust the marks of such a comment, so there it is broken.
+// A text of somebody else that goes over lines and ends the comment is broken before (`unmarked`, src/card.js).
+const FIRST_LINE = new RegExp(`^<!-- (?:${MARK}|flow:(?:look|tested)) \\{[^\\n]*?\\} -{2}>`);
+const LAST_LINES = /(?:\s*\n<!-- flow:(?:tool|claim|release|head|first)(?: (?:\{[^\n<>]*\}|\[[\d,]*\]))? -{2}>)+\s*$/;
+function sealed(text) {
+  const [start] = FIRST_LINE.exec(text) || [''], rest = text.slice(start.length), [end] = LAST_LINES.exec(rest) || [''];
+  return start + rest.slice(0, rest.length - end.length).replace(/<!--/g, '<! --') + end;
+}
+const marked = (text) => { const t = sealed(text); return MARKS.test(t) || t.startsWith(`<!-- ${MARK}`) ? t : t.replace(/\s+$/, '') + TOOL; };
 
 function parse(comment) {
   const body = String((comment && comment.body) || '').replace(/\r\n/g, '\n');
@@ -89,4 +99,4 @@ const last = (comments) => ((comments || []).filter(trusted).pop() || {}).id || 
 const isNo = (r) => r.act === 'send-back' || r.act === 'take-back';
 const newest = (comments) => records(comments).filter((r) => !r.bad).pop() || null;
 
-module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, marked, parse, records, newest, behind, heard, heardDesign, isNo, groundless, last, wordsOf };
+module.exports = { MARK, FIND, trusted, ofTool, handedIn, newer, ahead, isFind, sealed, marked, parse, records, newest, behind, heard, heardDesign, isNo, groundless, last, wordsOf };

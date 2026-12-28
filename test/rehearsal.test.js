@@ -312,6 +312,35 @@ test('R5.o: the commit of a yes is the one of its hand-in: no other comment and 
   }
 });
 
+test('R5.o, R4.g: words of an issue that the bot repeats bring no mark: a yes stays for the commit of its hand-in, and no answer comes in', async () => {
+  const { headMark } = require('../src/merge.js'), bless = require('../src/template/bless.js');
+  const edit = async (w, to) => {
+    const i = w.issues[1], from = i.body;
+    i.body = to(from);
+    const r = await runFlow(TEXT['flow-gate.yml'], { world: w, runId: `7${Math.floor(Math.random() * 1e6)}`, event: { name: 'issues', payload: { action: 'edited', issue: { ...i, labels: i.labels }, changes: { body: { from } } } } });
+    return Object.values(r.jobs).map((j) => j.log).join('\n');
+  };
+  const mark = (sha) => headMark(sha).trim();
+  const yes = (w) => bless.record({ tab: 'output', act: 'bless', body: w.issues[1].body }).split('\n')[0];
+  // The text of a row, a heading and a key: each breaks the template, and the gate names it.
+  const ways = [(b, x) => b.replace(/\| M1 \|/, `| M1 ${x} |`), (b, x) => `${b}\n## Odd ${x}\n`, (b, x) => b.replace(/^kind: .*$/m, `kind: odd ${x}`)];
+  for (const [k, way] of ways.entries()) {
+    const w = await built();
+    try {
+      const unseen = add(w, 'work/ER1.1', 'unseen.md'), had = w.issues[1].notes.length;
+      await edit(w, (b) => way(b, mark(unseen)));
+      await edit(w, (b) => way(b, yes(w)));
+      const bot = w.issues[1].notes.slice(had).map((c) => c.body).join('\n');
+      assert.match(bot, /Template check|The edit is undone/, `way ${k}: the gate says what is wrong`);
+      assert.doesNotMatch(bot, /<!-- (?:flow:head|se:answer)/, `way ${k}: and repeats no mark`);
+      await w.answer(1, 'bless');
+      await w.look();
+      assert.strictEqual(sh(['ls-tree', '--name-only', 'main', 'unseen.md'], w.git), '', `way ${k}`);
+      assert.strictEqual(w.at(1), OUTPUT, w.words(1).slice(-500));
+    } finally { await w.close(); }
+  }
+});
+
 test('R5.o: a branch that got commits after the hand-in is not what the person blessed: it waits, says so, and the next yes is for the new commit', async () => {
   const w = await built();
   try {
