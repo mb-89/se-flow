@@ -13,3 +13,5 @@ PROVISIONAL. SE of `provisional/all`, commit 0dc1df30a, on 28 December 2026. SE'
 - SF9: A finding that blocks needs a place to go, and no place says "repair now".
 - SF10: "The problem is agreed" can only be true once the person read it. A reviewer has to judge it before.
 - SF11: 1.1 says "Ask the person wherever you would guess". It does not say what to do when nobody answers.
+- SF12: The guidance of the gate offers `person` as the place of an open point. SE refuses it in a review that passes.
+- SF13: The guidance does not say whether a finding with a line `Fix:` needs a row in the open points too.
