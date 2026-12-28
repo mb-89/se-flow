@@ -159,14 +159,14 @@ Nothing blocks. No finding has impact H, and no finding with impact M has diffic
 
 Verdict: passed with fixes, by the reviewer, an agent
 
-Fix: N1, in `ch3/functional-requirements/`, F1 and F28.
-Fix: N2, in `ch3/functional-requirements/`, F46.
-Fix: N3, in `ch3/functional-requirements/`, F48, and in `ch3/gate-prep/`, the row "Look through" of the matrix table.
-Fix: N4, in `ch3/functional-requirements/`, F19 and F20.
-Fix: N5, in `ch3/functional-requirements/`, F9.
-Fix: N6, in `ch3/functional-requirements/`, F21.
-Fix: N7, in `ch3/functional-requirements/`, "Look through": a requirement that "opened" holds on each device and for a release; the assumption into `docs/raid.md`.
-Fix: N8, in `ch3/functional-requirements/`, F20.
-Fix: N9, in `ch3/quality-requirements/`, Q7.
-Fix: N10, in `ch3/functional-requirements/`, "What gate 2 sent here".
-Fix: N11, in `ch3/functional-requirements/`, "Old requirements that change".
+Fix: N1, in `ch3/functional-requirements/`, F1 and F28. Done: F1 and F28 say "in part" and why.
+Fix: N2, in `ch3/functional-requirements/`, F46. Done: F46 says "in part".
+Fix: N3, in `ch3/functional-requirements/`, F48, and in `ch3/gate-prep/`, the row "Look through" of the matrix table. Done: F48 and the row in the preparation say that A4 is not tried.
+Fix: N4, in `ch3/functional-requirements/`, F19 and F20. Done: F19 and F20 say "in part" and what is missing.
+Fix: N5, in `ch3/functional-requirements/`, F9. Done: F9 says what the round reads today.
+Fix: N6, in `ch3/functional-requirements/`, F21. Done: F21 names GraphQL for the numbers.
+Fix: N7, in `ch3/functional-requirements/`, "Look through": a requirement that "opened" holds on each device and for a release; the assumption into `docs/raid.md`. Done: F50, and A15 in `docs/raid.md`.
+Fix: N8, in `ch3/functional-requirements/`, F20. Done: F20 names both branches, as S7 does.
+Fix: N9, in `ch3/quality-requirements/`, Q7. Done: Q7 says it.
+Fix: N10, in `ch3/functional-requirements/`, "What gate 2 sent here". Done: "What gate 2 sent here", OP19.
+Fix: N11, in `ch3/functional-requirements/`, "Old requirements that change". Done: four rows with their letters; the general row went.
