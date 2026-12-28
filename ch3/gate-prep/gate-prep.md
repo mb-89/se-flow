@@ -16,7 +16,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 
 | Use case | Main path | Variations | Failures |
 |---|---|---|---|
-| Look through (UC10) | F25, F1, F39, F2, F40, F3 | one theme F39; opened before F3, F4; on a computer Q3; two weeks F26 | F5, F28 |
+| Look through (UC10) | F25, F1, F49, F39, F2, F40, F3 | one theme F39; opened before F3, F4; on a computer Q3; two weeks F26 | F5, F28 |
 | Dislike (UC11) | F7, F9, F10 | one decision or the whole piece F7; a second word F7, F9 | F8, F41, F11, F29, F32, F30, F31 |
 | Release (UC12) | F12, F14, F13 | nothing provisional F42; all of it out F43 | F14, F33, F35, F34 |
 | Alone (UC13) | F15, F16, F19, F44, F20 | back after a dislike F9; on a provisional piece F6, F11; a step of SE F23 | F17, F45 |
@@ -29,7 +29,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 | Goes on alone (V1) | F13, F15, F25, F31, F35, F42, F44, F45 |
 | Each decision seen (V2) | F2, F6, F12, F16, F18, F27, F33, F36, F38, F47, Q10 |
 | A dislike is enough (V3) | F7, F9, F10, F41, Q9 |
-| Little time (V4) | F1, F3, F28, F37, F39, F40, Q6, Q8 |
+| Little time (V4) | F1, F3, F28, F37, F39, F40, F49, Q6, Q8 |
 | Easy to begin (V5) | F24 |
 | Next piece known (V6) | F15, F19, F20 |
 | Built on for days (K1) | F6, F11 |
@@ -47,7 +47,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 | Row | Requirements |
 |---|---|
 | The older use cases | R1 to R9 in `SPEC.md`: UC9 in R9, UC7 in R7, the others in R2 to R6 and R8 |
-| Look through: use, misuse, upkeep | F1 to F6, F25 to F28, F39, F40; misuse F29; upkeep F48 for A4 |
+| Look through: use, misuse, upkeep | F1 to F6, F25 to F28, F39, F40, F49; misuse F29; upkeep F48 for A4 |
 | Dislike: use, misuse | F7 to F11, F30, F31, F41; misuse F29, F32 |
 | Release: delivery, use, misuse | F12 to F14, F33, F42, F43; use F35; misuse F34 |
 | Alone: build, use, misuse | F15, F16, F19, F44, F45; use F20; misuse F17, F46 |
@@ -64,7 +64,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 - gate-2 OP10: done. The older use cases get no story now, and the requirements say why.
 - gate-2 OP13: done. What waits stands first: S4 and UC10 in chapter 2, and F25.
 - gate-2 OP14: done. A11 to A13 are in `docs/raid.md`, and F17, F18, F29 and F34 rest on them.
-- gate-2 OP15: done. The newest stands on top, and after two weeks the oldest: UC10 and F26.
+- gate-2 OP15: done. The newest stands on top, and after two weeks the oldest: UC10, F49 and F26.
 - gate-2 OP16: done. The integrator starts the reader right after the hand-in: UC14, F47 and F37.
 - gate-2 OP17: done. "Words" in chapter 2 says when the piece waits, and F17 holds it.
 - gate-2 OP18: done. The head of `SPEC.md` points to `ch2/` and `ch3/functional-requirements/`.
@@ -76,7 +76,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 
 ## Pruning
 
-- F1 to F48: each stands in one of the tables above. Without it a path, a value or a risk has nothing.
+- F1 to F49: each stands in one of the tables above. Without it a path, a value or a risk has nothing.
 - Q1 to Q7 stay, for tests hold them and a change could break them. Q8 to Q11 stay as guesses: without them nobody measures whether the new way works.
 - A1 to A14: each has a sign in the register.
 
