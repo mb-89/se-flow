@@ -155,13 +155,13 @@ OP4 keeps its name from the first review. The new points begin at OP19.
 
 The three repairs that blocked are done. The direction is sound and the texts say openly what is not known. What is left are places that contradict each other. Each fix is a few sentences.
 
-Fix: F1, `ch1/scope-and-non-goals/` line 12, `ch1/top-risks/` K4 and K8, `docs/raid.md` R4 and R8: say in one way which pieces a release names, also the ones that were opened and got no word.
-Fix: F14, `ch1/vision/` lines 27 and 28 or `ch1/scope-and-non-goals/` line 14: say which deletions need the person, and whether a branch is one.
-Fix: F15, `ch1/vision/` line 27: say how a public repository fits the outside world.
-Fix: F5, `ch1/delta/` lines 7 and 8 and `ch1/prior-art/` line 30: claim a stop only for the tools where Prior art shows it.
-Fix: F6, `ch1/scope-and-non-goals/`: say for the answers to K1, K3 and K5 whether they are in, later or built.
-Fix: F7, `ch1/top-risks/` and `docs/raid.md`: add the risk that the sentence for a decision is wrong or hides what matters, with a sign and an answer.
-Fix: F9, `ch1/gate-prep/` line 22: name the place where SE's team has the list, or say that nothing shows it.
-Fix: F2, `ch1/pr-faq-pressure-test/` line 14: say that provisional work may also be on the main branch, with its mark.
+Fix: F1, `ch1/scope-and-non-goals/` line 12, `ch1/top-risks/` K4 and K8, `docs/raid.md` R4 and R8: say in one way which pieces a release names, also the ones that were opened and got no word. Done: scope, K4 and K8, and R4 and R8 of the register all say "each provisional piece, opened or not".
+Fix: F14, `ch1/vision/` lines 27 and 28 or `ch1/scope-and-non-goals/` line 14: say which deletions need the person, and whether a branch is one. Done: `ch1/vision/`, the ruling: a deletion that cannot be taken back. The scope says when a branch goes.
+Fix: F15, `ch1/vision/` line 27: say how a public repository fits the outside world. Done: `ch1/vision/`, the ruling: a public repository can be read at once, and that is no release.
+Fix: F5, `ch1/delta/` lines 7 and 8 and `ch1/prior-art/` line 30: claim a stop only for the tools where Prior art shows it. Done: `ch1/delta/` and `ch1/prior-art/` name Kandev and Copilot, and say that the others are not known.
+Fix: F6, `ch1/scope-and-non-goals/`: say for the answers to K1, K3 and K5 whether they are in, later or built. Done: `ch1/scope-and-non-goals/`: K1 is in, K3 and the tests of K5 are built, its line on the page comes later.
+Fix: F7, `ch1/top-risks/` and `docs/raid.md`: add the risk that the sentence for a decision is wrong or hides what matters, with a sign and an answer. Done: K9 in `ch1/top-risks/`, R9 in `docs/raid.md`.
+Fix: F9, `ch1/gate-prep/` line 22: name the place where SE's team has the list, or say that nothing shows it. Done: `ch1/gate-prep/`: a message from session to session, and nothing on GitHub shows it.
+Fix: F2, `ch1/pr-faq-pressure-test/` line 14: say that provisional work may also be on the main branch, with its mark. Done: `ch1/pr-faq-pressure-test/`, the question "What if I never look?".
 
 Verdict: passed with fixes, by the reviewer, an agent
