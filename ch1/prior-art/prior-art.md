@@ -19,8 +19,9 @@ All pages were read on 28 December 2026.
   which 45 % call review the largest bottleneck. CodeRabbit sells reviews, so it has an interest.
 - SE's older tools on GitHub, from which se-flow was taken: a board, a runner and a page. They worked, and were tied to one project.
 
-What breaks our claim: Kandev is close. It has gates, several agents and the phone. We did not try it, and did not look whether its
-work goes on without an answer.
+What could break our claim: Kandev is close. It has gates, several agents and the phone. It ships five workflows
+(<https://github.com/kdlbs/kandev/blob/HEAD/docs/workflow-tips.md>). In those that plan or design, the agent "stops for your review". A
+project can write its own workflow, so it may go on without an answer. We did not try it.
 
 ## Used
 
