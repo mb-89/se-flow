@@ -1,2 +1,17 @@
 flow.html
 node_modules/
+# files SE keeps on this machine only; do not commit them
+.se/bench/
+.se/handover.md
+.se/ids.local
+.se/issues/
+.se/load-ledger
+.se/op.log
+.se/results/
+.se/retros/
+.se/scratch/
+.se/sessions/
+.se/settled/
+.se/size.said.txt
+.se/status.json
+se.local.yaml
