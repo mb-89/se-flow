@@ -128,7 +128,8 @@ function pieces(commits) {
     all.set(key, { number, id: id || was.id || '', sha, what: m[3] || was.what || '', sees: sees || was.sees || '', more: sees ? moreOf(message) : was.more || [], decisions: was.decisions.filter((d) => !decisions.some((x) => x.choice === d.choice)).concat(decisions) });
   }
   const theme = (p) => themes.get(p.id) || themes.get(`#${p.number}`) || '';
-  return { more: end < 0, pieces: [...all.values()].reverse().map((p) => ({ ...p, theme: theme(p) })) };
+  // A line START may stand below a commit without a word, so without one there is always more to read.
+  return { more: mark < 0 || end < 0, pieces: [...all.values()].reverse().map((p) => ({ ...p, theme: theme(p) })) };
 }
 
 // The body of an issue that was built outside this tool, with the chapters that its hand-in would have brought: what its commits say, and

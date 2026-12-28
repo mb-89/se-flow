@@ -332,7 +332,8 @@ test('R5.ah: what stands on the shared branch is one piece for each issue or ID,
   const line = (...said) => said.map((message, i) => ({ sha: at(i), message })).reverse(), names = (r) => r.pieces.map((p) => p.number || p.id);
   const got = provisional.pieces(line('Work of before', say('A1 #1: the word is short', 'one'), say('A2 #2', 'two'), say('A1 #1', 'more', 'a table'), say('A3 #3', 'three'), 'Take out A3 #3: it was sent back', 'Provisional #4', 'Provisional GUARD1: a warning', 'Take in main'));
   assert.deepStrictEqual(got.pieces.map((p) => [p.number, p.id, p.sha[0], p.what, p.sees, p.decisions.map((d) => d.choice)]), [[0, 'GUARD1', 'h', 'a warning', '', []], [4, '', 'g', '', '', []], [1, 'A1', 'd', 'the word is short', 'a table', ['one', 'more']], [2, 'A2', 'c', '', 'a list', ['two']]]);
-  assert.strictEqual(got.more, false);
+  assert.strictEqual(got.more, true, 'a line that says where it begins may stand below');
+  assert.strictEqual(provisional.pieces(line('x', 'Provisional A1 #1\n\nProvisional list starts here', 'A repair')).more, false);
   assert.strictEqual(provisional.pieces(line(say('A1 #1', 'one'), say('A1 #1', 'one'))).pieces[0].decisions.length, 1, 'a decision stands once');
   // What the person sees may be more than one paragraph: all up to the decisions, and no trailer.
   const long = provisional.pieces(line('x', 'Provisional A1 #1\n\nWhat the person sees: Git judges it,\nwhere it happens.\n\nIt brings two repairs:\na text stays.\n\nProvisional decisions:\n- one; instead of B; why: C.\n\nCo-Authored-By: X <x@y>', 'Provisional A2 #2\n\nWhat the person sees: a list.\n\nIt is new.\n\nTheme Lists: A2\nCo-Authored-By: X <x@y>\nClaude-Session: https://x')).pieces;

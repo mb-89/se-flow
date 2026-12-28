@@ -9283,6 +9283,16 @@ test('R5.ah: a word whose reply is lost stands on the issue once, also where it 
   fake.shared = null;
 });
 
+test('R5.ah: the list reads on to the line that says where it begins, also past commits without a word and over more than one read', async (b, fake) => {
+  const sha = (n) => String(n).padStart(40, 'f'), said = { 1: 'Provisional A3 #3: the third', 2: 'The page of the walk', 3: 'Provisional A2 #2: the second', 150: 'Provisional A1 #1: the first\n\nProvisional list starts here', 151: 'Provisional A0 #9: before' };
+  fake.shared = { name: 'provisional/all', commits: Array.from({ length: 160 }, (x, i) => ({ sha: sha(i + 1), message: said[i + 1] || `Work ${i + 1}`, parents: i < 159 ? [sha(i + 2)] : [] })) };
+  const { page } = await open(b, fake, {});
+  await ready(page);
+  await until(async () => /\(3 new\)/.test(await page.textContent('#pieces > summary').catch(() => '')), 5000, 'all three');
+  eq(fake.requests((r) => /\/commits$/.test(r.path)).length, 2, 'and no further');
+  fake.shared = null;
+});
+
 test('R5.ah: sixty pieces stay a short list: themes fold, Next walks through them, and a piece that changed is new again', async (b, fake) => {
   const sha = (n) => String(n).padStart(40, 'd'), many = (from) => Array.from({ length: 60 }, (x, i) => ({ sha: sha(from + i), message: `Provisional AB${60 - i} #${60 - i}: piece ${60 - i}`, parents: [sha(from + i + 1)] }));
   const themes = `Themes of the list\n\nTheme Safety: ${Array.from({ length: 30 }, (x, i) => `AB${i + 1}`).join(', ')}\nTheme Speed: ${Array.from({ length: 29 }, (x, i) => `#${i + 31}`).join(', ')}`;
