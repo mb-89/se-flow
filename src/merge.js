@@ -177,7 +177,9 @@ const MARK = 'flow:head';
 const HEAD_OPEN = `\n\n<!-- ${MARK} {"sha":"`;
 const HEAD_CLOSE = '"} --' + '>';
 const headMark = (sha) => (sha ? HEAD_OPEN + sha + HEAD_CLOSE : '');
-const HEAD = new RegExp(`<!-- ${MARK} \\{"sha":"([0-9a-f]{40})"\\} --` + '>');
+// The tool sets it on a line of its own, and last: what stands before it may be words that it repeats.
+const HEAD = new RegExp(`^<!-- ${MARK} \\{"sha":"([0-9a-f]{40})"\\} -{2}>$`, 'gm');
+const headIn = (t) => [...t.replace(/\r\n/g, '\n').matchAll(HEAD)].pop();
 // The runner's report names the branch and the start of the commit, after the words of the agent.
 const REPORTED = /Branch `[^`\n]+` at `([0-9a-f]{7,40})`/g;
 
@@ -198,7 +200,7 @@ function blessedHead(comments) {
 // The commit the newest hand-in names, the same way.
 function handedHead(comments) {
   const before = (comments || []).filter(saysHead).map((c) => String(c.body || '')).reverse();
-  const marked = before.map((t) => HEAD.exec(t)).find(Boolean);
+  const marked = before.map(headIn).find(Boolean);
   if (marked) return marked[1];
   // A hand-in of an earlier version has no mark.
   const old = before.filter((t) => t.startsWith('Handed in by the runner')).map((t) => [...t.matchAll(REPORTED)].pop()).find(Boolean);

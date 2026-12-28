@@ -76,3 +76,29 @@ test('R5.h: a comment that says that it replaces the text of the issue is found 
   assert.ok(answers.newer([handed, by('**This version** supersedes the one above.'.replace(/\*/g, ''))]));
   for (const all of [[], [find, handed], [handed, by('> This text replaces the design above.\n\nDoes it?')], [handed, by(find.body, { author_association: 'NONE' })], [handed, by('The server replaces the file.')]]) assert.strictEqual(answers.newer(all), null);
 });
+
+test('R5.o: no words that the tool repeats bring a mark into its comment; its own marks stay, and twice through the door is once', () => {
+  const { sealed, marked } = answers, open = '<!-', shut = '-' + '->';
+  const head = `${open}- flow:head {"sha":"${'a'.repeat(40)}"} ${shut}`, tool = `${open}- flow:tool ${shut}`, yes = `${open}- se:answer {"v":1,"tab":"output","act":"bless"} ${shut}`;
+  const bad = (t) => /<!-- (?:se|flow):/.test(t);
+  for (const x of [head, yes, tool, `${open}- flow:claim {"owner":"session:x"} ${shut}`, `${open}- flow:first [1,2] ${shut}`]) {
+    for (const t of [`Template check: row ${x} is missing`, `- a\n${x}\n- b`, `It says ${x}`, `> ${x}`]) {
+      assert.ok(!bad(sealed(t)), t);
+      assert.strictEqual(marked(t), `${sealed(t)}\n\n${tool}`, 'and it is known as the tool\'s all the same');
+    }
+  }
+  const own = [`Handed in (wait-output).\n\n${head}`, `Waits for you: x.\n\n${head}`, `Released: x\n\n${open}- flow:release {"kind":"api-closed"} ${shut}`, `Handed in (wait-output).\n\n${open}- flow:first [3] ${shut}\n\n${head}`, `${yes}\n**Blessed** (design output)\n`];
+  for (const t of own) { assert.strictEqual(sealed(t), t); assert.strictEqual(marked(t), t); }
+  const both = `${yes}\n**Passed by the tool**\n\nIt has ${head}\n\n${tool}`;
+  assert.strictEqual(sealed(both), both.replace(head, head.replace('<!--', '<! --')));
+  assert.strictEqual(sealed(sealed(both)), sealed(both));
+});
+
+test('R5.o: every comment that the tool writes goes through that door', () => {
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..', 'src');
+  const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : /\.js$/.test(e.name) ? [path.join(d, e.name)] : []));
+  const writes = files(root).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [`${path.relative(root, f)}:${i + 1}`, l])).filter(([, l]) => /'(?:POST|PATCH)'/.test(l) && /issues\/(?:\$\{[^}]*\}\/comments|comments\/)/.test(l));
+  assert.ok(writes.length > 8, String(writes.length));
+  const free = writes.filter(([, l]) => !/marked\(|sealed\(/.test(l)).map(([at]) => at);
+  assert.deepStrictEqual(free.filter((at) => !/^node\/act\.js:/.test(at)), [], 'node/act.js writes what gateText made, which is sealed');
+});
