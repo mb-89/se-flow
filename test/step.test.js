@@ -152,6 +152,20 @@ test('R2.e, R3.b: the first four chapters are done with the person, whatever the
   assert.strictEqual(steps.withYou(todo('4.2'), { person_chapters: 0 }), false, 'the project sets how far');
 });
 
+test('R2.e, R3.b: `with_person: false` takes the small issue with the fixes of a gate out of the steps with the person; a gate or a step of a chapter never', async () => {
+  const fixes = todo('fixes of gate-1', 'bless: no\nwith_person: false\n').replace('# fixes of gate-1 Write it', '# fixes-of-gate-1 The listed fixes');
+  const gh = github();
+  await create(gh, fixes);
+  assert.deepStrictEqual(gh.writes()[0].body.labels, ['se:package']);
+  assert.deepStrictEqual([steps.withYou(fixes, defaults), steps.withYou(fixes.replace('with_person: false\n', ''), defaults)], [false, true], 'nothing written means as today');
+  for (const name of ['gate-1', '1.1', '4.10', 'prose-3']) assert.strictEqual(steps.withYou(todo(name, 'bless: no\nwith_person: false\n'), defaults), true, name);
+  assert.deepStrictEqual(queue([mk(4, [], { body: fixes })]).order.map((x) => x.card.number), [4], 'a round gives it out');
+  const done = fixes.replace(/## Work[\s\S]*/, '## Result\n\nOutcome: the fixes are made.\n');
+  const judge = (body) => merge.judge(mk(4, ['se:wait-output'], { body }), { files: [{ file: 'ch1/a.md', text: '+x', whole: 'x' }], visible: 'ch1/', branch: true, settings: defaults });
+  assert.doesNotMatch(judge(done).why, /with-person/);
+  assert.match(judge(done.replace('with_person: false\n', '')).why, /with-person/);
+});
+
 test('R2.e: after links to the open issue of the step it names, also past the first hundred, and a name with no open step is refused', async () => {
   const open = [...Array.from({ length: 100 }, (_, i) => issue(200 + i, [], { body: 'x' })), issue(12, [], { body: todo('5.0') }), issue(13, [], { body: todo('5.10') })];
   const list = (n) => `GET issues?state=open&labels=se%3Apackage&per_page=100&page=${n}`;

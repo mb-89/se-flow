@@ -49,4 +49,4 @@ function checkpoints(log) {
   return out;
 }
 
-module.exports = { checkpoints, KEY, outcome, trailers };
+module.exports = { checkpoints, STEP, KEY, outcome, trailers };

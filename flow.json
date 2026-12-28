@@ -824,7 +824,7 @@
     {
       "id": "person_chapters",
       "value": 4,
-      "does": "The steps of the process up to this chapter are done with the person, in a session, whatever their text says: the first number in the name of a step is its chapter. 0: only the steps that say with_person: true.",
+      "does": "The steps of the process up to this chapter are done with the person, in a session, whatever their text says: the first number in the name of a step is its chapter. 0: only the steps that say with_person: true. The listed fixes of a gate say with_person: false and are none.",
       "new": true
     },
     {

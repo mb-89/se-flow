@@ -100,6 +100,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that is done with the person is given to nobody, also after a send back, and no round starts a session for it: the
   session that they talk to claims it by its number. That is each step that says `with_person: true`, and each one of
   the first chapters (`person_chapters`, 4): there the person is at every step. `waiting` names those that are ready.
+  `with_person: false` takes out the issue with the listed fixes of a gate, for the yes to the gate covers it. It counts
+  for no gate and no step of a chapter: their names are one word, such as `gate-1` or `1.1`.
   A claim by its number looks at the blockers as the queue does, whatever the setting `provisional` says, and names
   those that are not merged. No step goes on over one that is handed in or has its yes only.
   (UC3)
