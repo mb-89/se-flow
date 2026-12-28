@@ -21,7 +21,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
   Sign: the person dislikes something that no piece names as a decision. Answer: a second agent reads each piece for hidden decisions, and
   each such dislike is counted.
 - K8: The stop moves to the release: after weeks of silence all pieces ask at once.
-  Sign: a release has more than ten provisional pieces. Answer: a release asks once for all of them, with the list, and never
+  Sign: a release has more than 30 provisional pieces that nobody opened. Answer: a release asks once for all of them, with the list, and never
   for each.
 - K9: The sentence for a decision is wrong, or hides what matters.
   Sign: the person opens the change and finds something else than the sentence says. Answer: a second agent compares the sentence with the
