@@ -9258,14 +9258,22 @@ test('R5.ah: sixty pieces stay a short list: themes fold, Next walks through the
   const sha = (n) => String(n).padStart(40, 'd'), many = (from) => Array.from({ length: 60 }, (x, i) => ({ sha: sha(from + i), message: `Provisional AB${60 - i} #${60 - i}: piece ${60 - i}`, parents: [sha(from + i + 1)] }));
   const themes = `Themes of the list\n\nTheme Safety: ${Array.from({ length: 30 }, (x, i) => `AB${i + 1}`).join(', ')}\nTheme Speed: ${Array.from({ length: 29 }, (x, i) => `#${i + 31}`).join(', ')}`;
   fake.shared = { name: 'provisional/all', commits: [{ sha: sha(1), message: themes, parents: [sha(100)] }, ...many(100), { sha: sha(160), message: 'Before', parents: [] }] };
+  // The words of a real commit (SE, #3030): one long sentence, a second paragraph, and nine decisions.
+  const real = 'What the person sees: Git itself judges a commit, a merge and a push of an agent, where they happen, so a forbidden one does not slip through in another form, and a harmless line is no longer refused for its words.\n\nIt brings the repairs that this work was built on too: a text that you wrote outlives each writer of SE; a chat setting stays after a restart.\n\nProvisional decisions:\n' + Array.from({ length: 9 }, (x, i) => `- choice ${i}; instead of the other; why: a reason.`).join('\n');
+  fake.shared.commits[1].message = 'Provisional AB60 #60\n\n' + real;
   fake.add({ number: 100, title: 'AB100 It waits', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
   const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
   await ready(page);
   const top = () => page.$$eval('#pieces > details', (l) => l.map((x) => x.querySelector('.name').textContent).join(' | '));
-  await until(async () => (await top()) === 'Piece 60 | Speed (29) | Safety (30)', 5000, 'one without a theme, and two themes');
+  await until(async () => (await top()) .replace(/^Git itself .* its words/, 'Git') === 'Git | Speed (29) | Safety (30)', 5000, 'one without a theme, and two themes');
+  const row = '.piece[data-piece$="#60"] > summary .name', high = await page.$eval(row, (x) => x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight));
+  assert(high <= 3.05, `a closed row has three lines at most, and this has ${high}`);
   eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/themes.png' });
   await page.click('.piece[data-piece$="#60"] > summary');
+  await page.waitForSelector('.piece[data-piece$="#60"] .piece-body');
+  const opened = (await page.innerText('.piece[data-piece$="#60"]')).replace(/\s+/g, ' ');
+  assert(/its words\. It brings the repairs .* after a restart\. Decided for you/.test(opened) && opened.split('Instead of:').length === 10, opened.slice(0, 600));
   await page.click('.piece[data-piece$="#60"] [data-next]');
   await until(async () => (await page.$$eval('.piece[open]', (l) => l.map((x) => x.dataset.piece.split('#')[1]).join())) === '59', 5000, 'Next opens the theme and its newest piece');
   await until(async () => (await top()) === 'Speed (29) | Safety (30) | Looked at (1)', 5000, 'the one that they left is out of sight');

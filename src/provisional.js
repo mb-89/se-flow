@@ -98,6 +98,12 @@ const START = /^Provisional list starts (?:here|after ([0-9a-f]{7,40}))\s*$/m;
 
 // The first-parent line of the shared branch, the newest commit first: [{ sha, message }]. It ends where the newest line START says so, and with none at
 // the first commit that is no word of this branch. A piece is of an issue, or of an ID alone (`number` 0). A decision that a later commit of it takes again stands once.
+// `more`: what the commit says of it after the first paragraph, up to its decisions. A paragraph of trailers, themes or the start is none.
+const NO_WORDS = /^(?:[A-Z][A-Za-z]*(?:-[A-Za-z]+)+: |Theme [^:\n]+: |Provisional list starts )/;
+function moreOf(message) {
+  const at = message.search(/^What the (?:person|owner) sees: /m);
+  return at < 0 ? [] : message.slice(at).split(HEAD)[0].split(/\n\s*\n/).slice(1).map((p) => p.split('\n').filter((l) => !NO_WORDS.test(l)).join(' ').trim()).filter(Boolean);
+}
 // Whether the line goes on below `commits`: { more, pieces }.
 function pieces(commits) {
   const mark = commits.findIndex((c) => START.test(c.message)), after = mark < 0 ? '' : START.exec(commits[mark].message)[1];
@@ -114,7 +120,7 @@ function pieces(commits) {
     const alone = /^#(\d+)$/.exec(m[1]), number = Number(m[2] || (alone || [])[1] || 0), id = alone ? '' : m[1], key = number || id;
     const was = all.get(key) || { decisions: [] }, { sees, decisions } = read(message);
     all.delete(key);
-    all.set(key, { number, id: id || was.id || '', sha, what: m[3] || was.what || '', sees: sees || was.sees || '', decisions: was.decisions.filter((d) => !decisions.some((x) => x.choice === d.choice)).concat(decisions) });
+    all.set(key, { number, id: id || was.id || '', sha, what: m[3] || was.what || '', sees: sees || was.sees || '', more: sees ? moreOf(message) : was.more || [], decisions: was.decisions.filter((d) => !decisions.some((x) => x.choice === d.choice)).concat(decisions) });
   }
   const theme = (p) => themes.get(p.id) || themes.get(`#${p.number}`) || '';
   return { more: end < 0, pieces: [...all.values()].reverse().map((p) => ({ ...p, theme: theme(p) })) };

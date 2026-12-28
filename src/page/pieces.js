@@ -90,7 +90,7 @@ function pieces(o) {
   // A commit marks a word with signs that mean nothing here, and starts its sentences small.
   const plain = (t) => { const x = t.replace(/`/g, '').replace(/^OP\d+: /, ''); return `${x[0].toUpperCase()}${x.slice(1)}.`; };
   // The one short sentence of a row: what it is, else the first sentence of what they see, else the name of its issue.
-  const short = (p) => (p.what ? plain(p.what) : p.sees ? plain(p.sees.split(/\. |; /)[0]) : o.title(p.repo, p.number) || nameOf(p)).replace(/\.$/, '');
+  const short = (p) => (p.what ? plain(p.what) : p.sees ? plain(p.sees.split(/[.;:] /)[0]) : o.title(p.repo, p.number) || nameOf(p)).replace(/\.$/, '');
   const line = (label, text) => el('p', { class: 'meta' }, el('b', { text: `${label} ` }), text);
 
   // The reason, and what follows where they say no.
@@ -111,6 +111,7 @@ function pieces(o) {
     });
     d.append(el('div', { class: 'piece-body' },
       el('p', { class: 'sees', text: p.sees ? plain(p.sees) : 'Its commit does not say what you will see.' }),
+      ...(p.more || []).map((x) => el('p', { text: x.replace(/`/g, '') })),
       el('h4', { text: p.decisions.length ? 'Decided for you. It stays so if you say nothing.' : 'No decision is written down.' }),
       ...p.decisions.map((x) => el('section', { class: 'decision' }, el('p', { class: 'choice', text: plain(x.choice) }),
         x.instead === provisional.NOT_SAID ? null : line('Instead of:', plain(x.instead)), ...why(x), box(p, x, said))),

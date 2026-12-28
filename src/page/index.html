@@ -496,6 +496,7 @@ details.item { border-bottom: 1px solid var(--line); }
 .theme > .piece, .looked > .piece { margin-left: 12px; }
 .piece > summary .name { flex: 1 1 auto; min-width: 0; }
 .piece > summary .meta { flex: none; margin: 0; }
+.piece:not([open]) > summary .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .piece.seen > summary .name { font-weight: normal; color: var(--muted); }
 .piece-body h4 { margin: 12px 0 0; }
 .piece-body p { margin: 4px 0; overflow-wrap: anywhere; }
