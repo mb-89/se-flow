@@ -317,6 +317,16 @@ test('R5.ah: the commit with which the tool takes in the base ends no list', () 
   assert.deepStrictEqual(provisional.pieces(line).pieces.map((p) => p.id), ['A2', 'A1']);
 });
 
+test('R5.ah: "Take out <ID>: why" takes away the piece of that ID, with an issue or without; it ends no list, and the shared branch reads no issue in it', () => {
+  const ids = (...said) => provisional.pieces(said.map((message, i) => ({ sha: String.fromCharCode(97 + i).repeat(40), message })).reverse()).pieces.map((p) => p.id);
+  assert.deepStrictEqual(ids('Before', 'Provisional GUIDE1: a guide', 'Provisional A1 #1: the first', 'Take out GUIDE1: the person did not want it', 'Provisional A2 #2'), ['A2', 'A1']);
+  assert.deepStrictEqual(ids('Before', 'Provisional A1 #1', 'Provisional A2 #2', 'Take out A1: why'), ['A2']);
+  assert.deepStrictEqual(ids('Before', 'Provisional GUIDE1', 'Provisional GUIDE10', 'Provisional VC2.9', 'Take out GUIDE1: why', 'Take out VC2.9: why'), ['GUIDE10'], 'that ID and no other');
+  assert.deepStrictEqual(ids('Before', 'Provisional GUIDE1', 'Take out GUIDE1: why', 'Provisional GUIDE1: anew'), ['GUIDE1'], 'it may come again');
+  assert.deepStrictEqual(ids('Before', 'Provisional GUIDE1', 'Take out 3 old rows', 'Provisional A2 #2'), ['A2'], 'other words are none, and end the list as before');
+  for (const word of [provisional.WORDS.OUT, provisional.WORDS.IN, provisional.WORDS.JOINED]) assert.ok(!word.test('Take out GUIDE1: why'));
+});
+
 test('R5.ah: what stands on the shared branch is one piece for each issue or ID, with the decisions of all its commits; what went out is none', () => {
   const at = (n) => String.fromCharCode(97 + n).repeat(40), say = (id, choice, sees = 'a list') => `Provisional ${id}\n\nWhat the person sees: ${sees}.\n\nProvisional decisions:\n- ${choice}; instead of B; why: C.\n`;
   const line = (...said) => said.map((message, i) => ({ sha: at(i), message })).reverse(), names = (r) => r.pieces.map((p) => p.number || p.id);

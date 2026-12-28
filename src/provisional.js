@@ -95,6 +95,8 @@ const WORDS = { JOINED: /^Provisional (?:(\S+) )?#(\d+)/, OUT: /^Take out (?:\S+
 const PIECE = /^Provisional (?=\S*\d)([\w.#-]+)(?: #(\d+))?(?:: (.+))?$/m;
 // Pieces of one theme, by ID or issue: "Theme Safety: VC2.9, GUARD1, #12". It may stand in any commit of the line, and the newest word on a piece holds.
 const THEME = /^Theme ([^:\n]+): (.+)$/gm;
+// A piece that no issue is of goes out by its ID, for the list alone: the shared branch of the tool knows issues (src/node/shared.js).
+const OUT_BY_ID = /^Take out (?=\S*[A-Za-z])(?=\S*\d)([\w.-]+?):(?: |$)/;
 const START = /^Provisional list starts (?:here|after ([0-9a-f]{7,40}))\s*$/m;
 
 // The first-parent line of the shared branch, the newest commit first: [{ sha, message }]. It ends where the newest line START says so, and with none at
@@ -108,7 +110,7 @@ function moreOf(message) {
 // Whether the line goes on below `commits`: { more, pieces }.
 function pieces(commits) {
   const mark = commits.findIndex((c) => START.test(c.message)), after = mark < 0 ? '' : START.exec(commits[mark].message)[1];
-  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.BASE, WORDS.JOINED].some((re) => re.test(c.message.split('\n')[0])) || [...c.message.matchAll(THEME)].length > 0;
+  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.BASE, WORDS.JOINED, OUT_BY_ID].some((re) => re.test(c.message.split('\n')[0])) || [...c.message.matchAll(THEME)].length > 0;
   // Commits without a word for it may stand on top of the pieces, as a page about them does.
   const first = commits.findIndex(ours);
   const end = mark < 0 ? (first < 0 ? -1 : commits.findIndex((c, i) => i > first && !ours(c))) : after ? commits.findIndex((c) => c.sha.startsWith(after)) : mark + 1;
@@ -117,6 +119,8 @@ function pieces(commits) {
     for (const [, name, of] of message.matchAll(THEME)) for (const x of of.split(/[\s,]+/).filter(Boolean)) themes.set(x.replace(/\.$/, ''), name.trim());
     const head = message.split('\n')[0], out = WORDS.OUT.exec(head) || WORDS.IN.exec(head), m = PIECE.exec(head);
     if (out) all.delete(Number(out[1]));
+    const gone = (OUT_BY_ID.exec(head) || [])[1];
+    if (gone) for (const [k, p] of all) if (p.id === gone) all.delete(k);
     if (!m || out) continue;
     const alone = /^#(\d+)$/.exec(m[1]), number = Number(m[2] || (alone || [])[1] || 0), id = alone ? '' : m[1], key = number || id;
     const was = all.get(key) || { decisions: [] }, { sees, decisions } = read(message);
