@@ -131,8 +131,8 @@ Nothing blocks: no impact is H, and no impact M has difficulty H.
 
 Verdict: passed with fixes, by the reviewer, an agent
 
-Fix: OP13, in S4 of `ch2/user-stories/user-stories.md` and in UC10 of `ch2/use-cases/use-cases.md`: what waits stands first, and the person answers it there.
-Fix: OP14, in `docs/raid.md`: add the three assumptions, and name them in UC11 to UC14.
-Fix: OP15, in S4 and UC10: say the usual order of the pieces.
-Fix: OP16, in UC14 and the row of UC6: say when the second reader reads, who starts it, and where a returned piece stands.
-Fix: OP17, in "Words" of `ch2/user-stories/user-stories.md`: say what holds where the main branch makes a public page.
+Fix: OP13, in S4 of `ch2/user-stories/user-stories.md` and in UC10 of `ch2/use-cases/use-cases.md`: what waits stands first, and the person answers it there. Done: S4 and UC10: what waits stands first and is answered there.
+Fix: OP14, in `docs/raid.md`: add the three assumptions, and name them in UC11 to UC14. Done: A11, A12 and A13 in `docs/raid.md`, named in UC11 to UC14.
+Fix: OP15, in S4 and UC10: say the usual order of the pieces. Done: S4 and UC10: the newest on top.
+Fix: OP16, in UC14 and the row of UC6: say when the second reader reads, who starts it, and where a returned piece stands. Done: S8, UC14 and the row of UC6.
+Fix: OP17, in "Words" of `ch2/user-stories/user-stories.md`: say what holds where the main branch makes a public page. Done: "Words", the outside world, and row 4 of `docs/open-assumptions.md`.
