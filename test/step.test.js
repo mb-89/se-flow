@@ -66,6 +66,23 @@ test('R2.e: a new step waits for the bless of its output at once, with its pull 
   assert.deepStrictEqual(checks.bottomLine(checks.workItem(BODY), 'implementation').questions.map((q) => q.id), ['OP1']);
 });
 
+test('R2.e: a step with its result does not come to the person while something before it is open, new or handed in; it says what', async () => {
+  const at = (n, state) => issue(n, [], { title: `5.${n}`, body: todo(`5.${n}`), state });
+  const body = BODY.replace('estimate_min: 10\n', 'estimate_min: 10\nblocked_by: ["#46", "#47", "#48"]\n');
+  const make3 = (states) => { const gh = github(Object.fromEntries(states.map((s, i) => [`GET issues/${46 + i}`, at(46 + i, s)]))); return { gh, made: make(gh, body) }; };
+  const no = make3(['open', 'closed', 'open']);
+  await assert.rejects(no.made, /waits for #46, #48, which (is|are) open; expected each one merged before its result comes to the person; remedy/);
+  assert.deepStrictEqual(no.gh.writes(), []);
+  assert.strictEqual((await make3(['closed', 'closed', 'closed']).made).to, 'wait-output');
+  const push = async (blocked, labels = ['se:build'], state = {}) => {
+    const gh = github({ 'GET issues/70': issue(70, labels, { body: todo('gate-5'), title: 'gate-5 x' }), 'GET issues/70/dependencies/blocked_by?per_page=100': blocked, ...state });
+    const got = await act.run(70, 'push', { role: 'agent', body: BODY, built: { local: () => '' }, dry: true }, { request: gh.request, repo: gh.repo, env: {} });
+    return got.to;
+  };
+  await assert.rejects(push([at(46, 'open')]), /#70 waits for #46, which is open; expected each one merged before its result comes to the person; remedy/);
+  assert.strictEqual(await push([at(46, 'closed')]), 'wait-output');
+});
+
 test('R2.e: a step with no work on its branch, with no id, or with a gap writes nothing', async () => {
   for (const [gh, body, why] of [
     [github({ 'GET compare/main...work%2Fgate-5': { files: [] } }), BODY, /holds no work/],

@@ -153,6 +153,11 @@ async function run(number, act, opts, how = {}) {
   if (act === 'create') opts = { ...opts, after: await processSteps.before(opts.body, request) };
   const near = card && card.open ? await around(card, act, opts, notes, request, open) : {};
   const asked = Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts, near);
+  // What a step waits for may have come after its claim.
+  if (act === 'push' && card.state === 'build' && processSteps.isStep(card.body)) {
+    const waits = (await request('GET', `issues/${number}/dependencies/blocked_by?per_page=100`)).map(acts.cardOf).filter((c) => c.open && c.kind !== 'milestone');
+    if (waits.length) throw acts.tooEarly(`#${number}`, waits.map((c) => R.short(c.ref, card.repo)));
+  }
   // A refused hand-in leaves its points on the card, so the next one cannot drop them unseen (SPEC R4.d).
   const refused = async (e) => {
     const text = act === 'push' && e.gaps && !opts.dry ? kept.record([opts.body || '']) : '';

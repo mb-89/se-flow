@@ -72,6 +72,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   no design to bless. With its result on the branch `work/<id>` it waits for the bless at once, with a pull request.
   Without it, it is ready, and its section Work says what to write; the claim makes the branch, and the hand-in brings
   the result. `after` names the steps before it, and `new` links to them. A name that no open issue has is refused.
+  While something that it waits for is not merged, its result does not come to the person: `new` with a result and the
+  hand-in refuse, and name what is open.
   All else is as for every output. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps
   `step`, `with_person`, `after` and `bless`. (UC1, UC4, UC5)
 

@@ -260,6 +260,10 @@ function unchanged(card, o) {
 // The states from which a worker still starts a phase of the card.
 const TAKES_FINDS = ['backlog', 'ready', 'wait-input', 'input-blessed', 'sent-back'];
 
+// The result of a step comes to the person when all before it is merged: `open` are the names of what is not.
+const tooEarly = (what, open) => refuse(`${what} waits for ${open.join(', ')}, which ${open.length > 1 ? 'are' : 'is'} open`, 'each one merged before its result comes to the person',
+  'the result stays on its branch: hand it in once they are merged');
+
 const ACTS = {
   create(card, o) {
     const kind = template.kindOf(o.body) || o.kind;
@@ -278,6 +282,7 @@ const ACTS = {
     // is read first: a name that leads nowhere writes no card.
     const refs = [...new Set([...blockers.named(o.body).refs, ...(o.after || [])])];
     const steps = [...refs.map(pathOf), ...(plan ? [plan] : [])].map((path, i) => ({ method: 'GET', path, save: `named${i}` }));
+    if (done && refs.length) steps[refs.length - 1].stop = (r) => { const open = refs.filter((x, i) => r[`named${i}`].state === 'open'); return open.length ? tooEarly(`the step ${idOf({ body: o.body, title: title.trim(), number: '' })}`, open) : null; };
     // A step comes with its result: the branch is looked at before the issue is written, and its pull request opens after it.
     const branch = step ? branchOf({ body: o.body, title: title.trim(), number: '' }) : null;
     if (step && branch === 'work/') throw refuse('the step has no id, and the id names its branch', 'an id with a number at the start of the title, such as gate-5, or `id:` in the front matter', 'write it, and push the result to work/<id>');
@@ -645,4 +650,4 @@ async function perform(list, request, seed) {
   return results;
 }
 
-module.exports = { noWork, firstText, steps, perform, handInGaps, ofRecords, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
+module.exports = { tooEarly, noWork, firstText, steps, perform, handInGaps, ofRecords, refusals, newGaps, transition, movesFrom, cardOf, labelOf, unlabel, idOf, branchOf, ACTS };
