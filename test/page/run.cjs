@@ -9254,6 +9254,35 @@ test('R5.ah: what is done on the provisional branch is a list to look through: n
   fake.shared = null;
 });
 
+test('R5.ah: a word whose reply is lost stands on the issue once, also where it makes the issue', async (b, fake) => {
+  const sha = (n) => String(n).padStart(40, 'e');
+  fake.shared = { name: 'provisional/all', commits: [{ sha: sha(1), message: 'Provisional A6 #6: the list has a name', parents: [sha(2)] }, { sha: sha(2), message: 'Provisional GUARD2: a warning', parents: [sha(3)] }, { sha: sha(3), message: 'Before', parents: [] }] };
+  fake.add({ number: 6, title: 'A6 A list', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
+  const { page } = await open(b, fake, {});
+  await ready(page);
+  // GitHub has the write, and the page never hears of it.
+  await page.evaluate(() => {
+    const { fetch } = window;
+    window.fetch = async (url, o = {}) => { const r = await fetch(url, o); if (o.method === 'POST' && window.lose) { window.lose = false; throw new TypeError('Failed to fetch'); } return r; };
+  });
+  for (const [key, first, then] of [['#6', 'Too big.', 'Too big.'], [' GUARD2', 'Too loud.', 'Too loud.'], ['#6', 'Too red.', 'Too red and too big.']]) {
+    const at = `.piece[data-piece$="${key}"] `;
+    if (!await page.$(at + '[data-dislike]')) await page.click(at + '> summary');
+    await page.click(at + '[data-dislike]');
+    await page.fill(at + 'textarea', first);
+    await page.evaluate(() => { window.lose = true; });
+    await page.click(at + '[data-send]');
+    await until(async () => /Not sent/.test(await page.innerText(at + '.word')), 5000, 'the reply is lost');
+    await page.fill(at + 'textarea', then);
+    await page.click(at + '[data-send]');
+    await until(async () => /Sent\. An agent/.test(await page.innerText(at + '.word')), 5000, 'it says that it is sent');
+  }
+  const ends = (l) => l.map((c) => c.body.split('\n').pop()).join('|');
+  eq(ends(fake.issues.get(6).comments), 'Too big.|Too red.|Too red and too big.', 'the same words once, and other words are new ones');
+  eq([ends([fake.issues.get(7)]), fake.issues.get(7).comments.length, fake.issues.has(8)].join(), 'Too loud.,0,false', 'one issue');
+  fake.shared = null;
+});
+
 test('R5.ah: sixty pieces stay a short list: themes fold, Next walks through them, and a piece that changed is new again', async (b, fake) => {
   const sha = (n) => String(n).padStart(40, 'd'), many = (from) => Array.from({ length: 60 }, (x, i) => ({ sha: sha(from + i), message: `Provisional AB${60 - i} #${60 - i}: piece ${60 - i}`, parents: [sha(from + i + 1)] }));
   const themes = `Themes of the list\n\nTheme Safety: ${Array.from({ length: 30 }, (x, i) => `AB${i + 1}`).join(', ')}\nTheme Speed: ${Array.from({ length: 29 }, (x, i) => `#${i + 31}`).join(', ')}`;

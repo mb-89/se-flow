@@ -57,6 +57,7 @@ function pieces(o) {
     const area = el('div', { class: 'dislike', hidden: '' }, text, issueOf(p) ? null : el('p', { class: 'meta', text: 'It has no issue yet. Your first word makes one.' }), send);
     const open = el('button', { type: 'button', 'data-dislike': '1', 'aria-expanded': 'false', text: d || !p.decisions.length ? 'I don\'t like this' : 'Something else is wrong' });
     open.addEventListener('click', () => { area.hidden = !area.hidden; open.setAttribute('aria-expanded', String(!area.hidden)); if (!area.hidden) text.focus(); });
+    let tried = '';
     send.addEventListener('click', async () => {
       const words = text.value.trim();
       if (!words) { says.textContent = 'Write a word first: the agents need to know what to change.'; text.focus(); return; }
@@ -66,9 +67,19 @@ function pieces(o) {
       says.textContent = 'Sending…';
       const where = `${ABOUT} \`${p.sha.slice(0, 7)}\` on \`${p.branch}\`${d ? `, the decision "${d.choice}"` : ''}: I don't like this.`;
       try {
-        const n = issueOf(p), note = `${where}\n\n${words}`;
-        if (n) await o.gh(path(p.repo, `/issues/${n}/comments`), { method: 'POST', body: { body: sealed(note) } });
-        else o.make({ ...o.made(), [keyOf(p)]: (await o.gh(path(p.repo, '/issues'), { method: 'POST', body: { title: `About ${p.id}: ${short(p)}`, body: sealed(note) } })).data.number });
+        const note = `${where}\n\n${words}`, body = sealed(note), title = `About ${p.id}: ${short(p)}`, make = (i) => o.make({ ...o.made(), [keyOf(p)]: i.number });
+        // Only the reply of the last try may be lost: what GitHub has already goes out no second time.
+        let there = false;
+        if (tried && issueOf(p)) there = (await o.gh(path(p.repo, `/issues/${issueOf(p)}/comments?since=${tried}&per_page=${PER}`))).data.some((c) => c.body === body);
+        else if (tried) {
+          const had = (await o.gh(path(p.repo, `/issues?state=all&sort=created&direction=desc&per_page=${PER}`))).data.find((i) => i.title === title && trusted(i) && i.body.startsWith(ABOUT));
+          if (had) { make(had); there = had.body === body; }
+        }
+        // An hour back, for the clock of this device may be wrong.
+        tried = tried || new Date(Date.now() - 3600000).toISOString();
+        if (!there && issueOf(p)) await o.gh(path(p.repo, `/issues/${issueOf(p)}/comments`), { method: 'POST', body: { body: sealed(note) } });
+        else if (!there) make((await o.gh(path(p.repo, '/issues'), { method: 'POST', body: { title, body: sealed(note) } })).data);
+        tried = '';
         text.value = '';
         area.hidden = true;
         open.setAttribute('aria-expanded', 'false');

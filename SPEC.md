@@ -514,6 +514,7 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - Each decision stays as it is while the person says nothing. That is no yes: nothing goes into the base by it.
   - "I don't like this" takes their words. They go to the issue as their own comment, which names the decision and the
     commit. It is no answer of the flow: no label moves, and no yes goes. For work with no issue their first word makes one.
+    Where the reply of GitHub is lost, "Send" looks first whether the words are there, and sends them once.
     What an agent answers there stands below it.
   - Such an issue stands in no other list of the page, and in no number of what waits for the person. When its work leaves
     the branch, it is back where its state puts it. (UC5)
