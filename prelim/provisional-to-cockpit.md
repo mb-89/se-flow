@@ -67,4 +67,4 @@ job has no right to change files in `.github/workflows/`, as far as GitHub's doc
 a session. This was read, not tried.
 
 **What 30 of them look like on a phone.** Each row is 110 pixels high, so 30 rows are about four screens. The title is cut after
-three words, and no row says what needs a look. 21 of the 30 texts have no opening in plain words. The list of way 1 is shorter to read.
+three words, and no row says what needs a look. 23 of the 30 texts have no opening in plain words. The list of way 1 is shorter to read.
