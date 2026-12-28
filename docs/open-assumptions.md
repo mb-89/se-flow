@@ -13,3 +13,5 @@ PROVISIONAL, 28 December 2026. Agents wrote their best guess. The work goes on w
 | 7 | Nobody but one person uses it for now | `ch1/scope-and-non-goals/` | V5 gets work |
 | 8 | Two weeks without a look are a long time: then the oldest pieces come first | `ch2/use-cases/`, UC10 | another number |
 | 9 | Ten minutes in the evening is about right | `ch2/user-stories/`, S4 | shorter or fewer texts |
+
+Also a guess: a step that is made late, after the preparation of a gate, holds up the gate alone. The preparation that is done already is not done again.
