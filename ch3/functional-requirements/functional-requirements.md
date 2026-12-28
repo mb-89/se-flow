@@ -29,13 +29,17 @@ the second iteration adds, and which old ones it changes.
 - F6: The system shall name on a piece the pieces that are built on it.
   From: UC10, V2, K1. Check: A2 changes a line of A1: the row of A1 says "A2 stands on it". Not built.
 - F25: The system shall show what waits for an answer of the person above the list of new pieces.
-  From: UC10, V1. Check: one piece for the outside world and 19 new ones: the one stands first. Not checked against the page yet.
+  From: UC10, V1. Check: one piece for the outside world and 19 new ones: the one stands first. Not built: today the new pieces stand above what waits.
 - F26: If the oldest unopened piece is older than 14 days, then the system shall show the oldest first and say how many are unopened.
   From: UC10, V2, K2. Check: pieces of 1, 8 and 15 days, none opened: the one of 15 days is on top, with "3 not opened". Not built.
 - F27: While a piece in the main branch is provisional, the system shall show it in the list with its mark.
   From: UC10, V2, A8. Check: A1 is merged into main with no yes: the list still has it, with "provisional". Not built: the list reads the provisional branch.
 - F28: If a piece has no sentence, then the system shall show its name and "no sentence".
-  From: UC10, V4. Check: the commit "Provisional A1 #1:" with no text gives the row "A1, no sentence". Not built.
+  From: UC10, V4. Check: the commit "Provisional A1 #1:" with no text gives the row "A1, no sentence". In part: today the name of the issue stands there, and nothing says that the sentence is missing.
+- F39: The system shall fold the pieces into the themes that the branch names, the newest theme on top.
+  From: UC10, V4. Check: 30 pieces of "Safety", 29 of "Speed" and one of none give three rows. Built (R5.ah).
+- F40: When the person taps "Next", the system shall close the piece and open the next new one.
+  From: UC10, V4. Check: "Next" in #60 opens #59, and #60 stands under "Looked at". Built (R5.ah).
 
 ## Dislike (UC11)
 
@@ -51,13 +55,15 @@ the second iteration adds, and which old ones it changes.
   From: UC11, K1. Check: a dislike of A1, on which A2 stands, gives the agent both. Not built.
 - F29: The system shall show for each word on a piece whether the person or an agent wrote it.
   From: UC11, K3, A12. Check: a comment of an agent stands under "An agent", one of the person under "You". In part: an agent that writes with the account of
-  the person and leaves out its mark stands under "You".
+  the person can write what the page writes, and then stands under "You".
 - F30: When a dislike has no answer after 24 hours, the system shall say so on the piece.
   From: UC11, A9. Check: a dislike of yesterday 18:00 shows "no answer yet" today at 18:01. Not built.
 - F31: If the words of the person can be read in two ways, then the system shall have the agent take one and write it down as a decision.
   From: UC11, V1. Check: "too big" on a table: the answer names "fewer rows; instead of smaller letters", and nothing waits. Not built.
 - F32: When the person takes back a word that is not theirs, the system shall give it to no agent.
   From: UC11, K3. Check: the word is taken back before the next round: the round does not name it. Not built.
+- F41: If a disliked piece has no issue, then the system shall make one with the first word of the person.
+  From: UC11, V3. Check: a dislike of a repair without a number gives one new issue with the word in it. Built (R5.ah).
 
 ## Release (UC12)
 
@@ -73,6 +79,10 @@ the second iteration adds, and which old ones it changes.
   From: UC12, K3, A12. Check: an agent calls the release with "yes" in its own words: it is refused, with the cause. Not built.
 - F35: If the person does not answer, then the system shall release nothing.
   From: UC12, V1. Check: the question is a week old: no release is there, and the work goes on. Not checked yet.
+- F42: If no piece of a release is provisional, then the system shall ask nothing about pieces.
+  From: UC12, V1. Check: a release where each piece has a yes shows an empty list and no question on it. Not built.
+- F43: When the person takes out all pieces, the system shall release nothing and say so.
+  From: UC12. Check: 3 of 3 pieces go out: no tag is made. Not built.
 
 ## Alone (UC13)
 
@@ -86,11 +96,20 @@ the second iteration adds, and which old ones it changes.
   From: UC13, V6. Check: a change of `src/ref.js` names `test/ref.test.js` or the tests that load it, and not all. Built on a branch (#57).
 - F20: When all work of a branch is in the main branch, the system shall delete that branch.
   From: UC13, V6. Check: `work/A1` is merged: the next round has it gone, and `work/A2` is there. Built on a branch (#56).
+- F44: When an agent hands in, the system shall join the piece to the provisional branch as one commit that lists its decisions.
+  From: UC13, V1, V2. Check: a hand-in of A1 gives one commit "Provisional A1 #1" with a line for each decision. Built behind the setting (R5.z).
+- F45: If the work does not fit to the provisional branch, then the system shall give it back to an agent, and not to the person.
+  From: UC13, V1. Check: A1 and A2 change one line in two ways: the second goes to an agent with both. In part: today the conflict with the main branch
+  does so, after the yes (R5.o).
+- F46: The system shall write no token and no secret into a commit, an issue or a page.
+  From: UC13, K3. Check: a hand-in with a text such as "ghp_..." is refused, and the refusal does not repeat it. Built (R4.a).
 
 ## Second reader (UC14)
 
 - F18: The system shall have each piece read by a second agent for decisions that its text does not name.
   From: UC14, V2, K7, K9. Check: a planted decision with no row comes back as a find. In part: `design_look` reads designs only.
+- F47: When a piece is handed in, the system shall start its second reader before the page shows the piece as new.
+  From: UC14, V2. Check: a hand-in with no reading yet stands in the list as "being read". Not built.
 - F36: When the second reader finds a decision that is not named, the system shall add it to the piece with the other option.
   From: UC14, V2. Check: a file goes after a week and no row says so: the piece gets the row "a week; instead of keeping it". Not built.
 - F37: If the sentence says something else than the change does, then the system shall give the piece back to its agent and show "being repaired".
@@ -106,6 +125,8 @@ the second iteration adds, and which old ones it changes.
   From: UC13. Check: `max_workers: 4` in `flow.yaml` is shown by `settings` with its source. Built (R9.c).
 - F23: Where a project uses SE, the system shall take the state of a step from the commits of SE, and keep no state of its own.
   From: UC13, K6. Check: a commit with `SE-Step: 2.1` and nothing on GitHub shows step 2.1 as done. Not built.
+- F48: The system shall try each thing that it takes as true of GitHub and Claude Code with one command.
+  From: UC13, K5, A6. Check: `platform` ends with an error when one probe fails, and names what leans on it. Built (R7.f).
 - F24: The system shall need no more to begin than a GitHub repository and one command.
   From: UC13, V5. Check: `setup --write` in an empty repository ends with a list of what is there. Built (R9.d).
 
@@ -116,6 +137,7 @@ the second iteration adds, and which old ones it changes.
 | R1 to R9, in general | a review with a yes stands in the middle of the flow | this page holds where the two differ |
 | R4.g, R5.o | nothing goes into the main branch without a yes, but by the rule | a piece may go in provisional, with its mark, where the project says so |
 | R5.y | a provisional piece waits for one Bless | it waits for nothing; a release asks |
+| R5.z | into the main branch go only lines with a yes to exactly that state | also provisional lines, where the project says so; F27 keeps them in sight |
 | R5.ah | an answer stands below the words | F10: and it brings the piece back |
 
 `SPEC.md` keeps its text until these requirements are built. At its head a pointer names this page.
