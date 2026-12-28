@@ -30,3 +30,4 @@ format: raid/1
 | A13 | assumption | A second agent finds most of what the first one left out | 3 | 4 | it misses more than two of ten planted decisions |  | chat se-flow-trial-2 |  |
 | A14 | assumption | A second reading of each piece is worth its tokens | 3 | 3 | the second readings of a day cost more than the work they read |  | chat se-flow-trial-2 |  |
 | A15 | assumption | What the person opened can be kept where all their devices and the release read it | 2 | 4 | the phone and the computer show different numbers of new pieces |  | chat se-flow-trial-2 |  |
+| A16 | assumption | GitHub lets no cloud agent approve a job at a protected environment | 2 | 5 | an approval stands at an environment that the person does not know of |  | chat se-flow-trial-2 |  |
