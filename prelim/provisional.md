@@ -61,6 +61,8 @@ Each piece is a branch above main 40989ad or a little before it. Nothing of it i
 
 ## On main since the last list
 
+- 2ab3a79 and e073cb9: the list "Done without you" in the cockpit. It shows SE's provisional work in one sentence for each piece, and asks no yes. "I don't like this" puts your words on the issue. What you opened goes out of sight. The way out: revert both commits.
+- 82a4a44: a GitHub variable now sets each setting. Before, switching off the rule "goes in without you" that way did nothing. The way out: revert that commit.
 - 40989ad: a third hole is closed. An agent could hide a mark in the text of an issue. The check of GitHub repeated it in its own comment, and your next press then let in work that you never saw. Nobody had used it in SE. You see nothing new. The way out: revert that commit.
 - f0cd592: two holes are closed. An agent could write a comment that looked like the tool's own yes, and its result went in without you. Or it could put work that you never saw under your real press. Nobody had used either in SE. What stays: an agent that writes with your account can still write a yes that looks like your own press, or change or delete a no of yours. The way out: revert that commit.
 - 7791d3b: "Take back the yes" in the opened row of an issue. After your yes, the text of a design could not be changed any more, not even by you. One tap opens it again. The way out: revert that commit.
