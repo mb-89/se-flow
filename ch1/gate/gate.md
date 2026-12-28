@@ -184,5 +184,5 @@ Fix: F9, `ch1/gate-prep/` line 22: name the place where SE's team has the list, 
 Fix: F2, `ch1/pr-faq-pressure-test/` line 14: say that provisional work may also be on the main branch, with its mark. Done: `ch1/pr-faq-pressure-test/`, the question "What if I never look?".
 
 Verdict: passed with fixes, by the reviewer, an agent
-Fix: C1, `ch1/top-risks/` K8 and `docs/raid.md` R8: count the pieces with no answer, or say why opened pieces do not count.
-Fix: C2, `ch1/top-risks/` K8: say why the sign is 30, or go back to ten.
+Fix: C1, `ch1/top-risks/` K8 and `docs/raid.md` R8: count the pieces with no answer, or say why opened pieces do not count. Done: K8 and R8 say "opened or not".
+Fix: C2, `ch1/top-risks/` K8: say why the sign is 30, or go back to ten. Done: K8 gives the reason, two evenings, and calls it a guess.
