@@ -15,3 +15,9 @@ format: raid/1
 | R7 | risk | K7: a decision is made and never listed, so the person finds it late | 3 | 5 | the person dislikes something that no piece names as a decision | a second agent reads each piece for hidden decisions | chat se-flow-trial-2 |  |
 | R8 | risk | K8: the stop moves to the release: after weeks of silence all pieces ask at once | 3 | 3 | a release has more than ten provisional pieces | a release asks once for all, with the list | chat se-flow-trial-2 |  |
 | R9 | risk | K9: the sentence for a decision is wrong, or hides what matters | 3 | 4 | the person opens the change and finds something else than the sentence says | a second agent compares the sentence with the change | chat se-flow-trial-2 |  |
+| A1 | assumption | The person looks at the list at least every few days | 2 | 4 | the number of new pieces grows for three days in a row |  | chat se-flow-trial-2 |  |
+| A2 | assumption | One sentence is enough to judge a decision | 3 | 4 | the person dislikes what the sentence did not say |  | chat se-flow-trial-2 |  |
+| A3 | assumption | A piece can be taken out again after others were built on it | 3 | 4 | taking a piece out costs more than a day |  | chat se-flow-trial-2 |  |
+| A4 | assumption | GitHub gives the commits of a branch to a page without a server | 1 | 4 | the list says that it cannot read the branch |  | chat se-flow-trial-2 |  |
+| A5 | assumption | An agent writes down each decision that it makes | 4 | 5 | a dislike that no piece names as a decision |  | chat se-flow-trial-2 |  |
+| A6 | assumption | Claude Code can start sessions from a session | 2 | 4 | a round starts nothing although work is there |  | chat se-flow-trial-2 |  |
