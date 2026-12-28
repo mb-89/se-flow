@@ -515,6 +515,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - The newest stands on top. A piece that they opened goes into the fold "Looked at" once they close it, and comes back when a
     later commit changes it. A line `Theme <name>: <ID>, <ID>` in any commit of the branch puts pieces into one fold.
     A commit `Take out <ID>: <why>` takes the piece of that ID off the list, also one with no issue.
+  - The list says that nothing in it waits for them. Where issues wait, one line above them says what the three numbers of an
+    issue mean, and an empty Statistics says what "Update" brings (e).
   - Each decision stays as it is while the person says nothing. That is no yes: nothing goes into the base by it.
   - "I don't like this" takes their words. They go to the issue as their own comment, which names the decision and the
     commit. It is no answer of the flow: no label moves, and no yes goes. For work with no issue their first word makes one.

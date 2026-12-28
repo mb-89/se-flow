@@ -9293,6 +9293,25 @@ test('R5.ah: the list reads on to the line that says where it begins, also past 
   fake.shared = null;
 });
 
+test('R5.e, R5.ah, R5.s: the page says what the three numbers of an issue mean, what an empty Statistics waits for, and that only its own list waits for nothing', async (b, fake) => {
+  fake.shared = { name: 'provisional/all', commits: [{ sha: 'a'.repeat(40), message: 'Provisional A1 #1', parents: [] }] };
+  fake.add({ number: 6, title: 'A6 A list', labels: ['se:package', 'se:iter-2', 'se:wait-input'], body: WI_BODY });
+  const { page } = await open(b, fake, { viewport: { width: 360, height: 800 } });
+  await ready(page);
+  await page.click('[data-tab="queues"]');
+  await until(async () => /Nothing in this list waits for you\./.test(await page.innerText('#pieces').catch(() => '')), 5000, 'the list of pieces');
+  eq((await page.innerText('#shares-key')).replace(/\s+/g, ' '), '%: the lines of an issue that are fine, that are a choice or partly done, and that need your answer.');
+  eq(await page.$$eval('#shares-key span', (l) => l.map((x) => x.className).join()), 'g,y,r', 'in the colours of the numbers');
+  eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
+  await page.click('[data-tab="statistics"]');
+  assert(/^Tap Update to count: /.test(await page.innerText('#statistics .empty')), 'why it is empty');
+  fake.issues.delete(6);
+  await page.reload();
+  await ready(page);
+  assert(await page.$eval('#shares-key', (x) => x.hidden), 'with no such numbers it is not there');
+  fake.shared = null;
+});
+
 test('R5.ah: sixty pieces stay a short list: themes fold, Next walks through them, and a piece that changed is new again', async (b, fake) => {
   const sha = (n) => String(n).padStart(40, 'd'), many = (from) => Array.from({ length: 60 }, (x, i) => ({ sha: sha(from + i), message: `Provisional AB${60 - i} #${60 - i}: piece ${60 - i}`, parents: [sha(from + i + 1)] }));
   const themes = `Themes of the list\n\nTheme Safety: ${Array.from({ length: 30 }, (x, i) => `AB${i + 1}`).join(', ')}\nTheme Speed: ${Array.from({ length: 29 }, (x, i) => `#${i + 31}`).join(', ')}`;

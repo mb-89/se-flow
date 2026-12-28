@@ -156,7 +156,7 @@ function pieces(o) {
     root.hidden = !all.length;
     link.hidden = !fresh;
     headText.textContent = `Done without you (${fresh ? `${fresh} new` : 'all looked at'})`;
-    headSays.textContent = `Provisional: the agents did this and go on with it. Nothing here waits for you. From the branch ${[...new Set(all.map((p) => p.branch))].join(' and ')}.`;
+    headSays.textContent = `Provisional: the agents did this and go on with it. Nothing in this list waits for you. From the branch ${[...new Set(all.map((p) => p.branch))].join(' and ')}.`;
     link.textContent = `${fresh} done without you: look through`;
     // The pieces of no theme first, then the themes, the one with the newest piece on top; what they have looked at goes out of sight, at the end.
     const looked = fold('', 'looked'), places = new Map([[root, []]]);

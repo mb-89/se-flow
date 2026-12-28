@@ -909,6 +909,7 @@ function startCockpit() {
       table.count(g, lacking || (pending > 0 && !['waiting', 'working'].includes(g.el.dataset.queue)));
     }
     listUnread.hidden = shown.size > 0 || allRead();
+    $('#shares-key').hidden = !buckets.waiting.some(([i]) => sharesOf(i));
     for (const [k, d] of itemEls) if (!shown.has(k)) { d.remove(); itemEls.delete(k); opened.delete(k); }
     const foot = $('#footer');
     foot.dataset.blocked = String(buckets.blocked.length);
