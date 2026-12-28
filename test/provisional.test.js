@@ -312,6 +312,11 @@ test('R3.b, R5.y: the setting lets a session build a design that waits, never a 
   assert.deepStrictEqual(o.order.map((x) => x.card.number), [1]);
 });
 
+test('R5.ah: the commit with which the tool takes in the base ends no list', () => {
+  const line = ['Provisional A2 #2: the second', 'Take in main', 'Provisional A1 #1: the first', 'Take in main by hand', 'Provisional A0 #9: before'].map((message, i) => ({ sha: String(i).repeat(40), message }));
+  assert.deepStrictEqual(provisional.pieces(line).pieces.map((p) => p.id), ['A2', 'A1']);
+});
+
 test('R5.ah: what stands on the shared branch is one piece for each issue or ID, with the decisions of all its commits; what went out is none', () => {
   const at = (n) => String.fromCharCode(97 + n).repeat(40), say = (id, choice, sees = 'a list') => `Provisional ${id}\n\nWhat the person sees: ${sees}.\n\nProvisional decisions:\n- ${choice}; instead of B; why: C.\n`;
   const line = (...said) => said.map((message, i) => ({ sha: at(i), message })).reverse(), names = (r) => r.pieces.map((p) => p.number || p.id);

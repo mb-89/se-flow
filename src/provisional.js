@@ -88,7 +88,7 @@ function read(text) {
 }
 
 // The words of the commits on the shared branch (src/node/shared.js says what each one is).
-const WORDS = { JOINED: /^Provisional (?:(\S+) )?#(\d+)/, OUT: /^Take out (?:\S+ )?#(\d+)/, IN: /^Take in (?:\S+ )?#(\d+)/ };
+const WORDS = { JOINED: /^Provisional (?:(\S+) )?#(\d+)/, OUT: /^Take out (?:\S+ )?#(\d+)/, IN: /^Take in (?:\S+ )?#(\d+)/, BASE: /^Take in [^\s#]+$/ };
 
 // A piece of work that somebody merged by hand: its ID may stand without an issue, and what it is may follow in plain words.
 const PIECE = /^Provisional (?=\S*\d)([\w.#-]+)(?: #(\d+))?(?:: (.+))?$/m;
@@ -107,7 +107,7 @@ function moreOf(message) {
 // Whether the line goes on below `commits`: { more, pieces }.
 function pieces(commits) {
   const mark = commits.findIndex((c) => START.test(c.message)), after = mark < 0 ? '' : START.exec(commits[mark].message)[1];
-  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.JOINED].some((re) => re.test(c.message.split('\n')[0])) || [...c.message.matchAll(THEME)].length > 0;
+  const ours = (c) => [PIECE, WORDS.OUT, WORDS.IN, WORDS.BASE, WORDS.JOINED].some((re) => re.test(c.message.split('\n')[0])) || [...c.message.matchAll(THEME)].length > 0;
   // Commits without a word for it may stand on top of the pieces, as a page about them does.
   const first = commits.findIndex(ours);
   const end = mark < 0 ? (first < 0 ? -1 : commits.findIndex((c, i) => i > first && !ours(c))) : after ? commits.findIndex((c) => c.sha.startsWith(after)) : mark + 1;
