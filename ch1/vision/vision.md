@@ -25,7 +25,8 @@ Silence is no yes. It means that the work goes on, on a branch marked as provisi
 person opened it. That is no yes either.
 
 When goals conflict, the first one wins over the second only where something goes to the outside world: a release, a public
-page, a deletion. Everywhere else the work goes on, marked as provisional, and the person may change it later.
+page, or a deletion that cannot be taken back. A branch whose work is in the main branch is no such deletion. In a public repository
+each issue and branch can be read at once. That is so today, and it is not what we mean by a release. Everywhere else the work goes on, marked as provisional, and the person may change it later.
 Goal 3 wins over completeness: a short text that names its place beats a long one. Goal 4 gives way to the others.
 
 The rule for the main branch: a piece may go there while it is still provisional, when its mark goes with it. It ends to be
