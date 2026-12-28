@@ -38,6 +38,8 @@ the second iteration adds, and which old ones it changes.
   From: UC10, V4. Check: the commit "Provisional A1 #1:" with no text gives the row "A1, no sentence". In part: today the name of the issue stands there, and nothing says that the sentence is missing.
 - F39: The system shall fold the pieces into the themes that the branch names, the newest theme on top.
   From: UC10, V4. Check: 30 pieces of "Safety", 29 of "Speed" and one of none give three rows. Built (R5.ah).
+- F49: While no unopened piece is older than 14 days, the system shall show the newest piece first.
+  From: UC10, V2, V4. Check: pieces of 1 and 2 days: the one of 1 day is on top. Built (R5.ah).
 - F40: When the person taps "Next", the system shall close the piece and open the next new one.
   From: UC10, V4. Check: "Next" in #60 opens #59, and #60 stands under "Looked at". Built (R5.ah).
 
