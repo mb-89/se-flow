@@ -13,7 +13,7 @@ format: raid/1
 | R5 | risk | K5: a change of GitHub or Claude Code breaks how agents start or hand in | 3 | 3 | a round starts nothing although work is there | the tests for the platform, and a line on the page | chat se-flow-trial-2 |  |
 | R6 | risk | K6: SE and se-flow each keep a list of the work, and the two differ | 3 | 3 | a step is done in SE and open on GitHub | one of them writes, the other one reads | chat se-flow-trial-2 |  |
 | R7 | risk | K7: a decision is made and never listed, so the person finds it late | 3 | 5 | the person dislikes something that no piece names as a decision | a second agent reads each piece for hidden decisions | chat se-flow-trial-2 |  |
-| R8 | risk | K8: the stop moves to the release: after weeks of silence all pieces ask at once | 3 | 3 | a release has more than 30 provisional pieces that nobody opened | a release asks once for all, with the list | chat se-flow-trial-2 |  |
+| R8 | risk | K8: the stop moves to the release: after weeks of silence all pieces ask at once | 3 | 3 | a release has more than 30 provisional pieces, opened or not | a release asks once for all, with the list | chat se-flow-trial-2 |  |
 | R9 | risk | K9: the sentence for a decision is wrong, or hides what matters | 3 | 4 | the person opens the change and finds something else than the sentence says | a second agent compares the sentence with the change | chat se-flow-trial-2 |  |
 | A1 | assumption | The person looks at the list at least every few days | 2 | 4 | the number of new pieces grows for three days in a row |  | chat se-flow-trial-2 |  |
 | A2 | assumption | One sentence is enough to judge a decision | 3 | 4 | the person dislikes what the sentence did not say |  | chat se-flow-trial-2 |  |
