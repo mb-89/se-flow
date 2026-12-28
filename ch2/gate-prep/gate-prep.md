@@ -34,7 +34,7 @@ nothing but GitHub and an agent is needed.
 The values from chapter 1, in short. V1: the work goes on while the person is away. V2: each decision is seen in one sentence. V3: a dislike is
 enough. V4: looking through takes little time. V5: easy to begin. V6: an agent always knows its next piece.
 
-What chapter 1 asks of this one: a release that names every provisional piece and asks once (K4, K8); a word that comes back as an answer (K1);
+What chapter 1 asks of this one: a release that names every provisional piece and asks once (K4, K8); an answer to a dislike that the person notices (V3);
 a second look for hidden decisions (K7, K9).
 
 Open:
