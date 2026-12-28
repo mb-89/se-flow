@@ -2,8 +2,8 @@
 
 PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it.
 
-S1 to S3 stand in `SPEC.md`, chapter 1. They are not copied here. S1 needs a change: the person blesses five designs there. In the second
-iteration they need not.
+The stories of the first iteration, S1 to S3, stand in `SPEC.md`, chapter 1, and are not copied here. One needs a change: in S1 the person blesses
+five designs. In the second iteration they need not.
 
 - S4: The evening look. The person who leads the project wants to know in ten minutes what was done, so that nothing surprises them later.
   They open the page on the phone. It says that 19 pieces are new. They open the theme that they care about. Each piece says in one sentence what
@@ -18,7 +18,8 @@ iteration they need not.
   They ask for a release. The tool names each provisional piece in it, those that were opened and those that were not, and asks once for all. The
   person takes two pieces out and says yes to the rest. When a piece cannot go alone, the tool names what goes with it. Assumes: A3.
 - S7: The agent alone. An agent wants its next piece, so that it need not ask.
-  It asks the tool and gets one piece, with what to write and how to hand it in (V6). A question that only the person can answer becomes
+  It asks the tool and gets one piece, with what to write and how to hand it in (V6). Before it hands in, it runs the tests that its change
+  touches, and no others. When the piece is in the main branch, its branch goes. A question that only the person can answer becomes
   a decision: the agent takes its best proposal, names the other option, and goes on (V1). A decision that goes to the outside world waits
   for the person. Assumes: A5, A6.
 
