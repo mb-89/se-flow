@@ -3,6 +3,25 @@
 Reviewed by the reviewer, an agent, who had not seen the work before. Read: the whole of `ch1/`, `docs/raid.md` and the report of the first review.
 This is a review of the whole chapter, for the first review failed.
 
+## Review of the change
+
+### Change since 65a63b6
+
+Reviewed on 2026-12-28 by the reviewer, an agent. Read: only what changed since the older review, in `ch1/` and `docs/raid.md`. The older review below stands, with the findings here added.
+
+What changed:
+
+- The sign of K8 (`ch1/top-risks/`) and of R8 (`docs/raid.md`): from "more than ten provisional pieces" to "more than 30 provisional pieces that nobody opened".
+- `docs/raid.md` has ten new rows, A1 to A10. They are assumptions, and came from the work on chapter 2.
+
+Findings:
+
+- C1: K8 and R8. The sign now counts only unopened pieces. A release asks for each provisional piece, opened or not. So many opened pieces with no word never show the sign. Repair: count the pieces with no answer, or say why opened ones do not count.
+- C2: K8 and R8. No reason is given for 30. The sign fires much later, so one yes can cover more unread pieces (F13, OP22). Where F13 says ten, the number is now 30. Repair: give the reason at K8, or go back to ten.
+- A1 to A10: no finding. They add to the register and change no risk of this chapter.
+
+The change overturns no decision of the gate.
+
 ## Understand
 
 - Kickoff: say what se-flow is for, what iteration 2 adds, and how we see that it works. Take over the old texts. Write down faults of SE.
@@ -165,3 +184,5 @@ Fix: F9, `ch1/gate-prep/` line 22: name the place where SE's team has the list, 
 Fix: F2, `ch1/pr-faq-pressure-test/` line 14: say that provisional work may also be on the main branch, with its mark. Done: `ch1/pr-faq-pressure-test/`, the question "What if I never look?".
 
 Verdict: passed with fixes, by the reviewer, an agent
+Fix: C1, `ch1/top-risks/` K8 and `docs/raid.md` R8: count the pieces with no answer, or say why opened pieces do not count.
+Fix: C2, `ch1/top-risks/` K8: say why the sign is 30, or go back to ten.
