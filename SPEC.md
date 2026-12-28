@@ -5,6 +5,9 @@ What the tool must do, and why.
 The flow definition `flow.json` is part of this specification. Where this text and `flow.json` differ, `flow.json`
 holds, and the difference is a bug in this text. The page's docs view (`flow.html#docs`) draws the definition.
 
+PROVISIONAL, 28 December 2026: a second iteration is under way. What it changes in the stories, the use cases and the
+requirements below stands in `ch2/` and `ch3/functional-requirements/`. Until it is built, the text here says what the tool does.
+
 ## 1. Stories
 
 **S1 Christmas.** The person goes home for Christmas. On the train they open the page on the phone, bless five designs,
