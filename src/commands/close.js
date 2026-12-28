@@ -47,7 +47,8 @@ module.exports = {
     const { request } = client({ repo: a.repo });
     const base = project.load().values.runner_base;
     const card = acts.cardOf(await request('GET', `issues/${n}`));
-    const notes = await act.comments(request, n), yes = answers.newest(notes);
+    const notes = await act.comments(request, n), yes = answers.newest(notes), own = merge.notOwn({ ...card, comments: notes });
+    if (own) throw refuse(`#${n} has no yes that closes it: ${own}`, 'the person\'s own press of Bless on the page', 'tell them that it waits for it');
     if (card.state !== 'done' || !yes || yes.integrator || yes.tab !== 'output' || !['bless', 'bless-with-changes'].includes(yes.act) || !answers.heard(yes, n) || answers.groundless(notes, yes, n) || !bless.standsFor(card.body, yes)) throw refuse(`#${n} has no yes that stands for its output`, 'the yes of the person first', 'tell them what the proof is; their yes comes on the page');
     const words = yes.act === 'bless-with-changes' ? merge.wordsOf(yes).slice(0, 300) : '';
     const became = String(a.changes || '').trim();

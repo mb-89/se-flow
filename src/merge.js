@@ -150,6 +150,26 @@ const unread = (card, settings = {}) => (card.state === 'wait-output' && judge(c
 // Whether its comments may still say so: without them an output is not asked about in vain.
 const mayMove = (card, settings) => settings.merge === 'on' && comes(card) && !card.blockedBy.length && (card.state === 'done' || steps.needsNoBless(card.body) || !!String(settings.visible).trim());
 
+// Why the answers to a step of the process hold no press of the person themselves for it as it stands, or '' (SPEC R5.o). A session's yes is none. After the press comes at most a yes
+// of the tool that names it, as where its words are settled: no send back, and no hand-in. The press is for the whole text of today, its front matter too, for that says which step it is.
+// Every other issue, and a step that needs no bless, has none of this. A comment that was changed later counts for nothing: a session can change the person's own.
+const ownStep = (card) => steps.isStep(card.body) && !steps.needsNoBless(card.body);
+const notOwn = (card) => (ownStep(card) ? notPressed(card) : '');
+function notPressed(card) {
+  const all = (card.comments || []).filter(answers.trusted), said = answers.records(all).filter((r) => !r.bad), last = said[said.length - 1];
+  if (!last || !saysYes(last)) return '';
+  const only = 'and a step of the process takes only your own';
+  const i = said.findLastIndex((r) => !byTool(r)), press = said[i];
+  if (!press || press.tab !== 'output' || !saysYes(press) || said.slice(i + 1).some((r) => !saysYes(r) || r.stands !== press.c.id)) return `the tool wrote this yes, ${only}`;
+  if (press.integrator || answers.giver(press) !== 'person') return `a session wrote this yes, ${only}`;
+  if (press.c.updated_at && press.c.updated_at !== press.c.created_at) return 'the comment of this yes was changed after it was written';
+  if (all.slice(all.indexOf(press.c) + 1).some(answers.handedIn)) return 'it was handed in again since your yes';
+  // A session can change a comment: the hand-in that they read, or a send back that they wrote after their yes, which then is none any more.
+  // The gate alone changes a comment of its own (src/node/act.js).
+  if (all.some((c) => changed(c) && c.updated_at > press.c.created_at && !(byBot(c) && String(c.body).startsWith('Template check:')))) return 'a comment here was changed since your yes';
+  return bless.fits(card.body, { body_sha256: press.body_sha256 }) ? '' : 'its text has changed since your yes';
+}
+
 // ---------- the commit ----------
 
 const MARK = 'flow:head';
@@ -311,6 +331,8 @@ function waitsFor(comments) {
 // handed it in again: { yes: its comment, rows, head: the commit that had it }, or null. The merge looks (standing). Null too
 // where nothing could let it stand: a yes with changes, the mark with-person or provisional, a project that does not say what a person sees.
 function yesBefore(card, settings) {
+  // No yes goes on over a rework of a step: they press again.
+  if (ownStep(card)) return null;
   if (card.state !== 'wait-output' || settings.merge !== 'on' || !String(settings.visible || '').trim() || card.marks.withPerson || card.marks.provisional || answers.ahead(card.comments) || !checks.isWorkItem(card.body) || waitsFor(card.comments)) return null;
   const said = answers.records(card.comments).filter((r) => !r.bad);
   const [had, back] = said.slice(-2);
@@ -374,4 +396,4 @@ function again(card, settings) {
     row ? `What the worker did since: ${row.cells[row.cells.length - 1]}` : '', own.length ? `Where it differs from what you blessed: ${own.join(' ')}` : ''].filter(Boolean).join(' ');
 }
 
-module.exports = { proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };
+module.exports = { ownStep, notOwn, notPressed, proves, UNTESTED, testMark, testOf, untested, CODE, glob, rulesOf, asks, HELD, UNPROVEN, UNREAD, unread, again, TRIES, WAITS, ONCE_MORE, TESTS, visible, markedBy, judge, comes, moves, mayMove, yesBefore, sentForMerge, standing, headMark, HEAD_OPEN, HEAD_CLOSE, blessedHead, handedHead, toolSays, tries, waitsFor, openQuestion, lastYes, wordsOf, openWords, ASKS, RED };

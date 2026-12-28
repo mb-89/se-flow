@@ -301,6 +301,7 @@ async function one(ctx, n, blocked = false) {
   if (!yes || yes.integrator) return waits('Bless its output if it is good: nobody but an integrator has said yes to it, and the tool merges by your yes.');
   // A yes of the tool that goes on with one of the person is theirs, and Git names them.
   const said = answers.behind(card.comments, yes);
+  if (merge.notOwn(card)) return waits(`Press Bless yourself if it is good: ${merge.notOwn(card)}.`);
   if (answers.groundless(card.comments, yes, n)) return waits('Bless its output if it is good: a comment says that the tool said yes to it, and the tool did not write it.');
   if (provisional.unblessed(card, said)) return waits('Bless it with its design: it is provisional, and your yes was not for both.');
   if (!answers.heard(yes, n)) return waits('Bless its output if it is good: a session wrote the yes, and the comment does not hold your words about this issue.');
@@ -480,7 +481,7 @@ async function one(ctx, n, blocked = false) {
       // A title may hold words that would close another issue.
       for (const way of [...ctx.ways.ways]) {
         // A merge commit keeps the commits of the branch with their authors; after a squash only the message names them, and holds the checkpoints.
-        const tail = cards.map((x, k) => trailers({ body: x.card.body, id: acts.idOf(x.card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' || k ? [] : repo.authors(from, tip), yes: k ? answers.newest(x.card.comments) : said, issue: `${ctx.repo}#${x.card.number}`, steps: k ? [] : repo.steps(from, tip), squash: way === 'squash' })).reverse().filter(Boolean).join('\n');
+        const tail = cards.map((x, k) => trailers({ body: x.card.body, id: acts.idOf(x.card), seen: merge.visible(repo.difference(from, tip), settings.visible).length > 0, authors: way === 'merge' || k ? [] : repo.authors(from, tip), yes: !k ? said : merge.ownStep(x.card) ? answers.behind(x.card.comments, answers.newest(x.card.comments)) : answers.newest(x.card.comments), issue: `${ctx.repo}#${x.card.number}`, pressed: !merge.notPressed(x.card), steps: k ? [] : repo.steps(from, tip), ...(merge.ownStep(x.card) ? { at: repo.steps(from, x.head) } : {}), squash: way === 'squash' })).reverse().filter(Boolean).join('\n');
         try {
           done = await gh.api('PUT', `repos/${ctx.repo}/pulls/${pull.number}/merge`, { sha: tip, merge_method: way, commit_title: `Merge ${branch}: ${card.title.replace(/#|GH-|\/issues\//gi, ' ')}`, commit_message: `The output of the card ${cards.map((x) => x.card.number).join(' and ')}, ${said.by === 'tool' ? `accepted by the rule: ${byTheRule(card)}` : said.by === 'session' ? `on the word of the person in a chat: ${answers.wordsOf(said)}` : 'blessed by the person'}.${tail || works.length ? `\n\n${[...works.map((w) => `${WORK}: ${w}`), tail].filter(Boolean).join('\n')}` : ''}` });
           break;

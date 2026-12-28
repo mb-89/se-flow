@@ -285,16 +285,23 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     number of the issue, for it writes with their token. The record says that a session wrote it (`by`: `session`).
     Its yes to a design lets the build start without a quote. But the result of such a design comes to the person,
     whatever the settings say, unless a quotation in that yes names the issue.
+  - A step of the process takes only the person's own press, for its text as it stands, the front matter too. A yes that a
+    session wrote down, with their words too, merges and closes no step. After the press comes at most a yes of the tool
+    that names it, as where the words of a yes with changes are settled. After a new hand-in, a conflict or a red check
+    they press again. A session is known by its record, and where that does not say so, by GitHub's note that an app
+    wrote the comment. A comment that was changed later does not count, and where one was changed since the press, they
+    press again. A step with `bless: no` needs no yes. For every
+    other issue nothing of this holds.
   - Without a yes. The rule accepts an output whose design has its yes, whose checks are green and which changes
     nothing that a person sees (`visible`; in doubt a file is seen, a test never: `**/test/`, `**/tests/`,
     `**/__tests__/`, `**/testdata/`, `**/*.test.*`, `**/*.spec.*`, `**/*_test.*`, `**/test_*.py`). The tool judges
     that from the difference, not the worker. The record names the files, choices, deviations and open points. A step
     with `bless: no` goes in by its green checks alone, but for the tool's own file and the workflows. Every other
     step waits for the person.
-  - The tool's own yes to a result counts only where the bot of GitHub wrote it and nobody changed it, for the rule runs in a workflow. In a
-    session the tool may only say that an earlier yes stands (`stands`): that one must count by itself, and nothing may be
-    handed in since. Any other
-    comment that says it is the tool's lets nothing in: the result waits for the person.
+  - The tool's own yes to a result counts only where the bot of GitHub wrote it and nobody changed it, for the rule runs
+    in a workflow. In a session the tool may only say that an earlier yes stands (`stands`): that one must count by
+    itself, and nothing may be handed in since. Any other comment that says it is the tool's lets nothing in: the result
+    waits for the person.
   - The commit that a yes is for is the one of the hand-in before it, or the one that the bot of GitHub named since. A mark
     of a commit in any other comment counts for nothing, and neither does one in a comment that was changed later, the bot's too.
   - A comment of the tool repeats words of others: a row, a title, an error, a changed line. No mark comes in with them:
@@ -406,7 +413,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     changed since. (UC2, UC5)
 
 - w. The message of a merge says in Git which issue it was, who blessed it and when: `SE-Issue: <owner/name#n>` and
-  `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Step: <step>` with the evidence that
+  `SE-Blessed: <login> <time>`, beside the note of a release; for a step also `SE-Blessed-By: person` where they
+  pressed for the whole text as it stands, also with `bless: no`, or `session` where a session wrote the yes down (o), and `SE-Step: <step>` with the evidence that
   was blessed: `SE-Inputs` and `SE-Output`, the hashes in the newest checkpoint of the step on the branch. So SE reads
   the bless from Git and asks GitHub nothing. Only a yes of a person writes these lines. A squash drops the commits of
   the branch: its message also holds the newest checkpoint of each other step (`SE-Step`, `SE-Inputs`, `SE-Output`

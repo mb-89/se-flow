@@ -287,6 +287,33 @@ test('R5.o, R2.e: a step that says bless: no goes in when its check is green, wi
   } finally { await w.close(); }
 });
 
+test('R5.o, R5.w: a step is not merged by a yes that a session wrote, with their words or without its own mark; it waits, and their press merges it', async () => {
+  const text = '---\ntemplate: step\nstep: 5.2\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted. |\n\nBottom line: the list is sorted.\n';
+  const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: text }]);
+  try {
+    sh(['update-ref', 'refs/heads/work/5.2', 'main'], w.git);
+    const head = add(w, 'work/5.2', 'sorted.md');
+    w.pulls.push('work/5.2');
+    w.issues[1].notes.push({ id: 900, body: `Handed in (wait-output).${require('../src/merge.js').headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+    const last = () => w.issues[1].notes.findLast((c) => /se:answer/.test(c.body));
+    for (const make of [(c) => { c.body = `${c.body.replace('"act":"bless"', '"act":"bless","by":"session"')}\n\nThe person said "yes, #1 is good".`; }, (c) => { c.performed_via_github_app = { slug: 'claude' }; },
+      (c) => { Object.assign(c, { performed_via_github_app: { slug: 'claude' }, body: c.body.replace('"act":"bless"', '"act":"bless","by":"tool"') }); },
+      () => { w.issues[1].body = w.issues[1].body.replace('step: 5.2', 'step: gate-6'); }]) {
+      await w.answer(1, 'bless');
+      make(last());
+      await w.look();
+      assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'sorted.md'], w.git)], [OUTPUT, ''], w.lines.join('\n'));
+      assert.match(w.issues[1].notes.at(-1).body, /Waits for you: Press Bless yourself if it is good: .*(?:takes only your own|its text has changed since your yes)/);
+    }
+    // Their press, with words: the integrator settles them, and nobody asks again.
+    await w.answer(1, 'bless', { text: 'Good. Tell me when it is in.' });
+    await w.answer(1, 'yes stands', { stands: last().id, comments: w.issues[1].notes, text: 'Your yes stands: the words ask for no change.' });
+    await w.look();
+    assert.strictEqual(w.at(1), 'closed', w.words(1) + w.lines.join('\n'));
+    assert.match(sh(['log', '-1', '--format=%B', 'main'], w.git), /SE-Issue: \S+#1\nSE-Blessed: person \S+Z\nSE-Blessed-By: person\nSE-Step: gate-6/);
+  } finally { await w.close(); }
+});
+
 test('R5.o: the commit of a yes is the one of its hand-in: no other comment and no later change brings unseen work in', async () => {
   const { headMark } = require('../src/merge.js');
   const claude = { author_association: 'OWNER', user: { login: 'person' }, performed_via_github_app: { slug: 'claude' } };
@@ -307,6 +334,35 @@ test('R5.o: the commit of a yes is the one of its hand-in: no other comment and 
       // The tool names the commit that the branch is at, and the next press is for that one: nobody is locked out.
       await w.answer(1, 'bless');
       await w.look();
+      assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'unseen.md'], w.git)], ['closed', 'unseen.md'], `${name}: ${w.words(1).slice(-600)}`);
+    } finally { await w.close(); }
+  }
+});
+
+const STEP = '---\ntemplate: step\nstep: 5.2\nestimate_min: 5\n---\n# 5.2 Sort the list\n\n## Result\n\nOutcome: the list is sorted.\n\n| ID | Question | Met | ! | Evidence |\n|---|---|---|---|---|\n| S1 | What is the result? | yes | | README.md is sorted. |\n| S2 | Does the step pass its checks? | yes | | The check is green. |\n\nBottom line: the list is sorted.\n';
+test('R5.o: the commit of a yes is the one of its hand-in: so it is for a step, too', async () => {
+  const { headMark } = require('../src/merge.js');
+  const claude = { author_association: 'OWNER', user: { login: 'person' }, performed_via_github_app: { slug: 'claude' } };
+  const ways = {
+    'a mark in a plain comment, and a yes as the tool that names the press': async (w, push, say) => { await w.answer(1, 'bless'); const press = w.issues[1].notes.findLast((c) => /se:answer/.test(c.body)); say(`I looked.${headMark(push())}`); say(press.body.replace('"act":"bless"', `"act":"bless","by":"tool","stands":${press.id}`)); },
+    'the same mark before the press': async (w, push, say) => { say(`I looked.${headMark(push())}`); await w.answer(1, 'bless'); },
+    'a hand-in after the press, and a yes as the tool that names it': async (w, push, say) => { await w.answer(1, 'bless'); const press = w.issues[1].notes.findLast((c) => /se:answer/.test(c.body)); say(`Handed in (wait-output).${headMark(push())}`); say(press.body.replace('"act":"bless"', `"act":"bless","by":"tool","stands":${press.id}`)); },
+    'the mark of the hand-in changed after the press': async (w, push) => { await w.answer(1, 'bless'); const c = w.issues[1].notes.findLast((x) => x.body.startsWith('Handed in') && /flow:head/.test(x.body)); Object.assign(c, claude, { body: `Handed in (wait-output).${headMark(push())}`, updated_at: new Date(Date.parse(w.issues[1].notes.findLast((x) => /se:answer/.test(x.body)).created_at) + 1).toISOString() }); },
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    const w = await rehearsal([{ ...cardOf(1, { labels: [OUTPUT] }), title: '5.2 Sort the list', body: STEP }]);
+    try {
+      sh(['update-ref', 'refs/heads/work/5.2', 'main'], w.git);
+      const head = add(w, 'work/5.2', 'sorted.md');
+      w.pulls.push('work/5.2');
+      w.issues[1].notes.push({ id: 900, body: `Handed in (wait-output).${headMark(head)}`, author_association: 'OWNER', user: { login: 'person' }, created_at: new Date().toISOString() });
+      let id = 7000;
+      await way(w, () => add(w, 'work/5.2', 'unseen.md'), (text) => w.issues[1].notes.push({ ...claude, id: (id += 1), body: text, created_at: new Date().toISOString() }));
+      await w.look();
+      assert.strictEqual(sh(['ls-tree', '--name-only', 'main', 'unseen.md'], w.git), '', name);
+      assert.strictEqual(w.at(1), OUTPUT, `${name}: ${w.words(1).slice(-600)}`);
+      // The tool names the commit that the branch is at, and the next press is for that one: nobody is locked out. Where the hand-in itself was changed, it first asks once more.
+      for (const press of /changed after/.test(name) ? [1, 2] : [1]) { assert.strictEqual(w.at(1), OUTPUT, `${name}, press ${press}`); await w.answer(1, 'bless'); await w.look(); }
       assert.deepStrictEqual([w.at(1), sh(['ls-tree', '--name-only', 'main', 'unseen.md'], w.git)], ['closed', 'unseen.md'], `${name}: ${w.words(1).slice(-600)}`);
     } finally { await w.close(); }
   }

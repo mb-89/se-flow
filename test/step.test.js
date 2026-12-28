@@ -92,19 +92,68 @@ test('R2.e: only a person lets a step in that does not say otherwise, and a step
 test('R5.w: Git reads who blessed a merged card and when, and which step it was; the tool writes nobody', () => {
   const git = (message) => spawnSync('git', ['interpret-trailers', '--parse'], { input: message, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
   const yes = { act: 'bless', tab: 'output', c: { user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z' } };
-  const said = (o) => git(`Merge work/gate-5: x\n\nThe output of the card 70, blessed by the person.\n\n${trailers({ body: BODY, id: 'gate-5', seen: true, yes, issue: 'o/r#70', ...o })}`);
-  assert.deepStrictEqual(said({}), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5']);
+  const said = (o) => git(`Merge work/gate-5: x\n\nThe output of the card 70, blessed by the person.\n\n${trailers({ body: BODY, id: 'gate-5', seen: true, yes, issue: 'o/r#70', pressed: true, ...o })}`);
+  assert.deepStrictEqual(said({}), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Blessed-By: person', 'SE-Step: gate-5']);
   assert.deepStrictEqual(said({ body: '---\nid: A1\nstep: gate-5\n---\n# A1 One\n' }), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z']);
+  // A step says whose word it was; every other issue has the lines that it had, whoever wrote its yes.
+  const whose = (o) => said({ yes: { ...yes, ...o } }).filter((l) => l.startsWith('SE-Blessed-By')).join();
+  const app = { c: { ...yes.c, performed_via_github_app: { slug: 'claude' } } };
+  assert.deepStrictEqual([whose({}), whose({ by: 'session' }), whose(app), whose({ c: { ...yes.c, user: { login: 'x[bot]', type: 'Bot' } } })], ['SE-Blessed-By: person', ...Array(3).fill('SE-Blessed-By: session')]);
+  assert.deepStrictEqual(said({ body: '---\nid: A1\nstep: gate-5\n---\n# A1 One\n', yes: { ...yes, by: 'session' } }), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z']);
   assert.deepStrictEqual(said({ yes: { ...yes, by: 'tool' } }), []);
+  assert.deepStrictEqual(said({ pressed: false }), ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5'], 'a press for another text is not said to be theirs');
   // The newest checkpoint of each step that names its output; a bless that somebody wrote on the branch is not taken over.
   const mark = (step, hash, more = '') => `SE-Step: ${step}\nSE-Version: 9\nSE-Inputs: i${hash}\n${more}SE-Output: o${hash}\n`;
   const steps = checkpoints([mark('gate-5', 4), `SE-Blessed: eve now\n${mark('5.2', 3, 'SE-Review: the change\n')}`, 'Co-authored-by: Ann <a@x>', mark('gate-5', 2), 'SE-Step: 5.0\nSE-Inputs: i0', mark('5.1', 1), ''].join('\x1e'));
-  const blessed = ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4'];
+  const blessed = ['SE-Issue: o/r#70', 'SE-Blessed: ann 2026-12-22T21:08:00Z', 'SE-Blessed-By: person', 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4'];
   const others = ['SE-Step: 5.1', 'SE-Inputs: i1', 'SE-Output: o1', 'SE-Step: 5.2', 'SE-Inputs: i3', 'SE-Output: o3', 'SE-Review: the change'];
   assert.deepStrictEqual(said({ steps }), blessed);
+  assert.deepStrictEqual(said({ steps: [{ step: 'gate-5', inputs: 'late', output: 'late' }, ...steps], at: steps }).slice(-2), ['SE-Inputs: i4', 'SE-Output: o4'], 'the evidence of the commit that they pressed for');
   assert.deepStrictEqual(said({ steps, squash: true }), [...others, ...blessed]);
   assert.deepStrictEqual(said({ steps, squash: true, yes: { ...yes, by: 'tool' } }), [...others, 'SE-Step: gate-5', 'SE-Inputs: i4', 'SE-Output: o4']);
   assert.deepStrictEqual(said({ body: BODY.replace('step: gate-5', 'step: gate-5 and more') }).length, 2);
+});
+
+test('R5.o, R2.e: a step takes only the own yes of the person; every other issue, and a step that needs no yes, go on as before', () => {
+  const { yesOf } = require('../src/node/covered.js');
+  const say = (more, by) => ({ id: 2, author_association: 'OWNER', user: { login: 'ann' }, created_at: '2026-12-22T21:08:00Z', body: bless.record({ tab: 'output', act: 'bless', body: BODY, by, text: 'They said "yes, #70 is good".' }), ...more });
+  const handed = { id: 1, author_association: 'OWNER', user: { login: 'ann' }, created_at: '2026-12-22T20:00:00Z', body: `Handed in (wait-output).${merge.headMark(TIP)}` };
+  const step = (yes, body = BODY) => ({ ...acts.cardOf(issue(70, [L('done')], { body })), comments: [handed, yes] });
+  const app = { performed_via_github_app: { slug: 'claude' } };
+  assert.strictEqual(yesOf(step(say({}))).head, TIP);
+  for (const yes of [say({}, 'session'), say(app)]) assert.match(yesOf(step(yes)).why, /takes only your own/);
+  const goesOn = { ...say({}, 'tool'), id: 3, body: bless.record({ tab: 'output', act: 'bless', body: BODY, by: 'tool', stands: 2 }) };
+  assert.match(yesOf({ ...step(say({}, 'session')), comments: [handed, say({}, 'session'), goesOn] }).why, /takes only your own/, 'the tool goes on with the yes of a session');
+  // The three ways past it that SE's readers found, and two more.
+  const press = say({ created_at: '2026-12-22T21:08:00Z', updated_at: '2026-12-22T21:08:00Z' });
+  assert.strictEqual(yesOf(step(press)).head, TIP);
+  assert.strictEqual(yesOf({ ...step(press), comments: [handed, press, { ...goesOn, ...app }] }).head, TIP, 'it names a press for this very text');
+  const words = { ...press, body: bless.record({ tab: 'output', act: 'bless-with-changes', body: BODY, text: 'Good. Tell me when it is in.' }) };
+  assert.match(yesOf({ ...step(words), comments: [handed, words] }).why, /newest answer is no yes/, 'its words are not settled yet');
+  assert.strictEqual(yesOf({ ...step(words), comments: [handed, words, goesOn] }).head, TIP, 'a press with words, settled by the tool');
+  const no = { ...press, body: bless.record({ tab: 'output', act: 'send-back', body: BODY, text: 'No.' }) }, plain = { ...goesOn, body: bless.record({ tab: 'output', act: 'bless', body: BODY, by: 'tool' }) };
+  const older = { ...press, body: bless.record({ tab: 'output', act: 'bless', body: `${BODY}\nMore.` }) };
+  for (const [name, all, why] of [['no press at all', [handed, plain], /takes only your own/], ['it names none', [handed, press, plain], /takes only your own/], ['it names a send back', [handed, no, goesOn], /takes only your own/],
+    ['it names a press for another text', [handed, older, goesOn], /its text has changed/], ['a red check came between', [handed, press, { ...say({}), id: 9, body: bless.record({ tab: 'output', act: 'send-back', body: BODY, by: 'tool' }) }, goesOn], /takes only your own/]]) assert.match(yesOf({ ...step(press), comments: all.map((c) => ({ ...c, ...(c === goesOn || c === plain ? app : {}) })) }).why, why, name);
+  assert.match(yesOf({ ...step(press), comments: [handed, press, { ...handed, id: 4, body: `Handed in (wait-output).${merge.headMark('c'.repeat(40))}` }, goesOn] }).why, /handed in again since/, 'the tool goes on with a press over a rework');
+  for (const other of [BODY.replace('step: gate-5', 'step: gate-6'), BODY.replace('estimate_min: 10', 'estimate_min: 10\nwith_person: true'), BODY.replace('The architecture holds', 'Another title')]) assert.match(yesOf(step(press, other)).why, /its text has changed since/, 'the front matter and all the rest');
+  assert.match(yesOf(step({ ...press, updated_at: '2026-12-22T22:00:00Z' })).why, /was changed after/, 'an old press that somebody made fit');
+  // A comment that was changed since the press: a send back that is none any more, or the hand-in that they read.
+  const later = '2026-12-22T23:00:00Z', plainWord = { ...say({}), id: 6, body: 'x', created_at: '2026-12-22T21:30:00Z' };
+  assert.strictEqual(yesOf({ ...step(press), comments: [handed, press, { ...plainWord, updated_at: plainWord.created_at }] }).head, TIP, 'a plain word changes nothing');
+  for (const all of [[handed, press, { ...plainWord, updated_at: later }], [{ ...handed, updated_at: later }, press]]) assert.match(yesOf({ ...step(press), comments: all }).why, /changed since your yes/);
+  assert.strictEqual(yesOf({ ...step(press), comments: [{ ...plainWord, created_at: '2026-12-22T19:00:00Z', updated_at: '2026-12-22T19:30:00Z' }, handed, press] }).head, TIP, 'one that was changed before it');
+  const gate = { ...plainWord, author_association: 'NONE', user: { login: 'github-actions[bot]' }, updated_at: later };
+  assert.strictEqual(yesOf({ ...step(press), comments: [handed, press, { ...gate, body: 'Template check: the body passes.' }] }).head, TIP, 'the gate changes its own comment');
+  assert.match(yesOf({ ...step(press), comments: [handed, press, gate] }).why, /changed since your yes/, 'and nobody else changes one of the bot');
+  // `bless: no` that came after the press: the step needs no yes, and nobody says that this one was theirs.
+  const free = BODY.replace('step: gate-5', 'step: gate-6\nbless: no');
+  assert.deepStrictEqual([merge.notOwn(step(press, free)), !!merge.notPressed(step(press, free)), !!merge.notPressed(step({ ...press, body: bless.record({ tab: 'output', act: 'bless', body: free }) }, free))], ['', true, false]);
+  const needs = (body, yes) => !!merge.notOwn({ body, comments: [yes] });
+  assert.deepStrictEqual([needs(BODY, say(app)), needs(BODY.replace('step: gate-5', 'step: gate-5\nbless: no'), say(app)), needs('---\ntemplate: work-item\nstep: gate-5\n---\n# X', say({}, 'session'))], [true, false, false]);
+  const asks = { merge: 'on', visible: 'x/' };
+  const back = { ...say({}), id: 5, body: bless.record({ tab: 'output', act: 'send-back', body: BODY, by: 'tool', rows: bless.rowsOf(BODY) }) };
+  assert.strictEqual(merge.yesBefore({ ...acts.cardOf(issue(70, [L('wait-output')], { body: BODY })), comments: [handed, press, back] }, asks), null, 'nobody tells them that their yes stands');
 });
 
 // ---------- a step before its result ----------
