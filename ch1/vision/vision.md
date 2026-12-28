@@ -21,7 +21,13 @@ finds a decision that they would never have made, long after others were built o
 3. Reading costs them little time.
 4. It needs nothing but GitHub and an agent.
 
+Silence is no yes. It means that the work goes on, on a branch marked as provisional. A piece counts as looked at when the
+person opened it. That is no yes either.
+
 When goals conflict, the first one wins over the second only where something goes to the outside world: a release, a public
 page, a deletion. Everywhere else the work goes on, marked as provisional, and the person may change it later.
-PROVISIONAL: this ruling follows what the person said on 28 December. It replaces the older rule that nothing goes into the main
-branch without a yes.
+Goal 3 wins over completeness: a short text that names its place beats a long one. Goal 4 gives way to the others.
+
+The rule for the main branch: a piece may go there while it is still provisional, when its mark goes with it. It ends to be
+provisional with the person's word for it, or with a release that names it. PROVISIONAL: this ruling follows what the person said on
+28 December. It replaces the older rule that nothing goes into the main branch without a yes.
