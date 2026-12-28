@@ -17,3 +17,9 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
   Sign: a round starts nothing although work is there. Answer: the tests for the platform, and a line on the page that says it.
 - K6: SE and se-flow each keep a list of the work, and the two differ.
   Sign: a step is done in SE and open on GitHub. Answer: one of them writes, the other one reads.
+- K7: A decision is made and never listed, so the person finds it late.
+  Sign: the person dislikes something that no piece names as a decision. Answer: a second agent reads each piece for hidden decisions, and
+  each such dislike is counted.
+- K8: The stop moves to the release: after weeks of silence all pieces ask at once.
+  Sign: a release has more than ten pieces that nobody looked at. Answer: a release asks once for all of them, with the list, and never
+  for each.
