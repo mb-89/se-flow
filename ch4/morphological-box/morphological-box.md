@@ -33,7 +33,7 @@ issue (O16), for it shows in public what the person read; the gist (O17), for it
   The person taps "Release" on the page and sees the list. A job starts and stops at the door of GitHub. The person approves it there. The approval names one
   commit. Only then the job gets the key for the tag. A yes that carries the sign of an app is refused.
   Seams: the page gives the job the commit and the digest of the list; the job shows both to the person at the door.
-  Doubts: two places to tap. Not for private repositories. On the person's own computer their token can approve.
+  Doubts: two places to tap. Not for private repositories: they keep the typed yes. On the person's own computer their token can approve.
 - The signed yes. As the held door, and the page signs the digest with a passkey (O4). The job checks it behind the door.
   Doubts: about 200 lines more, and a way for a lost phone. The page must come from one fixed address, so a page opened from a file cannot do it. We did not try
   it on a phone.
@@ -49,16 +49,12 @@ PROVISIONAL: the held door. Chapter 5 judges it with the criteria once more.
 | Little time (C4) | several steps by hand | two places | two places and a finger |
 | Easy to begin (C5) | nothing to do | one set-up, public repositories | the same, and a passkey for each project |
 | Little to build (C7) | nothing | one job, one step of `setup` | the most |
-| One rule with SE (C8) | no | proposed to SE, no answer yet | later |
+| One rule with SE (C8) | no | yes: `docs/whose-word.md` | later |
 
 The signed yes is the next step up. It comes when an agent on the person's own computer counts as a danger, and not only as a slip.
 
-The one rule, for SE and se-flow:
-
-1. A sign can only say "this is an agent". It never proves the person.
-2. Inside, nothing needs a proof. A false dislike costs work, and publishes nothing.
-3. To the outside nothing goes on a comment, a label, a commit or a typed yes. It goes through the door.
-4. The record says how the yes was given, and for which commit.
+The one rule for SE and se-flow stands in `docs/whose-word.md`. SE's integrator agreed to it, with one change: where a project has no such door, the yes typed in
+the person's own terminal stays, and the tool says that it stops a slip and no fraud. That covers private repositories too.
 
 ## The order of what is not built
 
