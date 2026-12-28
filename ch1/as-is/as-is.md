@@ -24,5 +24,8 @@ The root cause, by asking why:
 4. Why did each ask? The tool held an answer to be the only sign that the person agrees.
 5. Why? Nothing told it which decisions the person cares about, and a later change was seen as too dear.
 
+This iteration takes up causes 1 to 4: work goes on without a yes. Cause 5 stays open. Nothing tells the tool which decisions the person
+cares about; each dislike is a first sign, and nobody collects them yet.
+
 Evidence: the count of waiting issues is from the page of 28 December. The rest is from `SPEC.md` (stories S1 to S3) and from
 the issues of both repositories.
