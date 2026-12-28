@@ -20,7 +20,7 @@ risk are Q7, Q9 and Q10: they drive the architecture.
   Check: the page test "R5.ah: sixty pieces stay a short list". It measures one row, three lines at most, and counts the themes. The ten lines are not
   measured yet. Importance high, risk medium.
 - Q7: No answer of the person is sent twice, and none is lost, with the connection cut at each call.
-  Check: the page tests "R5.l: an answer is cut at each of its calls". They hold it for a yes; a dislike has no such test yet. Importance high, risk high.
+  Check: the page tests "R5.l: an answer is cut at each of its calls". They hold it for a yes; a dislike has no such test, and can be sent twice today: when the reply is lost, the page says "Not sent". Importance high, risk high.
 - Q8: The person looks through a piece in 30 seconds or less, in the middle. That is 20 pieces in ten minutes.
   Check: the times between two taps on "Next", counted on the device of the person and sent nowhere. A guess. Importance medium, risk medium.
 - Q9: A dislike becomes changed work within 24 hours in 9 of 10 cases.
