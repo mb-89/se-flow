@@ -30,7 +30,8 @@ function off(card, setting) {
 }
 
 const HANDED_IN = ['wait-output', 'done'];
-const onto = (card, blockers, setting) => !narrowed(setting == null ? 'off' : setting, whereOf(card), groupOf(card), 'provisional')
+// A step of the process never does: nobody goes past a step that has no yes yet.
+const onto = (card, blockers, setting) => !checks.isStep(card.body) && !narrowed(setting == null ? 'off' : setting, whereOf(card), groupOf(card), 'provisional')
   && blockers.every((b) => b && b.kind === 'card' && b.repo === card.repo && HANDED_IN.includes(b.state));
 
 // ---------- the decisions ----------

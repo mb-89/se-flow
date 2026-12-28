@@ -31,7 +31,7 @@ function fake(answers = {}) {
       throw e;
     }
     if (a === undefined) {
-      if (method === 'GET' && /comments/.test(p)) return [];
+      if (method === 'GET' && /comments|dependencies\/blocked_by/.test(p)) return [];
       // No file was moved, unless the test says so.
       if (method === 'GET' && /^commits\?sha=[^&]*&path=/.test(p)) return [];
       if (method === 'GET') { const e = new Error(`no recorded answer for ${key}`); e.status = 404; throw e; }

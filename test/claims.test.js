@@ -23,6 +23,7 @@ function github(cards, runs = {}) {
   gh.request = async (method, p, b) => {
     if (gh.before) await gh.before(method, p);
     if (gh.down(method, p)) throw Object.assign(new Error('GitHub gave no answer (socket hang up)'), { fault: 'platform', passing: true });
+    if (/dependencies\/blocked_by/.test(p)) return [];
     const m = /^issues\/(\d+)(\/labels|\/comments)?(?:\/(.+))?/.exec(p);
     const run = /^actions\/runs\/(\d+)$/.exec(p);
     if (run) { if (runs[run[1]]) return runs[run[1]]; throw Object.assign(new Error('gone'), { status: 404, fault: 'platform' }); }

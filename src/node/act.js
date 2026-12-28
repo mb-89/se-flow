@@ -107,18 +107,19 @@ function mayGoOut(...texts) {
 // What an act must know of the cards around its own (SPEC R5.y): a build, the handed-in work of its open blockers that it stands on; an
 // output that is sent back, the provisional issues that stand on it.
 async function around(card, act, opts, notes, request, open) {
-  const read = async (end) => (await request('GET', `issues/${card.number}/dependencies/${end}?per_page=100`)).map(acts.cardOf).filter((c) => c.open && c.kind === 'card');
+  const read = async (end) => (await request('GET', `issues/${card.number}/dependencies/${end}?per_page=100`)).map(acts.cardOf).filter((c) => c.open && c.kind !== 'milestone');
   const setting = opts.provisional;
   if (act === 'send back' && card.state === 'wait-output') {
     if (!setting || setting === 'off') return {};
     const built = (await read('blocking')).filter((c) => c.marks.provisional);
     return built.length ? { built: sortRefs(built.map((c) => c.ref)).map((r) => R.short(r, card.repo)) } : {};
   }
-  const builds = ['wait-input', 'input-blessed'].includes(card.state) || (card.state === 'sent-back' && engine.reworkPhase({ ...card, ...fromComments(notes) }) === 'build');
-  if (act !== 'pull' || !builds || !setting || setting === 'off') return {};
+  const builds = (card.state === 'ready' && processSteps.isStep(card.body)) || ['wait-input', 'input-blessed'].includes(card.state) || (card.state === 'sent-back' && engine.reworkPhase({ ...card, ...fromComments(notes) }) === 'build');
+  if (act !== 'pull' || !builds) return {};
   const waits = await read('blocked_by');
   const name = (c) => R.short(c.ref, card.repo);
-  if (!provisional.onto(card, waits, setting) && waits.length) throw new Error(`#${card.number} is a build with open blockers ${waits.map(name).join(', ')}; expected each one merged, or handed in where the setting provisional lets a build stand on it; remedy: take another card`);
+  if (!provisional.onto(card, waits, setting) && waits.length) throw new Error(`#${card.number} is a build with open blockers ${waits.map(name).join(', ')}; expected each one merged${processSteps.isStep(card.body) ? '' : ', or handed in where the setting provisional lets a build stand on it'}; remedy: take another card`);
+  if (!setting || setting === 'off') return {};
   const ahead = waits.length || card.marks.provisional || card.state === 'wait-input';
   if (!ahead || (card.state === 'wait-input' && provisional.off(card, setting))) return {};
   // It starts from the shared branch, with all provisional work that is there.

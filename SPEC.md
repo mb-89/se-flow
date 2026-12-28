@@ -96,6 +96,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that is done with the person is given to nobody, also after a send back, and no round starts a session for it: the
   session that they talk to claims it by its number. That is each step that says `with_person: true`, and each one of
   the first chapters (`person_chapters`, 4): there the person is at every step. `waiting` names those that are ready.
+  A claim by its number looks at the blockers as the queue does, whatever the setting `provisional` says, and names
+  those that are not merged. No step goes on over one that is handed in or has its yes only.
   (UC3)
 - c. The order has tiers, then a score. Tiers: urgent, then the current milestone, then the next. A card a person
   marks urgent puts every open card it depends on, directly or through others, in the urgent tier with it. (UC2, UC3)

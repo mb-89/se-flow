@@ -213,3 +213,19 @@ test('R5.o: a step that says bless: no goes in with green checks; the mark, a qu
   assert.deepStrictEqual([merge.moves(at(free), on), merge.mayMove(at(free), on), merge.moves(at(BODY), on)], [true, true, false], 'the round looks at it');
   assert.strictEqual(trailers({ body: free, id: 'gate-5', yes: { act: 'bless', by: 'tool', c: { user: { login: 'github-actions[bot]' } } }, issue: 'o/r#70' }), '');
 });
+
+test('R3.b: nobody claims a step past what it waits for, by its number either, with or without the setting provisional', async () => {
+  const claim = (body, labels, blocked, provisional) => { const gh = fake({ 'GET issues/6': issue(6, labels, { title: '3.0', body }), 'GET issues/6/dependencies/blocked_by?per_page=100': blocked }); return act.run(6, 'pull', { role: 'agent', by: 'w', base: 'main', provisional, dry: true, only: { person_chapters: 9 } }, { request: gh.request, repo: gh.repo, env: {} }); };
+  const gate = (labels, o) => issue(5, labels, { title: 'gate-2', body: todo('gate-2'), ...o });
+  for (const provisional of [undefined, 'off', 'on']) {
+    for (const [name, at] of Object.entries({ ready: gate([]), waits: gate([L('wait-output')]), blessed: gate([L('done')]), plain: { ...issue(5, []), labels: [] } })) {
+      await assert.rejects(claim(todo('3.0'), [], [at], provisional), /#6 is a build with open blockers #5; expected each one merged; remedy/, `${name}, ${provisional}`);
+    }
+    await assert.rejects(claim(todo('3.0'), [L('sent-back')], [gate([])], provisional), /open blockers #5/, 'a rework too');
+    assert.strictEqual((await claim(todo('3.0'), [], [gate([L('done')], { state: 'closed' })], provisional)).to, 'build');
+  }
+  const held = queue([mk(5, [L('wait-output')], { body: todo('gate-5') }), mk(6, [], { body: todo('6.0'), blockedBy: [5] })]).held.find((h) => h.card.number === 6);
+  assert.strictEqual(held.held.id, 'no_blocker');
+  const on = pull.order({ role: 'agent', ...world([mk(5, [L('wait-output')], { body: todo('gate-5') }), mk(6, [], { body: todo('6.0'), blockedBy: [5] })]), settings: { ...defaults, provisional: 'on' } });
+  assert.deepStrictEqual(on.order.map((x) => x.card.number), [], 'and the queue gives it to nobody');
+});
