@@ -25,3 +25,6 @@ format: raid/1
 | A8 | assumption | A piece may stand in the main branch while it is provisional | 2 | 4 | somebody uses the main branch and takes a provisional piece for a finished one |  | chat se-flow-trial-2 |  |
 | A9 | assumption | An agent runs within a day and finds the words of the person | 3 | 3 | a dislike with no answer after a day |  | chat se-flow-trial-2 |  |
 | A10 | assumption | Ten minutes in an evening are about right | 3 | 2 | the person stops before half of the new pieces |  | chat se-flow-trial-2 |  |
+| A11 | assumption | A public branch is not the outside world | 2 | 4 | somebody uses or cites work of a provisional branch |  | chat se-flow-trial-2 |  |
+| A12 | assumption | The tool can tell the act of the person from the act of an agent | 3 | 5 | an answer stands on an issue that the person does not know of |  | chat se-flow-trial-2 |  |
+| A13 | assumption | A second agent finds most of what the first one left out | 3 | 4 | it misses more than two of ten planted decisions |  | chat se-flow-trial-2 |  |
