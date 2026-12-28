@@ -1,6 +1,6 @@
 # What stands provisionally, 27 December 2026
 
-Each piece is a branch above main 7791d3b or a little before it. Nothing of it is on main. The way in: take the commit onto main. The way out: do not take it, or revert it.
+Each piece is a branch above main f0cd592 or a little before it. Nothing of it is on main. The way in: take the commit onto main. The way out: do not take it, or revert it.
 
 ## Ready
 
@@ -46,28 +46,22 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 - It does not stand on `provisional/together`: it meets #58 in four files. If you take both, an agent joins them.
 - The way in: take the commit. The way out: revert it.
 
-### No agent lets a result in by writing as the tool: `provisional/tools-own-yes`, 6e700c4
-- Two holes are live on main. An agent can write a comment that looks like the tool's own yes, and its result goes in without you. Or it can put work that you never saw under your real press. Nobody has used either in SE.
-- What you see: nothing on a usual day. A result with such a false comment waits for you.
-- Limits: an agent that writes with your account can still write a yes that looks like your own press. A false yes of the tool to a design still starts its build.
-- Tests: 1127 module tests and 31 page cases, all that the change reaches. The new ones were red first, one with real Git. Of the real records of SE none would have been refused, but SE has no yes of the tool yet.
-- The way in: take the commit. The way out: revert it.
-
-### A step of the process takes only your own yes: `provisional/whose-yes`, 4d1133c
+### A step of the process takes only your own yes: `provisional/whose-yes`, 6c3b6e9
 - What you see: a yes that an agent wrote down for you does not count for a step of the process, such as the end of a chapter. The step waits and says that you press Bless yourself. For every other issue nothing changes.
 - SE needs it for its #2516. Git then says for each step whether you or a session gave the yes.
 - After any change of the step, a conflict or a red check, you press once more.
 - Limits: an agent on your own computer that uses your GitHub token looks like you. A session can delete a comment of yours, and nothing shows it.
-- Tests: 1128 module tests and 31 page cases, all that the change reaches. The new ones were red first.
+- Tests: 1130 module tests and 31 page cases, all that the change reaches. The new ones were red first.
 - It is not on `provisional/together`.
 - The way in: take the commit. The way out: revert it.
 
-### All of it on one branch: `provisional/together`, 9f330af
-- It holds #47, #48, #56, #57, #58, #59 and the points of the progress map, on main 7791d3b. Each also stands alone.
-- Tests: 1516 module tests, all that the change reaches, and 25 page cases by name. Not run: all page cases together (OP10 of #57).
+### All of it on one branch: `provisional/together`, b7782bf
+- It holds #47, #48, #56, #57, #58, #59 and the points of the progress map, on main f0cd592. Each also stands alone.
+- Tests: 1518 module tests, all that the change reaches, and 25 page cases by name. Not run: all page cases together (OP10 of #57).
 
 ## On main since the last list
 
+- f0cd592: two holes are closed. An agent could write a comment that looked like the tool's own yes, and its result went in without you. Or it could put work that you never saw under your real press. Nobody had used either in SE. What stays: an agent that writes with your account can still write a yes that looks like your own press, or change or delete a no of yours. The way out: revert that commit.
 - 7791d3b: "Take back the yes" in the opened row of an issue. After your yes, the text of a design could not be changed any more, not even by you. One tap opens it again. The way out: revert that commit.
 
 ## Waiting for an answer
@@ -80,6 +74,7 @@ Each piece is a branch above main 7791d3b or a little before it. Nothing of it i
 
 ## Small things, known and not done
 
+- A rehearsal that runs on an old build of the tool does not say so.
 - The plan keeps an empty line when the last open issue goes.
 - The note "kept" stands only on the first row of the answers that wait to be sent.
 - Bless stays green on an issue whose text says not to press it.
