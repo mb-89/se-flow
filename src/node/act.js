@@ -150,7 +150,7 @@ async function run(number, act, opts, how = {}) {
   if (act === 'push' && opts.measured && card.state === 'build') opts = { ...opts, body: opts.measured(opts.body, { number, repo: repo.full, notes, dry: opts.dry }) };
   // The tests of a design run before anything is written (SPEC R4.e).
   if (opts.prove) opts = { ...opts, red: await opts.prove(card) };
-  if (act === 'create') opts = { ...opts, after: await processSteps.before(opts.body, request) };
+  if (act === 'create') opts = { ...opts, ...await processSteps.before(opts.body, request) };
   const near = card && card.open ? await around(card, act, opts, notes, request, open) : {};
   const asked = Object.assign({ comments: notes, owner: ownerHere(how.env) }, opts, near);
   // What a step waits for may have come after its claim.

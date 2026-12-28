@@ -5,7 +5,8 @@
 //   withYou(body, settings)   whether it is done in a session with the person: with_person, or a chapter up to person_chapters
 //   needsNoBless(body)        `bless: no`: it goes in when its checks are green
 //   KEYS                      the keys that a hand-in keeps
-//   before(body, request)     the open issues of the steps that `after` names, as refs; a name with none is refused
+//   before(body, request)     { after, gate }: the open issues of the steps that `after` names, and the open gate of its own chapter, which waits for it, as refs. A name
+//                             with no open issue is refused, and so is a step before a gate that is with the person
 'use strict';
 const B = require('./body.js');
 const R = require('./ref.js');
@@ -24,18 +25,22 @@ const withYou = (body, settings) => isStep(body) && (says(front(body).with_perso
 const needsNoBless = (body) => isStep(body) && says(front(body).bless, 'no');
 
 async function before(body, request) {
-  const names = isStep(body) ? listOf(front(body).after || []).map(String) : [];
-  if (!names.length) return [];
+  if (!isStep(body)) return { after: [], gate: null };
   const open = [];
   for (let page = 1, got; page === 1 || got.length === 100; page += 1) {
     got = (await request('GET', `issues?state=open&labels=${encodeURIComponent(def.github.card)}&per_page=100&page=${page}`)) || [];
     open.push(...got.filter((i) => !i.pull_request && isStep(i.body)));
   }
-  return names.flatMap((name) => {
-    const those = open.filter((i) => String(front(i.body).step) === name);
+  const names = listOf(front(body).after || []).map(String), called = (name) => open.filter((i) => String(front(i.body).step) === name);
+  const after = names.flatMap((name) => {
+    const those = called(name);
     if (!those.length) throw new Error(`front matter after names the step "${name}", and no open issue has it; expected the \`step:\` of an open step; remedy: put that step in first, or take the name out where it is done`);
     return those.map((i) => R.ref(i.number));
   });
+  const own = `gate-${chapterOf(body)}`, [gate] = String(front(body).step) === own || names.includes(own) ? [] : called(own);
+  const asked = gate && gate.labels.some((l) => ['wait-output', 'done'].some((id) => def.states.find((s) => s.id === id).labels.includes(l.name)));
+  if (asked) throw new Error(`${own} (#${gate.number}) is with the person already, and this step belongs before it; expected a gate that still waits for its steps; remedy: the person sends the gate back first, or the step goes into the next chapter`);
+  return { after, gate: gate ? R.ref(gate.number) : null };
 }
 
 module.exports = { KEYS, isStep, hasResult, withYou, needsNoBless, before };

@@ -164,6 +164,26 @@ test('R2.e: after links to the open issue of the step it names, also past the fi
   assert.deepStrictEqual(none.writes(), []);
 });
 
+test('R2.e: a step that is made later goes before the open gate of its chapter; where the gate is with the person already, it is refused', async () => {
+  const list = (issues) => ({ 'GET issues?state=open&labels=se%3Apackage&per_page=100&page=1': issues });
+  const gate = (labels = []) => issue(5, labels, { title: 'gate-5', body: todo('gate-5') });
+  const to = (gh) => gh.writes().filter((c) => /blocked_by$/.test(c.path)).map((c) => [c.path, c.body.issue_id]);
+  for (const labels of [[], ['se:build'], [L('sent-back')]]) {
+    const gh = github(list([gate(labels), issue(6, [], { body: todo('gate-6') })]));
+    await create(gh, todo('5.8'));
+    assert.deepStrictEqual(to(gh), [['issues/5/dependencies/blocked_by', 9070]], labels.join());
+  }
+  const none = async (body, issues) => { const gh = github({ ...list(issues), 'GET issues/5': gate() }); await create(gh, body); return to(gh); };
+  assert.deepStrictEqual(await none(todo('6.1'), [gate()]), [], 'another chapter');
+  assert.deepStrictEqual(await none(todo('gate-5'), [issue(7, [], { body: todo('5.1') })]), [], 'a gate waits for no gate');
+  assert.deepStrictEqual(await none(todo('5.9', 'after: [gate-5]\n'), [gate()]), [['issues/70/dependencies/blocked_by', 9005]], 'one that comes after the gate does not go before it');
+  for (const state of ['wait-output', 'done']) {
+    const gh = github(list([gate([L(state)])]));
+    await assert.rejects(create(gh, todo('5.8')), /gate-5 \(#5\) is with the person already.*expected.*remedy/);
+    assert.deepStrictEqual(gh.writes(), []);
+  }
+});
+
 test('R2.e: a step is pulled into its build with no design; its branch begins with its name, and a claim that ends keeps the branch', async () => {
   const gh = fake({ 'GET git/ref/heads/work/5.1': { status: 404 }, 'GET git/ref/heads/main': { object: { sha: 'm' } }, 'GET git/commits/m': { tree: { sha: 't' } }, 'POST git/commits': { sha: 'c' }, 'POST issues/7/comments': { id: 5, created_at: '2026-12-22T10:00:00Z' }, 'GET issues/7': issue(7, [], { body: todo('5.1') }) });
   const card = acts.cardOf(issue(7, [], { body: todo('5.1'), title: '5.1 Write it' }));

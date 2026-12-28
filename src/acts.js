@@ -289,7 +289,7 @@ const ACTS = {
     if (done) steps.push(...hasWork({ branch, base: o.base || 'main' }, o.built || {}));
     steps.push({ method: 'POST', path: 'issues', body: { title: title.trim(), body: text, labels: newLabels(kind, t.to).concat(!done && processSteps.withYou(o.body, o.settings) ? [labelOf('with-person')] : []) }, save: 'new' });
     refs.forEach((b, i) => steps.push({ method: 'POST', path: 'issues/{new.number}/dependencies/blocked_by', body: { issue_id: from(`named${i}.id`) } }));
-    if (plan) steps.push({ method: 'POST', path: `${plan}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
+    for (const x of new Set([plan, o.gate && pathOf(o.gate)].filter(Boolean))) steps.push({ method: 'POST', path: `${x}/dependencies/blocked_by`, body: { issue_id: from('new.id') } });
     if (done) steps.push(...opens({ branch, base: o.base || 'main', title: title.trim() }, ['Step: #', from('new.number')]), handedIn('{new.number}', `Handed in (${t.to}).`));
     return { from: 'new', to: t.to, steps, behind: refs, branch: done ? branch : null };
   },

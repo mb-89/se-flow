@@ -75,7 +75,9 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   While something that it waits for is not merged, its result does not come to the person: `new` with a result and the
   hand-in refuse, and name what is open.
   All else is as for every output. A step that a claim gives up is ready again and keeps its branch. A hand-in keeps
-  `step`, `with_person`, `after` and `bless`. (UC1, UC4, UC5)
+  `step`, `with_person`, `after` and `bless`. A step that is made later goes before the open gate of its chapter
+  (`gate-<n>`): the gate waits for it too. Where that gate is with the person already, or has its yes, the step is
+  refused. (UC1, UC4, UC5)
 
 - f. `streams` says for each stream how much is left, when it probably ends, and how many days are left before the
   `deadline`. A stream is a line of issues that runs beside the others: the file of the setting `streams` names them,
