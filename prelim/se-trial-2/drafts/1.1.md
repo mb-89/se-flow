@@ -1,0 +1,27 @@
+# Vision
+
+PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it.
+
+## Vision
+
+One person leads several software projects, and agents do the work. The person looks at a phone twice a day. They see in
+plain words what was done and what was decided for them. They say what they do not like. Nothing stands still because
+they did not answer.
+
+The agents find the next piece of work by themselves, hand it in, and take up each word of the person.
+
+The bet: a person can steer by short texts and by their dislikes, and need not read code. It does not pay off for work where
+each change must be read by a person before it counts, for example by law. This would show that it failed: the person
+finds a decision that they would never have made, long after others were built on it, and nothing had told them.
+
+## Goals
+
+1. The person stays in charge: they see each decision, and can change it.
+2. The work goes on without them.
+3. Reading costs them little time.
+4. It needs nothing but GitHub and an agent.
+
+When goals conflict, the first one wins over the second only where something goes to the outside world: a release, a public
+page, a deletion. Everywhere else the work goes on, marked as provisional, and the person may change it later.
+PROVISIONAL: this ruling follows what the person said on 28 December. It replaces the older rule that nothing goes into the main
+branch without a yes.
