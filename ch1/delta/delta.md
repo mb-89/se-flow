@@ -4,8 +4,8 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 
 ## Gap
 
-Tools exist that start many agents, and tools exist that show their changes for review. We read about four. In each, a change
-or a plan stops for a review of the person. We tried none. We found no page that says that work goes on without an answer, with each
+Tools exist that start many agents, and tools exist that show their changes for review. We read about four, and tried none.
+In Kandev a plan or a change stops for a review of the person, and in GitHub Copilot a pull request does. Of the others we do not know it. We found no page that says that work goes on without an answer, with each
 decision kept in plain words and a dislike taken days later as new work.
 
 In se-flow itself this is missing: an iteration runs on a branch while repairs go to the main branch; the steps of a process and the
