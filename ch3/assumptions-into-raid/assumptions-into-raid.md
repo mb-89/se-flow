@@ -32,3 +32,5 @@ The register `docs/raid.md` has each with its probability, impact and sign.
   If wrong: hidden decisions stay hidden (K7). Q10 measures it.
 - A14: A second reading of each piece is worth its tokens.
   If wrong: it costs more than the work that it reads. Then only pieces with decisions, or one evening's pieces together, get one. Q11 measures it.
+- A15: What the person opened can be kept where all their devices and the release read it, and nobody else needs to.
+  If wrong: a release cannot name the unopened pieces first (F12), and the phone and the computer differ (F50).
