@@ -10,7 +10,7 @@ All pages were read on 28 December 2026.
   gates, use from a phone. Its rule: "review every change, decide what ships".
 - GitHub Copilot with mission control
   (<https://github.blog/ai-and-ml/github-copilot/how-to-orchestrate-agents-using-mission-control/>): an issue goes to an
-  agent, which opens a pull request. One view shows all agents.
+  agent, which opens a pull request, and a person reviews it. One view shows all agents.
 - Vibe Kanban (<https://vibekanban.com/>): a board for many agents at once. Its page says that it is ending as a product and goes
   on as open source.
 - CodeRabbit (<https://docs.coderabbit.ai/knowledge-base/learnings.md>): reviews changes and keeps remarks as rules for later.
