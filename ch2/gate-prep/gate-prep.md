@@ -9,7 +9,7 @@ PROVISIONAL: an agent wrote this on 28 December 2026. The person has not read it
 - Each value proposition has a story step: V1 and V4 in S4, V2 in S4 and S8, V3 in S5, V6 in S7. V5 stands in S3, in `SPEC.md`.
 - Each story step is in a use case: S4 in UC10, S5 in UC11, S6 in UC12, S7 in UC13, S8 in UC14.
 - Each use case names its stories, and has a main path, variations and failures: UC10 to UC14, yes.
-- Each assumption is in the RAID register, A1 to A10 in `docs/raid.md`, and each use case names those it relies on.
+- Each assumption is in the RAID register, A1 to A13 in `docs/raid.md`, and each use case names those it relies on.
 
 ## Points from earlier chapters
 
