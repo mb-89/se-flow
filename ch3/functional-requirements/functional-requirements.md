@@ -17,7 +17,8 @@ the second iteration adds, and which old ones it changes.
 ## Look through (UC10)
 
 - F1: The system shall show each piece of the provisional branch as one row with one sentence.
-  From: UC10, V2, V4. Check: a branch with the commit "Provisional A1 #1: the list has a filter" gives one row, "The list has a filter". Built (R5.ah).
+  From: UC10, V2, V4. Check: a branch with the commit "Provisional A1 #1: the list has a filter" gives one row, "The list has a filter". In part: a commit "Take in main", which the tool itself makes, ends the list today, and
+  the pieces below it are missing.
 - F2: The system shall show for each decision of a piece what was chosen, the other option and the reason.
   From: UC10, V2. Check: a commit with "the word is count; instead of tally; why: shorter" shows these three texts. Built (R5.ah).
 - F3: When the person closes a piece that they opened, the system shall take it out of the list of new pieces.
@@ -35,7 +36,11 @@ the second iteration adds, and which old ones it changes.
 - F27: While a piece in the main branch is provisional, the system shall show it in the list with its mark.
   From: UC10, V2, A8. Check: A1 is merged into main with no yes: the list still has it, with "provisional". Not built: the list reads the provisional branch.
 - F28: If a piece has no sentence, then the system shall show its name and "no sentence".
-  From: UC10, V4. Check: the commit "Provisional A1 #1:" with no text gives the row "A1, no sentence". In part: today the name of the issue stands there, and nothing says that the sentence is missing.
+  From: UC10, V4. Check: the commit "Provisional A1 #1:" with no text gives the row "A1, no sentence". In part: a commit with no text after the colon gives no row at all today. One with a longer text
+  and no sentence shows the name of its issue.
+- F50: The system shall keep which pieces the person opened in one place that each of their devices and the release read.
+  From: UC10, UC12, V2, A15. Check: a piece opened on the phone stands under "Looked at" on the computer, and the release counts it as opened. Not built: each
+  browser keeps its own list.
 - F39: The system shall fold the pieces into the themes that the branch names, the newest theme on top.
   From: UC10, V4. Check: 30 pieces of "Safety", 29 of "Speed" and one of none give three rows. Built (R5.ah).
 - F49: While no unopened piece is older than 14 days, the system shall show the newest piece first.
@@ -50,7 +55,7 @@ the second iteration adds, and which old ones it changes.
 - F8: If the comment cannot be sent, then the system shall keep the words and say that they were not sent.
   From: UC11. Check: with no network the text field still holds "Too loud". Built (R5.ah).
 - F9: When a dislike stands on an issue, the system shall give it to the next round as work, before new work.
-  From: UC11, V3. Check: a dislike on #6 and two ready issues: the round names #6 first. Not built: no round reads them.
+  From: UC11, V3. Check: a dislike on #6 and two ready issues: the round names #6 first. In part: a round reads the dislike while the issue waits for an answer, and not when it is worked on or closed.
 - F10: When an agent has answered a dislike, the system shall show the piece as new again, with the answer.
   From: UC11, V3. Check: an answer on #6 with no new commit brings the piece to the top. Not built.
 - F11: The system shall name to the agent which pieces stand on the one that is disliked.
@@ -95,16 +100,16 @@ the second iteration adds, and which old ones it changes.
 - F17: If a decision goes to the outside world, then the system shall hold the piece for the person.
   From: UC13, K3. Check: a piece that publishes a page waits, and one that changes a text does not. Not built.
 - F19: When an agent hands in, the system shall name the tests that its change touches.
-  From: UC13, V6. Check: a change of `src/ref.js` names `test/ref.test.js` or the tests that load it, and not all. Built on a branch (#57).
-- F20: When all work of a branch is in the main branch, the system shall delete that branch.
-  From: UC13, V6. Check: `work/A1` is merged: the next round has it gone, and `work/A2` is there. Built on a branch (#56).
+  From: UC13, V6. Check: a change of `src/ref.js` names `test/ref.test.js` or the tests that load it, and not all. In part, on a branch (#57): the hand-in itself names no tests.
+- F20: When all work of a branch of one piece is on the provisional branch or in the main branch, the system shall delete that branch.
+  From: UC13, V6. Check: `work/A1` is joined to the provisional branch: the next round has it gone, and `work/A2` is there. In part, on a branch (#56): it goes on a command only, and when the main branch has the work.
 - F44: When an agent hands in, the system shall join the piece to the provisional branch as one commit that lists its decisions.
   From: UC13, V1, V2. Check: a hand-in of A1 gives one commit "Provisional A1 #1" with a line for each decision. Built behind the setting (R5.z).
 - F45: If the work does not fit to the provisional branch, then the system shall give it back to an agent, and not to the person.
   From: UC13, V1. Check: A1 and A2 change one line in two ways: the second goes to an agent with both. In part: today the conflict with the main branch
   does so, after the yes (R5.o).
 - F46: The system shall write no token and no secret into a commit, an issue or a page.
-  From: UC13, K3. Check: a hand-in with a text such as "ghp_..." is refused, and the refusal does not repeat it. Built (R4.a).
+  From: UC13, K3. Check: a hand-in with a text such as "ghp_..." is refused, and the refusal does not repeat it. In part: issues and comments are read for it (R4.a). Commits and pages are not.
 
 ## Second reader (UC14)
 
@@ -121,14 +126,14 @@ the second iteration adds, and which old ones it changes.
 
 ## One line for each outside box
 
-- F21: The system shall read and write issues, branches and jobs by the REST API of GitHub, version 2022-11-28.
+- F21: The system shall read and write issues, branches and jobs by the REST API of GitHub, version 2022-11-28. Only the numbers of the Statistics come by GraphQL.
   From: UC10, UC11, UC12, UC13. Check: each call has that version in its head, for example `GET /repos/o/r/issues`. Built (`src/node/door.js`).
 - F22: The system shall read its settings from `flow.yaml` or from `components.flow` of `se.yaml`.
   From: UC13. Check: `max_workers: 4` in `flow.yaml` is shown by `settings` with its source. Built (R9.c).
 - F23: Where a project uses SE, the system shall take the state of a step from the commits of SE, and keep no state of its own.
   From: UC13, K6. Check: a commit with `SE-Step: 2.1` and nothing on GitHub shows step 2.1 as done. Not built.
 - F48: The system shall try each thing that it takes as true of GitHub and Claude Code with one command.
-  From: UC13, K5, A6. Check: `platform` ends with an error when one probe fails, and names what leans on it. Built (R7.f).
+  From: UC13, K5, A6. Check: `platform` ends with an error when one probe fails, and names what leans on it. In part (R7.f): nothing tries A4, and A6 is tried by hand only.
 - F24: The system shall need no more to begin than a GitHub repository and one command.
   From: UC13, V5. Check: `setup --write` in an empty repository ends with a list of what is there. Built (R9.d).
 
@@ -136,7 +141,10 @@ the second iteration adds, and which old ones it changes.
 
 | Old | Says | Then |
 |---|---|---|
-| R1 to R9, in general | a review with a yes stands in the middle of the flow | this page holds where the two differ |
+| R2.b | no round starts the design of an issue that an agent wrote before the person knows of it | it starts, provisionally; F2 shows it |
+| R3.b | a step of the first four chapters is given to nobody, for the person is at each step | an agent works it, on a provisional gate; the gate still takes only the yes of the person |
+| R4.d | a question to the person is a good hand-in | it is a decision with its other option (F16); a question is right only for the outside world (F17) |
+| R5.ah | the newest piece always stands on top | F26: after 14 days with no look the oldest |
 | R4.g, R5.o | nothing goes into the main branch without a yes, but by the rule | a piece may go in provisional, with its mark, where the project says so |
 | R5.y | a provisional piece waits for one Bless | it waits for nothing; a release asks |
 | R5.z | into the main branch go only lines with a yes to exactly that state | also provisional lines, where the project says so; F27 keeps them in sight |
@@ -148,6 +156,7 @@ the second iteration adds, and which old ones it changes.
 
 - OP10: the older use cases get no story now. The iteration changes two of them, and this page says how.
 - OP18: the pointer in `SPEC.md` is there.
+- OP19: it was left out on purpose. It is OP19 of gate 1, the trial of Kandev, and chapter 4 has it.
 - OP20: the warning goes by age, F26, not by the number of pieces. The number in the register is still a guess. It is measured with the first
   release, and changes then.
 - OP21: "Decision" and "Provisional" are explained above. The passage that stands twice says the same in both places. It goes from one of them
