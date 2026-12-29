@@ -511,7 +511,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - It reads the branch `provisional/all`, where people join work by hand, else `provisional_branch`, and says which. It
     follows the first parents: a commit `Provisional <ID> #<issue>: <what it is>` is a row, also with no issue, and what a
     merge brings is none. The list ends at the newest line `Provisional list starts after <commit>` (or `starts here`), and
-    with no such line at the first commit that is none of the branch's own.
+    with no such line at the first commit that is none of the branch's own. The page reads on until then, 4000 commits at
+    most. Where it stops before, it says so on the list. An answer of GitHub that lacks a part is never kept as the whole.
   - It needs no label, no setting and no hand-in, so it also shows the work of a project whose own tool is older. A row is one
     short sentence, of three lines at most. Opened, it has what the person sees, and each decision with the other option and the reason.
   - The newest stands on top. A piece that they opened goes into the fold "Looked at" once they close it, and comes back when a

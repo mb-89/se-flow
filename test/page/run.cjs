@@ -9312,6 +9312,41 @@ test('R5.e, R5.ah, R5.s: the page says what the three numbers of an issue mean, 
   fake.shared = null;
 });
 
+// A branch as people and agents join work on it: each commit of its own line is a merge that brings nine others, so a read of 100 holds ten of the line.
+const joined = (n, said) => Array.from({ length: n }, (x, i) => i).flatMap((i) => {
+  const at = (k, m = 0) => `${String(k).padStart(20, '0')}${String(m).padStart(20, '7')}`, below = i < n - 1 ? [at(i + 1)] : [];
+  return [{ sha: at(i), message: said(i), parents: [...below, at(i, 1)] }, ...Array.from({ length: 9 }, (y, m) => ({ sha: at(i, m + 1), message: `Work ${i}.${m}`, parents: m < 8 ? [at(i, m + 2)] : below }))];
+});
+test('R5.ah: a branch of 1800 commits with merges shows each piece; the one that GitHub gives in part is not kept as whole', async (b, fake) => {
+  const said = (i) => (i === 170 ? 'Provisional A170 #170: the oldest\n\nProvisional list starts here' : i % 5 ? `Join ${i}` : `Provisional A${i} #${i + 1000}: piece ${i}`);
+  const whole = { name: 'provisional/all', commits: joined(180, said) };
+  fake.shared = whole;
+  const { page } = await open(b, fake, {});
+  await ready(page);
+  await until(async () => /\(35 new\)/.test(await page.textContent('#pieces > summary').catch(() => '')), 15000, 'all 35');
+  assert(!/may not be shown/.test(await page.innerText('#pieces')), 'nothing is missing');
+  // The branch moves, and a read answers without the commit that was asked for: the list of before stays, and the next look reads it whole.
+  fake.shared = { name: 'provisional/all', commits: [{ sha: 'a'.repeat(40), message: 'Provisional B1 #1: the newest', parents: [whole.commits[0].sha] }, ...whole.commits] };
+  let part = 1;
+  await page.route(/\/commits\?sha=0+/, (r) => (part ? (part = 0, r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' })) : r.continue()));
+  await page.reload();
+  await ready(page);
+  await until(() => part === 0, 5000, 'the part');
+  await page.waitForTimeout(300);
+  assert(/\((35|36) new\)/.test(await page.textContent('#pieces > summary')), await page.textContent('#pieces > summary'));
+  await page.reload();
+  await ready(page);
+  await until(async () => /\(36 new\)/.test(await page.textContent('#pieces > summary').catch(() => '')), 15000, 'all 36');
+  fake.shared = null;
+});
+test('R5.ah: where the page stops reading a very long branch, it says so', async (b, fake) => {
+  fake.shared = { name: 'provisional/all', commits: joined(420, (i) => (i % 5 ? `Join ${i}` : `Provisional A${i} #${i + 1000}: piece ${i}`) + (i === 415 ? '\n\nProvisional list starts here' : '')) };
+  const { page } = await open(b, fake, {});
+  await ready(page);
+  await until(async () => /The page read the newest 400 steps of the branch\. Older pieces may not be shown\./.test(await page.innerText('#pieces').catch(() => '')), 25000, 'it says so');
+  fake.shared = null;
+});
+
 test('R5.ah: sixty pieces stay a short list: themes fold, Next walks through them, and a piece that changed is new again', async (b, fake) => {
   const sha = (n) => String(n).padStart(40, 'd'), many = (from) => Array.from({ length: 60 }, (x, i) => ({ sha: sha(from + i), message: `Provisional AB${60 - i} #${60 - i}: piece ${60 - i}`, parents: [sha(from + i + 1)] }));
   const themes = `Themes of the list\n\nTheme Safety: ${Array.from({ length: 30 }, (x, i) => `AB${i + 1}`).join(', ')}\nTheme Speed: ${Array.from({ length: 29 }, (x, i) => `#${i + 31}`).join(', ')}`;
