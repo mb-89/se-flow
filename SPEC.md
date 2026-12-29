@@ -100,6 +100,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   that is done with the person is given to nobody, also after a send back, and no round starts a session for it: the
   session that they talk to claims it by its number. That is each step that says `with_person: true`, and each one of
   the first chapters (`person_chapters`, 4): there the person is at every step. `waiting` names those that are ready.
+  `with_person: false` takes out the issue with the listed fixes of a gate, for the yes to the gate covers it. It counts
+  for no gate and no step of a chapter: their names are one word, such as `gate-1` or `1.1`.
   A claim by its number looks at the blockers as the queue does, whatever the setting `provisional` says, and names
   those that are not merged. No step goes on over one that is handed in or has its yes only.
   (UC3)
@@ -509,12 +511,15 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - It reads the branch `provisional/all`, where people join work by hand, else `provisional_branch`, and says which. It
     follows the first parents: a commit `Provisional <ID> #<issue>: <what it is>` is a row, also with no issue, and what a
     merge brings is none. The list ends at the newest line `Provisional list starts after <commit>` (or `starts here`), and
-    with no such line at the first commit that is none of the branch's own.
+    with no such line at the first commit that is none of the branch's own. The page reads on until then, 4000 commits at
+    most. Where it stops before, it says so on the list. An answer of GitHub that lacks a part is never kept as the whole.
   - It needs no label, no setting and no hand-in, so it also shows the work of a project whose own tool is older. A row is one
     short sentence, of three lines at most. Opened, it has what the person sees, and each decision with the other option and the reason.
   - The newest stands on top. A piece that they opened goes into the fold "Looked at" once they close it, and comes back when a
     later commit changes it. A line `Theme <name>: <ID>, <ID>` in any commit of the branch puts pieces into one fold.
     A commit `Take out <ID>: <why>` takes the piece of that ID off the list, also one with no issue.
+  - The list says that nothing in it waits for them. Where issues wait, one line above them says what the three numbers of an
+    issue mean, and an empty Statistics says what "Update" brings (e).
   - Each decision stays as it is while the person says nothing. That is no yes: nothing goes into the base by it.
   - "I don't like this" takes their words. They go to the issue as their own comment, which names the decision and the
     commit. It is no answer of the flow: no label moves, and no yes goes. For work with no issue their first word makes one.

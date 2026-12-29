@@ -3,6 +3,7 @@
 //
 //   isStep(body), hasResult(body)
 //   withYou(body, settings)   whether it is done in a session with the person: with_person, or a chapter up to person_chapters
+//                             (`with_person: false` for the fixes of a gate alone)
 //   needsNoBless(body)        `bless: no`: it goes in when its checks are green
 //   KEYS                      the keys that a hand-in keeps
 //   before(body, request)     { after, gate }: the open issues of the steps that `after` names, and the open gate of its own chapter, which waits for it, as refs. A name
@@ -12,6 +13,7 @@ const B = require('./body.js');
 const R = require('./ref.js');
 const def = require('./definition.js');
 const { isStep, listOf } = require('./template/checks.js');
+const { STEP } = require('./release-note.js');
 const { chapters: [RESULT] } = require('./template/step.js');
 
 const KEYS = ['step', 'with_person', 'after', 'bless'];
@@ -21,7 +23,10 @@ const hasResult = (body) => isStep(body) && !!B.chapter(body, RESULT.name);
 // The chapter of the process that a step belongs to: the first number of its name, like 5 of gate-5 and of 5.1.
 const chapterOf = (body) => Number((/\d+/.exec(String(front(body).step || '')) || [Infinity])[0]);
 const upTo = (settings) => (settings && settings.person_chapters !== undefined ? settings.person_chapters : def.settings.find((s) => s.id === 'person_chapters').value);
-const withYou = (body, settings) => isStep(body) && (says(front(body).with_person, 'true') || chapterOf(body) <= upTo(settings));
+// The name of a step of the process is one word, such as 1.1 or gate-1. `with_person: false` counts for none of these: only for an issue beside them, such as "fixes of gate-1",
+// which the yes to the gate covers.
+const beside = (body) => says(front(body).with_person, 'false') && !STEP.test(String(front(body).step || ''));
+const withYou = (body, settings) => isStep(body) && !beside(body) && (says(front(body).with_person, 'true') || chapterOf(body) <= upTo(settings));
 const needsNoBless = (body) => isStep(body) && says(front(body).bless, 'no');
 
 async function before(body, request) {

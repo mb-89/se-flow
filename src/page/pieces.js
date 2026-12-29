@@ -8,9 +8,10 @@ const { trusted, sealed } = require('../answers.js');
 const ABOUT = 'About the provisional work';
 // The branch on which people and agents join work by hand; where there is none, the one of the setting provisional_branch.
 const BY_HAND = 'provisional/all';
-const PER = 100, READS = 10;
+// A read has 100 commits, and of the branch's own line only some: the others came in with its merges.
+const PER = 100, READS = 40;
 // How long the page leaves the branch alone after a look.
-const EVERY_MS = 300000;
+const EVERY_MS = 300000, SOON_MS = 60000;
 
 // o: { el, gh, repoPath, repos(), load() -> { repo: { sha, branch, all } }, store(it), seen() -> [shas], see(shas), made() -> { piece: issue }, make(it), title(repo, n), wrote(), changed(),
 //      walk(): the list is opened, writable() -> why the token cannot write, or '' }
@@ -35,14 +36,17 @@ function pieces(o) {
       try { sha = (await o.gh(path(repo, `/git/ref/heads/${name.split('/').map(encodeURIComponent).join('/')}`), { once: true })).data.object.sha; break; } catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
     }
     if (sha === (was.sha || '')) return;
-    // The line of the first parents: each read starts at the commit that the last one led to.
+    // The line of the first parents: each read starts at the commit that the last one led to. `next`: there is more below, and the page stopped.
     const line = [];
-    for (let next = sha, n = 0; next && n < READS && (!n || provisional.pieces(line).more); n += 1) {
+    let next = sha;
+    for (let n = 0; next && n < READS && (!n || provisional.pieces(line).more); n += 1) {
       const by = new Map((await o.gh(path(repo, `/commits?sha=${next}&per_page=${PER}`), { once: true })).data.map((c) => [c.sha, c]));
+      // An answer without the commit that was asked for is no end of the branch: the list of before stays, and the page asks again soon.
+      if (!by.has(next)) { at.set(ask, Date.now() - EVERY_MS + SOON_MS); throw new Error(`GitHub gave the commits of ${repo} without ${next}; expected it first; remedy: the page asks again in a minute`); }
       while (by.has(next)) { const c = by.get(next); line.push({ sha: c.sha, message: c.commit.message }); next = (c.parents[0] || {}).sha; }
     }
-    const all = kept();
-    if (sha) all[repo] = { sha, branch: name, all: provisional.pieces(line).pieces }; else delete all[repo];
+    const all = kept(), got = provisional.pieces(line);
+    if (sha) all[repo] = { sha, branch: name, all: got.pieces, ...(next && got.more ? { cut: line.length } : {}) }; else delete all[repo];
     o.store(all);
     o.changed();
   }
@@ -156,7 +160,7 @@ function pieces(o) {
     root.hidden = !all.length;
     link.hidden = !fresh;
     headText.textContent = `Done without you (${fresh ? `${fresh} new` : 'all looked at'})`;
-    headSays.textContent = `Provisional: the agents did this and go on with it. Nothing here waits for you. From the branch ${[...new Set(all.map((p) => p.branch))].join(' and ')}.`;
+    headSays.textContent = `Provisional: the agents did this and go on with it. Nothing in this list waits for you. From the branch ${[...new Set(all.map((p) => p.branch))].join(' and ')}.${o.repos().map((repo) => (kept()[repo] || {}).cut).filter(Boolean).map((n) => ` The page read the newest ${n} steps of the branch. Older pieces may not be shown.`).join('')}`;
     link.textContent = `${fresh} done without you: look through`;
     // The pieces of no theme first, then the themes, the one with the newest piece on top; what they have looked at goes out of sight, at the end.
     const looked = fold('', 'looked'), places = new Map([[root, []]]);

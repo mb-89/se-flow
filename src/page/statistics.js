@@ -43,7 +43,8 @@ function statistics(p) {
   const when = el('span', { class: 'when', role: 'status' });
   const names = el('div', { class: 'names', role: 'group', 'aria-label': 'Repository' });
   const charts = el('div', { class: 'charts' });
-  root.append(names, el('p', { class: 'bar' }, when, button), charts);
+  const empty = el('p', { class: 'meta empty', text: 'Tap Update to count: when the work is done at this pace, what waits, and the size of the code. It reads GitHub only then.' });
+  root.append(names, el('p', { class: 'bar' }, when, button), empty, charts);
   const kept = new Map();         // repository -> what is saved of it, or null
   const failed = new Map();       // repository -> why its last update did not end
   let repo = '', going = null, figures = [], opened = '', times = 0, drawn = '';
@@ -356,6 +357,7 @@ function statistics(p) {
     const s = kept.get(keyOf(repo));
     figures = [];
     charts.replaceChildren(...(s ? [...arrives(s), ...rows(s)] : []));
+    empty.hidden = !!s;
     for (const f of figures) f.draw();
   }
   const figure = (o) => { const f = chart({ el, ...o }); figures.push(f); return f; };
