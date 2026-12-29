@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      # The Windows start and the consumers run only there; the green of check.yml says nothing.
+      # The consumers run only there; the green of check.yml says nothing.
       - name: The full battery was green on this commit
         env:
           GH_TOKEN: ${{ github.token }}

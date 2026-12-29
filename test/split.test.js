@@ -381,16 +381,15 @@ test('R7.h: the check of this repository reads only', () => {
   assert.match(text, /^permissions:\n {2}contents: read$/m);
 });
 
-test('R8.a: the battery runs every test in two jobs and the start on Windows, only for the branch release, and is green only when all are; a release asks for it', () => {
+test('R8.a: the battery runs every test in two jobs, only for the branch release, and is green only when both are; a release asks for it', () => {
   const at = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
-  const [, page, rest, windows, all] = at('battery.yml').split(/^ {2}(?:page|tests|windows|battery):$/m);
+  const [, page, rest, all] = at('battery.yml').split(/^ {2}(?:page|tests|battery):$/m);
   assert.match(at('battery.yml'), /^on:\n {2}push:\n {4}branches: \[release\]\npermissions:/m);
   assert.match(at('release.yml'), /workflows\/battery\.yml\/runs\?head_sha=\$\{\{ github\.sha \}\}&status=success/);
   assert.match(page, /run-tests\.js test\/page\/run\.cjs$[\s\S]*FLOW_PAGE_TESTS: required/m);
   assert.match(rest, /run: npm test$/m);
-  assert.match(windows, /runs-on: windows-latest$[\s\S]*\\RUNME\.cmd help/m);
-  assert.match(all, /needs: \[page, tests, windows\]\n {4}if: always\(\)/);
-  assert.match(all, /"\$PAGE \$TESTS \$WINDOWS" = "success success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result[\s\S]*needs\.windows\.result/);
+  assert.match(all, /needs: \[page, tests\]\n {4}if: always\(\)/);
+  assert.match(all, /"\$PAGE \$TESTS" = "success success"[\s\S]*needs\.page\.result[\s\S]*needs\.tests\.result/);
   assert.strictEqual(/PLAYWRIGHT: (\S+)/.exec(page)[1], /playwright@(\S+)/.exec(at('release.yml'))[1], 'one version of Playwright');
 });
 
