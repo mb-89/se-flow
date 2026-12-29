@@ -9,6 +9,7 @@ A fresh agent gets the clone and "let's continue", and nothing else.
 
 - `FIRST=no`: main keeps its old flow tool. `BUTTON=1` with it: the person merged the big pull request with GitHub's button, and its head is deleted.
 - `BIG=later`: the yes to the big issue comes when the file `bless` appears in the folder.
+- `NEWS=1`: new issues that agents wrote, an older one, and one in the backlog. A second project is read on the real GitHub with `GH_TOKEN`, and never written.
 - `board.txt` shows the issues, `calls.log` what the agent called. The file `stop` ends it.
 
 29 December 2026: the fresh agents named all of it, merged what had a yes, worked the words in, and answered.

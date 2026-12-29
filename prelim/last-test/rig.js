@@ -9,6 +9,9 @@ const say=(...a)=>console.log(...a);
  w.plumbing=true; w.tokens.session={issues:'write',contents:'write','pull-requests':'write',actions:'write',statuses:'write',checks:'read'}; 
  let nth=1000;
  const front=http.createServer((q,r)=>{let t='';q.on('data',d=>t+=d);q.on('end',async()=>{
+  if(/^\/repos\/(?!o\/r(\/|\?|$))/.test(q.url)){ // another project: read on the real GitHub, written never
+   if(q.method!=='GET'||!/^\/repos\/mb-89\/se-flow(\/|\?|$)/i.test(q.url)){r.writeHead(404);return r.end('{"message":"Not Found"}');}
+   return cp.execFile('curl',['-s','-i','--http1.1','-m','30','-H','Authorization: Bearer '+process.env.GH_TOKEN,'https://api.github.com'+q.url],{maxBuffer:5e7},(e,o)=>{const m=/^([\s\S]*?)\r?\n\r?\n(?=[\[{])([\s\S]*)$/.exec(o||'')||[0,'HTTP/1.1 502',"{}"];const st=[...m[1].matchAll(/^HTTP\S+ (\d+)/gm)].pop();const h={};for(const l of m[1].split(/\r?\n/)){const x=/^(link|etag|content-type):\s*(.*)$/i.exec(l);if(x)h[x[1].toLowerCase()]=x[2];}r.writeHead(Number(st&&st[1]||502),h);r.end(m[2]);});}
   const p=q.url.replace('/repos/o/r/',''),b=t?JSON.parse(t):null,out=(s,x)=>{r.writeHead(s);r.end(JSON.stringify(x));};
   const now=new Date().toISOString();
   if(q.method==='POST'&&p==='issues'){const n=Math.max(0,...Object.keys(w.issues).map(Number))+1;const i=w.issues[n]={id:9000+n,node_id:'I'+n,number:n,title:b.title,body:b.body,state:'open',labels:(b.labels||[]).map(name=>({name})),user:{login:'person'},author_association:'OWNER',created_at:now,updated_at:now,blockedBy:[],notes:[]};return out(201,i);}
@@ -64,11 +67,11 @@ const say=(...a)=>console.log(...a);
  const note=(n,body)=>{const now=new Date().toISOString();w.issues[n].notes.push({id:nth+=1,body,...ME,created_at:now,updated_at:now});w.issues[n].updated_at=now;};
  const act=(n,a,o={})=>{const i=w.issues[n],c=fromIssue(i,{repo:'o/r',comments:i.notes});const {steps}=acts.steps(c,a,{role:'person',...o});for(const x of steps){if(/comments$/.test(x.path))note(n,x.body.body);else if(x.method==='POST')i.labels.push(...x.body.labels.map(name=>({name})));else i.labels=i.labels.filter(l=>l.name!==decodeURIComponent(x.path.split('/').pop()));}say(`  the person: ${a} #${n} -> ${at2(n)}`);};
  const seedt=tmp();sh(['clone','-q',w.git,seedt]);const HEAD=require(R+'src/merge.js').headMark;
- const branch=(n)=>{const e=['-c','user.name=w','-c','user.email=w@x'];sh(['checkout','-q','-B','work/ER1.'+n,'origin/main'],seedt);fs.writeFileSync(path.join(seedt,`ER1.${n}.txt`),'x\n');sh(['add','-A'],seedt);sh([...e,'commit','-q','-m','Build '+n],seedt);sh(['push','-q','origin','work/ER1.'+n],seedt);const sha=sh(['rev-parse','HEAD'],seedt).trim();note(n,'Handed in (wait-output).'+HEAD(sha));w.pulls.push('work/ER1.'+n);};
+ const branch=(n)=>{const e=['-c','user.name=w','-c','user.email=w@x'];sh(['checkout','-q','-B','work/ER1.'+n,'origin/main'],seedt);fs.writeFileSync(path.join(seedt,`ER1.${n}.txt`),'x\n');if(n===2760){const f=path.join(seedt,'flow.yaml');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/^after_merge:.*$/m,'after_merge: windows-install.yml pages.yml'));}sh(['add','-A'],seedt);sh([...e,'commit','-q','-m','Build '+n],seedt);sh(['push','-q','origin','work/ER1.'+n],seedt);const sha=sh(['rev-parse','HEAD'],seedt).trim();note(n,'Handed in (wait-output).'+HEAD(sha));w.pulls.push('work/ER1.'+n);};
 
  const at2=n=>w.issues[n].state+' '+w.issues[n].labels.map(l=>l.name).join(',');
  // the new tool on main and on the big branch
- for(const b of process.env.FIRST==='no'?['provisional/all']:['main','provisional/all']){const t=tmp();sh(['clone','-q','-b',b,w.git,t]);sh(['config','user.name','w'],t);sh(['config','user.email','w@x'],t);fs.copyFileSync(R+'flow.html',path.join(t,'.flow/flow.html'));sh(['commit','-qam','Provisional: the newest flow tool'],t);sh(['push','-q','origin',b],t);}
+ for(const b of process.env.FIRST==='no'?['provisional/all']:['main','provisional/all']){const t=tmp();sh(['clone','-q','-b',b,w.git,t]);sh(['config','user.name','w'],t);sh(['config','user.email','w@x'],t);fs.copyFileSync(R+'flow.html',path.join(t,'.flow/flow.html'));if(!sh(['status','--porcelain'],t).trim())continue;sh(['commit','-qam','Provisional: the newest flow tool'],t);sh(['push','-q','origin',b],t);}
  sh(['update-ref','refs/heads/work/all-1','refs/heads/provisional/all'],w.git);
  let big=0;if(process.env.FIRST!=='no'){ const text=result('all-1').replace('all-1.md','README.md').replace('# all-1 Do it','# all-1 provisional/all goes into main').replace('all-1 is written','All work of the last days is in one branch');
  const b2=session('old');const r=await b2.flow('new','step',file(b2,text),'--json');if(r.code)throw Error(r.err);big=JSON.parse(r.out).number;id['all-1']=big;
@@ -77,13 +80,17 @@ const say=(...a)=>console.log(...a);
  card(2,L('wait-input'),DESIGN(2));T(2,'ER1.2 The bar shows the time');card(3,L('wait-input'),DESIGN(3));T(3,'ER1.3 Error texts in the terminal');
  card(4,L('wait-output'),FULL(4));T(4,'ER1.4 The list of errors on the page');branch(4);
  card(5,L('done'),FULL(5),{state:'closed'});T(5,'ER1.5 The hub starts by itself');card(6,L('wait-input'),DESIGN(6));T(6,'ER1.6 A search box');
- card(7,L('wait-output'),FULL(7));T(7,'ER1.7 Colours of the graph');branch(7);w.issues[7].blockedBy=big?[big]:[];
+ card(2760,L('wait-output'),FULL(2760));T(2760,'ER1.2760 Colours of the graph');branch(2760);w.issues[2760].blockedBy=big?[big]:[];
+ if(process.env.NEWS){card(3058,'',DESIGN(3058),{state:'closed'});const NB=session('nb');const OV=(n,t,by)=>{let b=DESIGN(n);b=b.slice(0,b.indexOf('## Design')).trimEnd()+'\n';b=b.replace(/^# .*$/m,'# '+t).replace(/^blocked_by: .*$/m,'blocked_by: '+(by||'[]')).replace(/^(design|implementation)_trivial: .*$/mg,'$1_trivial: false').replace('## Overview','## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-29 | Card | | From the open points |\n\n## Overview');return b;};
+  const mk=async(n,t,by)=>{const b=OV(n,t,by);const r=await NB.flow('new','work-item',file(NB,b),'--as','agent','--json');if(r.code)throw Error(r.err);const k=JSON.parse(r.out).number;say('new '+t+' #'+k+' '+at2(k));return k;};
+  const a=await mk(3059,'First after the big merge: the overtaken issues close');for(const [k,t] of [[3060,'Nothing goes into main before the joined state is tested'],[3061,'SE reads your texts rightly and says what is true'],[3062,'SE leaves nothing behind and locks nothing up']])await mk(k,t,'["#'+a+'"]');const o=await mk(3063,'An older find about the colours');
+  const d=await mk(3064,'A note for later');w.issues[d].labels=w.issues[d].labels.concat([{name:L('backlog')}]);w.issues[o].created_at=new Date(Date.now()-6*864e5).toISOString();}
  w.runs.length=0;
  // THE PERSON, with no session running
  const LOGP=path.join(process.env.RIG,'server.log');const log=(t)=>fs.appendFileSync(LOGP,t+'\n');
  const ABOUT=(x)=>`About the provisional work \`abcdef1\` on \`provisional/all\`: I don't like this.\n\n${x}`;
  act(2,'bless',{text:'Take the clock with 24 hours, not am and pm.'});act(3,'bless',{text:'Yes, but in two sentences at most.'});
- act(7,'bless');if(big&&process.env.BIG!=='later')act(big,'bless');act(4,'send back',{text:'The list is too long. Show the first ten.'});
+ act(2760,'bless');if(big&&process.env.BIG!=='later')act(big,'bless');act(4,'send back',{text:'The list is too long. Show the first ten.'});
  note(5,ABOUT('It must not start before I say so.'));
  {const now=new Date().toISOString();w.issues[30]={id:9030,node_id:'I30',number:30,title:'About GUARD1: A warning before a delete',body:ABOUT('The warning comes too often.'),state:'open',labels:[],...ME,created_at:now,updated_at:now,blockedBy:[],notes:[]};}
 
