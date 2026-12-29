@@ -14,7 +14,7 @@ const claimed = (owner) => ({ body: `Claimed by it.\n\n<!-- flow:claim ${JSON.st
 // `lists`: as GitHub's lists give it, with the open issues alone, and an `api` for the comments of the others.
 // A repository: cards [number, labels, { min: changed so long ago, comments }], runs by workflow file.
 function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = false, signs = {}, says = null, mute = null, lists = false } = {}) {
-  const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min) })]));
+  const issues = new Map(cards.map(([n, labels, o = {}]) => [n, issue(n, labels, { comments: (o.comments || []).length, updated_at: ago(o.min == null ? 200 : o.min), ...(o.text ? { body: o.text } : {}) })]));
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
   const asked = [];

@@ -256,6 +256,9 @@ module.exports = {
       // The steps to do with the person: no agent starts one by itself.
       const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
       if (you.length) answer.with_you = you;
+      // What agents found, and no word of the person asks for yet: the newest first, so that "the ones from tonight" can be told.
+      const finds = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'own_find').map(({ card }) => ({ ref: card.ref, title: card.title, made: card.createdAt })).sort((a, b) => String(b.made).localeCompare(String(a.made)));
+      if (finds.length) answer.unasked = finds;
       answer.work = await workOf(src, values, project.effective(o.dir).values);
       if (src.save && o.now) await saidIn(answer, src, repo, started);
       if (src.save) {

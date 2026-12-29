@@ -186,7 +186,7 @@ function leftWords({ sessions, runs, batch, looks, answers, sign_in: signs, batc
   return [all.length ? `This round started no work. A full round would start now: ${all.join('; ')}.` : 'This round started no work, and a full round would start none now.', out.length ? `A batch is out, for ${named(out)}: this round does not go on with it.` : ''].filter(Boolean).join(' ');
 }
 
-async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, last = false, free: noWork = false, started = '', ended = '', again = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
+async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote = null, clock = {}, lift = false, wait = false, last = false, free: noWork = false, started = '', ended = '', again = '', asked = '', toolIsOld = async () => false, redRuns = async () => ({ red: [], note: '' }), rule = {}, now = () => Date.now() }) {
   if (noWork && last) throw new Error('free and last do not go together: the last round says that no work is left, and one with free leaves work undone; expected one of them; remedy: give free alone');
   const [begun, over] = [pairs(started, 'started'), pairs(ended, 'ended')];
   const AWAY = awayOf(noWork);
@@ -195,7 +195,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
   const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, dislikes: null, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, dislikes: null, again: {}, named: [], wanted: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
@@ -206,7 +206,10 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   }
   for (const x of begun) if (!helps.has(x)) st.sessions[x.card] = { id: x.id, at: now() };
   st.began = [...st.began.filter((s) => !begun.some((x) => x.id === s.id)), ...begun.map((x) => ({ session: x.id, card: x.card, ...(helps.has(x) ? { look: helps.get(x) } : {}) }))];
-  st.named = [...new Set([...st.named, ...String(again).split(/[\s,]+/).filter(Boolean).map((x) => Number(x.replace(/^#/, '')))])];
+  const numbers = (text) => String(text).split(/[\s,]+/).filter(Boolean).map((x) => Number(x.replace(/^#/, '')));
+  st.named = [...new Set([...st.named, ...numbers(again)])];
+  // `wanted`: the issues that the person named in the talk, in their order, until a worker has claimed each.
+  st.wanted = [...new Set([...st.wanted, ...numbers(asked)])];
   // GitHub may give no answer below, and the integrator says it once.
   store.set(st);
   // Kept at once: the process may end, and the caller hears nothing of a call that was cut.
@@ -214,7 +217,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const on = st.merging || (st.check && !st.check.said ? st.check : null);
   if (wait && on) {
     const got = await settledRun(gh, on, t0 + WAIT_S * 1000, clock);
-    const news = begun.length || over.length || String(again).trim() || now() - (on.round || 0) >= ROUND_MIN * MIN;
+    const news = begun.length || over.length || String(again).trim() || String(asked).trim() || now() - (on.round || 0) >= ROUND_MIN * MIN;
     if (!got.ended && !news) {
       const what = st.merging ? WORKFLOWS.merge.name : 'the check of the sign-in';
       const min = Math.round((now() - on.at) / MIN);
@@ -261,7 +264,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   const by = new Map(cards.map((c) => [c.number, c]));
   const lists = await Promise.all([WORKFLOWS.runner, WORKFLOWS.sweep].map((w) => runsOf(gh, w)));
   const runs = lists.flatMap((l) => l || []);
-  const { proposal } = await settled(src, settings, { now: now(), lift, left: (c) => heldBack(c, runs, now()) });
+  const shelved = numbers(asked).filter((n) => (by.get(n) || {}).state === 'backlog');
+  st.wanted = st.wanted.filter((n) => (by.get(n) || {}).state === 'ready' && !engine.held(by.get(n)));
+  const { proposal } = await settled(src, settings, { now: now(), lift, asked: st.wanted, left: (c) => heldBack(c, runs, now()) });
   // The words of a yes with changes: the integrator says what became of them, and until then nobody works on them.
   if (src.api) await github.pool(cards.filter((c) => c.state === 'done' && !c.comments), github.POOL, (c) => github.comments(repo, src.api, c).catch(() => null));
   const spoken = cards.filter((c) => !engine.held(c)).map((c) => ({ card: c.number, title: c.title, words: said.openWords(c) })).filter((x) => x.words);
@@ -517,6 +522,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   });
   const words = [
     st.left.tools || '',
+    ...shelved.map((n) => `#${n} is in the backlog, and only the person takes it out: how person says how.`),
     ...meets,
 unlinked.size ? `${unlinked.size} card(s) name a blocker in their text that GitHub has no link to, so they do not wait for it: ${named(unlinked)}; remedy: ${blockers.LINK}.` : '',
     loose.size ? `${loose.size} card(s) hold a text in blocked_by that names no issue, and it holds up nothing: ${named(loose)}.` : '',

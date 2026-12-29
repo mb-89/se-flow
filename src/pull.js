@@ -90,16 +90,19 @@ const filters = {
   },
   // What an agent wrote is ready, and costs nothing until somebody asks for it (SPEC R2.b): a round starts its design where the person knows
   // of it. They link it or mark it urgent; and a session that they send to it claims it by its number.
-  own_find: (c, ctx, move) => (move.from !== 'ready' || ctx.role === 'person' || ctx.lift || !newDesign(c, ctx, move) || !byAgent(c) || trivial.isTrivial(c.body) || ctx.planLinked || c.blocking.length || c.milestone != null ? null
-    : 'an agent wrote it, and no word of the person asks for it yet; remedy: the person links it into a plan, marks it urgent, or says that it starts: then a session claims it by its number'),
+  own_find: (c, ctx, move) => (move.from !== 'ready' || ctx.role === 'person' || ctx.lift || askedFor(c, ctx) >= 0 || !newDesign(c, ctx, move) || !byAgent(c) || trivial.isTrivial(c.body) || ctx.planLinked || c.blocking.length || c.milestone != null ? null
+    : 'an agent wrote it, and no word of the person asks for it yet; remedy: the person links it into a plan, marks it urgent, or says that it starts: then the next round gets its number in `asked`'),
   // A step only: a card that a run stopped on has the mark too, and a session must take that one.
   with_person: (c, ctx) => (steps.isStep(c.body) && (c.marks.withPerson || steps.withYou(c.body, ctx.settings)) ? 'it is a step that is done with the person: the session they talk to claims it by its number' : null),
   review_ceiling: (c, ctx, move) => {
-    if (!newDesign(c, ctx, move)) return null;
+    if (!newDesign(c, ctx, move) || askedFor(c, ctx) >= 0) return null;
     const l = ctx.limits || limits(ctx);
     return l.waiting + l.underWay + l.starting <= l.ceiling ? null : aboveCeiling(l);
   },
 };
+
+// The place of a card among those of the home repository that the person named in the talk (`asked`, their numbers), or -1: their word is the go for it.
+const askedFor = (c, ctx) => (!c.repo || c.repo === ctx.plan.home ? (ctx.asked || []).indexOf(c.number) : -1);
 
 // Whether an agent wrote the card: its first version names the session or the run (src/acts.js create).
 const byAgent = (c) => { const t = versions.parse(c.body), first = t && t.rows.find((r) => r.v === 1); return !!first && t.by >= 0 && /^(session|run):/.test(String(first.cells[t.by] || '').trim()); };
@@ -230,7 +233,9 @@ function rate(c, ctx, move) {
 // The work in order: tiers first, then the score, then plan order, then the lower issue number.
 function compare(ctx) {
   const o = def.order.work;
+  const place = (x) => { const i = askedFor(x.card, ctx); return i < 0 ? Infinity : i; };
   return (a, b) => {
+    if (place(a) !== place(b)) return place(a) - place(b);
     for (const tier of o.tiers) {
       const d = a.tiers[tier.id] - b.tiers[tier.id];
       if (d) return tier.best === 'high' ? -d : d;

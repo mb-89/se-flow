@@ -10,7 +10,8 @@
 // While the API takes no work (src/api.js: the cards' comments say so), every card goes to a session; after
 // api_retry_min, the first card the API would take goes to it alone, as a probe (the person, 21 Dec).
 // Above the high mark of the person's queue pull gives no new design; `review` says so (src/pull.js). `lift` leaves the
-// mark out, and the starts carry it to the workflows, which look again.
+// mark out, and the starts carry it to the workflows, which look again. `asked`: the numbers that the person named in the talk. They come first, in
+// their order, and a session takes the design of each.
 // The integrator gives a workflow its card as a workflow_dispatch input; the worker claims once it runs.
 const pull = require('../../pull.js');
 const api = require('../../api.js');
@@ -20,8 +21,8 @@ const { urgentPrice } = require('./box.js');
 const { WORKFLOWS } = require('./workflows.js');
 
 // `left(card)`: why the caller starts nothing for the card, or ''. Such a card is not the one that tries a closed API.
-function propose({ plan, settings, lift = false, now = Date.now(), left = () => '' }) {
-  const o = pull.order({ role: 'agent', plan, settings, lift });
+function propose({ plan, settings, lift = false, asked = [], now = Date.now(), left = () => '' }) {
+  const o = pull.order({ role: 'agent', plan, settings, lift, asked });
   const lifted = lift ? { lift: 'true' } : {};
   const dispatch = (x) => ({ workflow: WORKFLOWS.runner.file, inputs: { card: String(x.number), ...lifted } });
   const state = api.state([...plan.cards.values()], { now, retryMin: settings.api_retry_min });
@@ -33,6 +34,10 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
     const one = { number: c.number, ref: c.ref, repo: c.repo, title: c.title, phase, model: modelFor(c, phase) };
     if (pull.ahead(c, { plan }, x.move)) {
       cards.push(Object.assign(one, { box: 'session', door: null, why: `provisional: ${x.move.from === 'wait-input' ? 'its design waits for the person' : 'what it stands on waits for its merge, or it did'}, and a session builds it meanwhile` }));
+      continue;
+    }
+    if (asked.includes(c.number) && phase === 'design') {
+      cards.push(Object.assign(one, { box: 'session', door: null, why: 'the person named it in the talk' }));
       continue;
     }
     const held = pull.held(c, { role: 'runner', queue: 'work', plan, settings, lift });
@@ -75,12 +80,12 @@ function propose({ plan, settings, lift = false, now = Date.now(), left = () => 
 // a run may have stopped on it. A card whose comments cannot be read (a recording without them) stays as proposed, and
 // `failed` names it. With `left` (propose), such a card is left, and the person's label changes are read of each card
 // that is left: one after its last run sets it free.
-async function settled(src, settings, { now, left, lift } = {}) {
+async function settled(src, settings, { now, left, lift, asked } = {}) {
   const failed = new Set();
   const leave = left && ((c) => (failed.has(c.ref) && !c.comments ? 'its comments could not be read' : left(c)));
   const noted = (c) => c.comments || !c.commentCount;
   for (;;) {
-    const proposal = propose({ plan: src.plan, settings, now, left: leave, lift });
+    const proposal = propose({ plan: src.plan, settings, now, left: leave, lift, asked });
     const unread = proposal.cards.filter((x) => x.box !== 'session' || x.left).map((x) => ({ c: src.plan.card(x.ref), held: x.left }))
       .filter(({ c, held }) => c && !failed.has(c.ref) && (!noted(c) || (held && c.labelledAt == null)));
     if (!unread.length || !src.api) return { proposal, plan: src.plan, failed: [...failed] };

@@ -876,3 +876,14 @@ test('R5.o, R6.g: a round names the blessed outputs that wait for the test of me
   const none = await make({}).go();
   assert.doesNotMatch([...none.did, none.then].join('\n'), /[Tt]he test/);
 });
+
+test('R2.b, R6.g: the issues of agents that the person names in the talk start first, in their order, also above the high mark; nothing else of the agents does', async () => {
+  const find = `${require('./helpers.js').PLAN_CARD}\n\n## Versions\n\n| Version | Date | Event | By | What changed |\n|---|---|---|---|---|\n| v1 | 2026-12-29 | Card | session:session_z | A find |\n`;
+  const h = hub([[1, [], { text: find }], [2, [], { text: find }], [3, [], { text: find }], [4, ['se:backlog'], { text: find }], [5, ['se:wait-input']]], { settings: { review_ceiling: 0, max_workers: 2 } });
+  const before = await h.go();
+  assert.deepStrictEqual(before.start.filter((x) => /phase design/.test(x.prompt)), []);
+  assert.match(before.tell.join('\n'), /3 issue\(s\) of agents are ready/);
+  const r = await h.go({ asked: '#3 1 4' });
+  assert.deepStrictEqual(r.start.map((x) => x.card), [3, 1]);
+  assert.ok(r.tell.some((l) => /#4.*is in the backlog, and only the person takes it out/.test(l)), r.tell.join('\n'));
+});

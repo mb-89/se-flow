@@ -59,8 +59,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   (UC1)
 - b. A new card is ready. It goes to the backlog only where its text says so: `blocked_by` has the word `backlog`. Only
   a person takes a card out of the backlog. A card that an agent wrote names its session in its first version. No round
-  starts the design of such a card before the person knows of it: they link it into a plan, mark it urgent, or send a
-  session to it. One case needs no word of theirs: the agent marks it trivial by the template's rule (`design_trivial`
+  starts the design of such a card before the person knows of it: they link it into a plan, mark it urgent, send a
+  session to it, or name it in the talk ("begin with #12"). Then the round takes these first, in their order. One case needs no word of theirs: the agent marks it trivial by the template's rule (`design_trivial`
   and `implementation_trivial`), with the reason in row O3. The tool refuses the mark where it can see that it does not
   hold. The person still blesses its design, and its output where they see the change. (UC1,
   UC2)
