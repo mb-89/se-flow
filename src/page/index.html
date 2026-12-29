@@ -430,7 +430,7 @@ main { max-width: 980px; margin: 0 auto; padding: 12px 16px 40px; }
 .shares { display: inline-flex; gap: 2px; }
 .flow > span.shares { border: 0; padding: 0; }
 :is(.shares, #shares-key) > .g { color: var(--ok); } :is(.shares, #shares-key) > .y { color: var(--warn); } :is(.shares, #shares-key) > .r { color: var(--bad); }
-#shares-key { margin: 8px 0; font-size: 14px; }
+#shares-key, #goes-on { margin: 8px 0; font-size: 14px; }
 #queues { --w-rank: 4.6em; --w-shares: 8.4em; --w-group: 7.4em; --w-last: 22.9em; --cols: var(--lead) var(--more,) var(--w-last);
   --tall: 34px; --pill: 30px; margin: 14px 0; }
 #queues:is([data-room="acts"], [data-room="below"]) { --w-last: 0px; --end: var(--tall); }
@@ -997,6 +997,7 @@ button.t-box { cursor: pointer; }
   <div id="repo-errors"></div>
   <div id="view-queues">
     <div id="q-list">
+      <p id="goes-on" class="meta">All that you do here is kept on GitHub. Agents go on with it while a session of Claude runs: does none run, start one and write "go on".</p>
       <p id="shares-key" class="meta" hidden>%: the lines of an issue that <span class="g">are fine</span>, that <span class="y">are a choice or partly done</span>, and that <span class="r">need your answer</span>.</p>
       <div id="queues"></div>
       <div id="footer" data-blocked="0"><span id="footer-text"></span></div>

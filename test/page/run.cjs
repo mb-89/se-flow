@@ -9275,7 +9275,7 @@ test('R5.ah: a word whose reply is lost stands on the issue once, also where it 
     await until(async () => /Not sent/.test(await page.innerText(at + '.word')), 5000, 'the reply is lost');
     await page.fill(at + 'textarea', then);
     await page.click(at + '[data-send]');
-    await until(async () => /Sent\. An agent/.test(await page.innerText(at + '.word')), 5000, 'it says that it is sent');
+    await until(async () => /Sent, and kept on GitHub/.test(await page.innerText(at + '.word')), 5000, 'it says that it is sent');
   }
   const ends = (l) => l.map((c) => c.body.split('\n').pop()).join('|');
   eq(ends(fake.issues.get(6).comments), 'Too big.|Too red.|Too red and too big.', 'the same words once, and other words are new ones');
@@ -9302,6 +9302,7 @@ test('R5.e, R5.ah, R5.s: the page says what the three numbers of an issue mean, 
   await until(async () => /Nothing in this list waits for you\./.test(await page.innerText('#pieces').catch(() => '')), 5000, 'the list of pieces');
   eq((await page.innerText('#shares-key')).replace(/\s+/g, ' '), '%: the lines of an issue that are fine, that are a choice or partly done, and that need your answer.');
   eq(await page.$$eval('#shares-key span', (l) => l.map((x) => x.className).join()), 'g,y,r', 'in the colours of the numbers');
+  assert(/^All that you do here is kept on GitHub\. Agents go on with it while a session of Claude runs/.test(await page.innerText('#goes-on')), 'what a session is needed for');
   eq(JSON.stringify(await sideways(page)), '[]', 'no sideways scroll at 360 px');
   await page.click('[data-tab="statistics"]');
   assert(/^Tap Update to count: /.test(await page.innerText('#statistics .empty')), 'why it is empty');

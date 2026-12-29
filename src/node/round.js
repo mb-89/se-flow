@@ -20,12 +20,13 @@ const cache = require('./cache.js');
 const def = require('../definition.js');
 const engine = require('../engine.js');
 const github = require('./github.js');
-const { HEARD_DAYS, STOPPED, unanswered, noted, gaveUp, hadIt, blocked } = require('../said.js');
+const { HEARD_DAYS, WORDS_DAYS, STOPPED, unanswered, noted, gaveUp, hadIt, blocked } = require('../said.js');
 const { marked, ofTool, newer } = require('../answers.js');
 const roles = require('../roles.js');
 const { TIERS, higher } = require('../model.js');
 const { runOf } = require('../owner.js');
 const { stands } = require('../stands.js');
+const dislikes = require('./dislikes.js');
 const { settled } = require('./runner/propose.js');
 const { going, heldBack, batchOf, ASK } = require('./runner/tries.js');
 const money = require('./runner/money.js');
@@ -81,9 +82,9 @@ function pairs(text, name) {
 
 // The file beside the saved copy of GitHub's answers; without it the process remembers.
 const kept = new Map();
-function storeOf(repo, env) {
-  const file = cache.fileOf(repo, 'round.json', env);
-  const name = repo.toLowerCase();
+function storeOf(repo, env, called = 'round.json') {
+  const file = cache.fileOf(repo, called, env);
+  const name = `${repo.toLowerCase()} ${called}`;
   return {
     get() { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return kept.get(name) || {}; } },
     set(s) {
@@ -194,7 +195,7 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // `asked`: the runs started that GitHub may not list yet, by card. `over`: the ended sessions that were handled: a call that was cut comes again.
   // `merging`: { id, at, round }, the merge on its way, and when a whole round was done last. `check`: the same for the dry run that asks for the sign-in.
   const t0 = clock.now ? clock.now() : Date.now();
-  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
+  const st = { asked: {}, over: [], check: null, sessions: {}, told: [], signs: {}, dislikes: null, again: {}, named: [], lost: {}, began: [], left: { cards: {} }, looker: null, unlooked: {}, replier: null, unreplied: {}, heard: null, red: [], ...store.get() };
   // `began`: the sessions of this integrator that no round has named as done. `left`: what the last look of flow-merge left waiting.
   // `looker`: { cards, at, id }, the session on its way to the designs that need a second look; `unlooked`: how often one left no word, by card.
   // `replier`, `unreplied`: the same for the comments of the person that wait for an answer; `heard`: { at, cards }, when the comments were read last, and the cards with one.
@@ -299,6 +300,15 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
   // The second looks: one session of a small model for up to LOOKS designs. It is done when each has its word, or has moved on.
   // The comments of the person that wait for an answer go the same way.
   const comments = await heardOn(cards.filter((c) => ['wait-input', 'wait-output', 'done'].includes(c.state)));
+  // What they wrote under "Done without you" stands on issues of any state, and is said once.
+  if (src.api) {
+    const had = new Set(dislikes.open(st.dislikes || {}).map((x) => x.number));
+    try { st.dislikes = await dislikes.read({ repo, api: src.api, was: st.dislikes, now: now() }); } catch (e) { did.push(`What the person wrote under "Done without you" could not be read (${String(e.message).split('; expected')[0].slice(0, 160)}); the next round reads it.`); }
+    for (const x of dislikes.open(st.dislikes || {})) {
+      if (!had.has(x.number)) did.push(`#${x.number}: the person does not like something that was done without them: ${dislikes.told(x)}. A session answers, and a change that they ask for becomes an issue.`);
+      if (!comments.some((c) => c.number === x.number)) comments.push(by.get(x.number) || { number: x.number, title: x.title, state: x.state, marks: {} });
+    }
+  }
   for (const [k, un, list] of [['looker', 'unlooked', designs.look], ['replier', 'unreplied', comments]]) {
     const still = (n) => list.some((c) => c.number === Number(n));
     if (st[k]) {
@@ -311,9 +321,9 @@ async function round({ repo, ref = 'main', deps, gh, store, me, settings, wrote 
     }
     for (const n of Object.keys(st[un])) if (!still(n)) delete st[un][n];
   }
-  // Read where a card changed since the last round (the first one looks HEARD_DAYS back), and where a comment waited then: a queue that stands costs nothing.
+  // Read where a card changed since the last round (the first one looks WORDS_DAYS back), and where a comment waited then: a queue that stands costs nothing.
   async function heardOn(waiting) {
-    const { at, cards: had, open = [] } = st.heard || { at: now() - HEARD_DAYS * 24 * 60 * MIN, cards: [] };
+    const { at, cards: had, open = [] } = st.heard || { at: now() - WORDS_DAYS * 24 * 60 * MIN, cards: [] };
     st.heard = { at: now(), cards: had };
     await github.pool(waiting.filter((c) => src.api && !c.comments && c.commentCount && (had.includes(c.number) || (Date.parse(c.updatedAt) || 0) >= at)), github.POOL, (c) => github.comments(repo, src.api, c));
     // The merge closes an issue, and no list of open ones has it then: its notes wait all the same.

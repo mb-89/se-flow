@@ -502,6 +502,8 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
   - An output joined with the newest base by hand is handed in again (`joined`), so that one yes is enough. An output
     that the tool sent back for its merge asks for no word about what the person saw with their yes, such as a file
     outside `where`.
+  - All that the person does on the page is kept on GitHub, also while no session runs. The first look of a session names each
+    thing that they said and no agent has worked in yet, with their words, the newest first. It asks them for none of it again.
   - The last round of an integrator says on the next issue that nobody looks any more, and how the work starts again.
     (UC5, UC6)
 - ag. What an agent can do never waits for the person. A hand-in whose check or open point waits for a session of an
@@ -525,6 +527,10 @@ Each letter names its use cases. Each letter gets at least one test, and the tes
     commit. It is no answer of the flow: no label moves, and no yes goes. For work with no issue their first word makes one.
     Where the reply of GitHub is lost, "Send" looks first whether the words are there, and sends them once.
     What an agent answers there stands below it.
+  - Such words are lost for no state of the issue: also one in work, in the backlog, closed, or made by the page. The first
+    look of a session (`waiting --now`) and the round of an integrator name each of the last 30 days that has no answer yet,
+    with the words, and a session answers it.
+  - One line of the page says that all the person does is kept on GitHub, and that agents go on with it while a session runs.
   - Such an issue stands in no other list of the page, and in no number of what waits for the person. When its work leaves
     the branch, it is back where its state puts it. (UC5)
 

@@ -2,7 +2,9 @@
 // It reads and answers; the claim is the writer's. `--all` gives the whole queue in order.
 const { called } = require('../named.js');
 const args = require('../node/cli-args.js');
-const { gaveUp, unanswered, HEARD_DAYS } = require('../said.js');
+const { gaveUp, unanswered, WORDS_DAYS } = require('../said.js');
+const dislikes = require('../node/dislikes.js');
+const { storeOf } = require('../node/round.js');
 const source = require('../node/cards-source.js');
 const project = require('../node/project.js');
 const pull = require('../pull.js');
@@ -129,7 +131,7 @@ async function workOf({ plan, api }, values, effective, now = Date.now()) {
   add(open.filter((c) => engine.held(c) && engine.silent(c, effective, now)));
   // A comment of the person that nobody has answered (src/said.js) is work too. It changed its issue, so only what changed lately is read.
   const wrote = async (cards, r) => {
-    const late = cards.filter((c) => (Date.parse(c.updatedAt) || 0) > now - HEARD_DAYS * 86400000 && ['wait-input', 'wait-output'].includes(c.state));
+    const late = cards.filter((c) => (Date.parse(c.updatedAt) || 0) > now - WORDS_DAYS * 86400000 && ['wait-input', 'wait-output'].includes(c.state));
     await github.pool(late.filter((c) => api && !c.comments && c.commentCount), github.POOL, (c) => github.comments(r, api, c));
     return late.filter((c) => unanswered(c));
   };
@@ -139,6 +141,33 @@ async function workOf({ plan, api }, values, effective, now = Date.now()) {
   // An output costs a read of its comments, so they are asked only where nothing else is work.
   for (const r of new Set(open.map(of))) if (!out[r]) add(await merges(open.filter((c) => of(c) === r), { repo: r, api }, effective, now));
   return out;
+}
+// What the person said that no agent has worked in yet: [{ at, ref, title, said, words }], the newest first. A worker that takes the issue moves it on, and an answer ends a comment.
+// `wrote`: the issues with a comment of theirs; of what waits for the person, only these are read.
+async function answered(cards, { repo, api, wrote }) {
+  const list = cards.filter((c) => !c.marks.parked && (['input-blessed', 'done', 'sent-back'].includes(c.state) || (c.state.startsWith('wait-') && wrote.includes(c.number))));
+  await github.pool(list.filter((c) => !c.comments && c.commentCount), github.POOL, (c) => github.comments(repo, api, c));
+  return list.flatMap((c) => {
+    const asks = unanswered(c), yes = answers.newest(c.comments);
+    const of = (at, said, words) => [{ at, ref: c.ref, title: c.title, said, ...(words ? { words: words.slice(0, 300) } : {}) }];
+    if (asks) return of(asks.created_at, 'a comment', String(asks.body).trim());
+    if (c.state.startsWith('wait-') || !yes || yes.integrator || yes.by === 'tool') return [];
+    return of(yes.c.created_at, yes.act, merge.wordsOf(yes));
+  }).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+}
+// Puts what they said in one repository into the answer of a look: `answered`, and `disliked` for their words under "Done without you". Only a look that asks GitHub anew reads it.
+async function saidIn(answer, { plan, api }, repo, now) {
+  if (!api) return;
+  const add = (key, list) => { if (list.length) answer[key] = [...(answer[key] || []), ...list]; };
+  const kept = storeOf(repo, process.env, 'dislikes.json'), was = kept.get();
+  let got;
+  try { got = await dislikes.read({ repo, api, was: was.at ? was : null, now }); } catch (e) { answer.unheard = `their words in ${repo} could not be read (${String(e.message).split('; expected')[0].slice(0, 160)}); remedy: look again`; return; }
+  const cards = [...plan.cards.values()].filter((c) => c.kind === 'card' && c.open && c.repo === plan.home);
+  add('answered', await answered(cards, { repo, api, wrote: got.wrote }));
+  kept.set({ ...got, wrote: cards.filter((c) => got.wrote.includes(c.number) && unanswered(c)).map((c) => c.number) });
+  const open = dislikes.open(got);
+  add('disliked', open.map(({ number, at, title, words }) => ({ at, ref: `${repo}#${number}`, title, words })));
+  if (open.length) answer.work[repo] = (answer.work[repo] || 0) + open.length;
 }
 // Why `work` is less than the cards that are ready: one line for the plan's own repository in `ready`, and the broken ones in `broken`.
 // What holds a ready issue and is no wait for an issue or the person.
@@ -179,7 +208,7 @@ async function one(o) {
 module.exports = {
   name: 'pull',
   chapters,
-  workOf,
+  workOf, answered,
   tool: {
     input: { all: { type: 'boolean', description: 'The whole queue in order; without it the next card.' }, card: { ...args.CARD, description: 'The number of one card, yours or any other: its text, its comments and the chapters to deliver.' } },
     args: (i) => ['--as', 'agent', ...(i.all ? ['--all'] : []), ...(i.card ? [`--card=${i.card}`] : [])],
@@ -228,6 +257,7 @@ module.exports = {
       const you = pull.order({ role: 'agent', plan, settings: values }).held.filter((h) => h.held.id === 'with_person').map(({ card }) => ({ ref: card.ref, title: card.title }));
       if (you.length) answer.with_you = you;
       answer.work = await workOf(src, values, project.effective(o.dir).values);
+      if (src.save && o.now) await saidIn(answer, src, repo, started);
       if (src.save) {
         const effective = project.effective(o.dir).values;
         const tests = lookOf.wantTest(await untestedOf([...plan.cards.values()].filter((c) => c.repo === plan.home), { repo, api }, effective), effective.runner_base);
@@ -249,6 +279,7 @@ module.exports = {
           const other = await source.cardsFor({ repo: there, now: true });
           const theirs = await settingsThere(other);
           for (const [k, n] of Object.entries(await workOf(other, theirs, theirs))) answer.work[k] = Math.max(answer.work[k] || 0, n);
+          await saidIn(answer, other, there, started);
           sayReady(answer, other.plan, theirs);
           if (other.save) other.save();
         } catch (e) { (answer.unseen = answer.unseen || {})[there] = String(e.message).split('; expected')[0].slice(0, 200); }

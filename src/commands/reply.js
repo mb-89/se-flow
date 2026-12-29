@@ -26,11 +26,12 @@ module.exports = {
     const { request } = client({ repo: a.repo });
     const card = { ...acts.cardOf(await request('GET', `issues/${n}`)), comments: await act.comments(request, n) };
     const asks = said.unanswered(card);
+    const disliked = said.disliked(card);
     const notes = said.noted(card).map(({ id, note }) => ({ line: id, note }));
-    if (!asks && !notes.length) throw refuse(`no word of the person waits for an answer on #${n}`, 'a card with a comment of theirs, or with notes on an output that they blessed, that nobody has answered', 'leave it, and go on with the next card');
+    if (!asks && !notes.length && !disliked.length) throw refuse(`no word of the person waits for an answer on #${n}`, 'a card with a comment of theirs, with notes on an output that they blessed, or with words under "Done without you", that nobody has answered', 'leave it, and go on with the next card');
     if (a.text === undefined) {
-      const out = { number: n, title: card.title, state: card.state, ...(asks ? { comment: asks.body } : {}), ...(notes.length ? { notes } : {}), card: card.body, then: `reply with card ${n} and text` };
-      console.log(a.json ? JSON.stringify(out, null, 2) : `${called(card)}: ${card.state}\n\nThe person wrote:\n${[asks && asks.body, ...notes.map((x) => `On ${x.line}, with their yes: ${x.note}`)].filter(Boolean).join('\n')}\n\nThe card:\n${card.body}`);
+      const out = { number: n, title: card.title, state: card.state, ...(disliked.length ? { disliked } : asks ? { comment: asks.body } : {}), ...(notes.length ? { notes } : {}), card: card.body, then: `reply with card ${n} and text` };
+      console.log(a.json ? JSON.stringify(out, null, 2) : `${called(card)}: ${card.state}\n\nThe person wrote:\n${[!disliked.length && asks && asks.body, ...disliked.map((x) => `They do not like ${x.about ? `the decision "${x.about}"` : 'what was done without them'}: ${x.words}`), ...notes.map((x) => `On ${x.line}, with their yes: ${x.note}`)].filter(Boolean).join('\n')}\n\nThe card:\n${card.body}`);
       return 0;
     }
     const text = unmarked(String(a.text).trim());

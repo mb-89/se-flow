@@ -98,7 +98,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     return run;
   };
   const answer = (method, p, body) => {
-    if (/^issues\/comments\?/.test(p)) return [200, /page=1$/.test(p) ? Object.values(issues).flatMap((i) => i.notes) : []];
+    if (/^issues\/comments\?/.test(p)) return [200, /page=1$/.test(p) ? Object.values(issues).flatMap((i) => i.notes.map((c) => ({ issue_url: `https://api.github.com/repos/o/r/issues/${i.number}`, ...c }))) : []];
     const log = /^actions\/jobs\/(\d+)\/logs$/.exec(p);
     if (log) return [200, world.logs || '', true];
     if (/^actions\/workflows\?/.test(p)) return [200, { workflows: [] }];
@@ -147,8 +147,8 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
     }
     if (/^issues\?/.test(p)) {
       const q = new URLSearchParams(p.slice(7));
-      const [want, size, page] = [q.get('labels').split(','), Number(q.get('per_page') || 30), Number(q.get('page') || 1)];
-      return [200, Object.values(issues).filter((i) => i.state === 'open' && want.every((l) => names(i).includes(l))).slice(size * (page - 1), size * page).map(seen)];
+      const [want, size, page] = [(q.get('labels') || '').split(',').filter(Boolean), Number(q.get('per_page') || 30), Number(q.get('page') || 1)];
+      return [200, Object.values(issues).filter((i) => (q.get('state') === 'all' || i.state === 'open') && want.every((l) => names(i).includes(l))).slice(size * (page - 1), size * page).map(seen)];
     }
     const between = /^compare\/(.+)\.\.\.(.+)$/.exec(decodeURIComponent(p));
     if (between) {
