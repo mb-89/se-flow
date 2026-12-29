@@ -191,6 +191,7 @@ async function github({ issues = {}, files = {}, branches = {} } = {}) {
       sh(['update-ref', 'refs/heads/main', sha], git);
       world.mergedPulls[into[1] - 31] = { head: tip, at: now(), sha };
       if (world.loses) { world.loses = false; return [502, { message: 'Bad Gateway' }]; }
+      if (world.deletes) sh(['update-ref', '-d', `refs/heads/${world.pulls[into[1] - 31]}`], git); // GitHub's setting delete_branch_on_merge
       return [200, { sha, merged: true }];
     }
     return [200, []];
