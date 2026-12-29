@@ -18,7 +18,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
   const notes = new Map(cards.map(([n, , o = {}]) => [n, o.comments || []]));
   const writes = [];
   const asked = [];
-  const it = {};                   // `events`: the label events of its cards
+  const it = {};                   // `events`: the label events of its cards; `words`: what the list of all comments gives
   const request = async (method, p, b) => {
     const m = /^issues\/(\d+)(?:\/(\w+))?/.exec(p);
     const s = sweeps.find((x) => p === `actions/runs/${x.id}`);
@@ -31,7 +31,7 @@ function hub(cards, { runs = [], sweeps = [], merges = [], settings = {}, api = 
     return m[2] ? notes.get(Number(m[1])) : issues.get(Number(m[1]));
   };
   const on = new Map(cards.map(([n, , o = {}]) => [n, (o.on || []).map((x) => `o/r#${x}`)]));
-  const read = async () => { const all = [...issues.values()].filter((i) => !lists || i.state === 'open').map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number), blockedBy: on.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [], ...(lists ? { api: async (m, p) => { const x = /issues\/(\d+)\/comments/.exec(p); return x ? notes.get(Number(x[1])) : []; } } : {}) }; };
+  const read = async () => { const all = [...issues.values()].filter((i) => !lists || i.state === 'open').map((i) => card.fromIssue(i, { repo: 'o/r', comments: notes.get(i.number), blockedBy: on.get(i.number) })); return { repo: 'o/r', cards: all, plan: plan.build(all), unread: [], ...(lists ? { api: async (m, p) => { const x = /issues\/(\d+)\/comments/.exec(p); return x ? notes.get(Number(x[1])) : /\/issues\/comments\?/.test(p) ? it.words || [] : /\/issues\?state=all/.test(p) ? [...issues.values()] : []; } } : {}) }; };
   const gh = {
     api: async (m, p) => (/labels=/.test(p) ? [...issues.values()].filter((i) => p.includes(encodeURIComponent(i.labels[1] ? i.labels[1].name : 'none'))) : []),
     run: async (id) => [...runs, ...merges].find((x) => String(x.id) === String(id)),

@@ -284,7 +284,8 @@ test('R6.e: `work` names only what an agent can do now, and stays empty where ev
   const word = (text, n) => ({ ...OWNER, ...at(n), body: text });
   const asks = (o) => mk(8, 'se:wait-input', { comments: [word('Can it also show the owner?', 2)], updated_at: '2026-12-23T09:00:00Z', ...o });
   assert.deepStrictEqual(await work([asks()], [look]), { 'o/r': 1 }, 'the person wrote, and nobody has answered (R5.af)');
-  assert.deepStrictEqual(await work([asks({ updated_at: '2026-12-20T09:00:00Z' })], [look]), {}, 'an old one was read long ago');
+  assert.deepStrictEqual(await work([asks({ updated_at: '2026-12-10T09:00:00Z' })], [look]), { 'o/r': 1 }, 'also after days with no session');
+  assert.deepStrictEqual(await work([asks({ updated_at: '2026-11-20T09:00:00Z' })], [look]), {}, 'one of a month ago is read no more');
   const gave = [yes('input', BODY, 1), word('Released: the person must say it (session:session_a). The card is back in its queue.', 2)];
   assert.deepStrictEqual(await work([mk(5, 'se:input-blessed', { text: BODY, comments: gave })], [look]), {}, 'a worker gave it back, and no round starts it before a word');
   assert.deepStrictEqual(await work([mk(5, 'se:input-blessed', { text: BODY, comments: gave.slice(0, 1) })], [look]), { 'o/r': 1 });

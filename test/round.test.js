@@ -723,6 +723,19 @@ test('R5.af, R6.g: the notes of a yes to an output are shown by the round and an
   assert.match((await h.go()).archive[0].why, /its answer is over: /);
 });
 
+test('R5.ah, R5.af: the first round of a new integrator names the words under "Done without you" on an issue that waits for nobody, and starts one session for the answers', async () => {
+  const h = hub([[5, ['se:build', 'se:claimed'], { comments: [] }], [8, []]], { lists: true });
+  const word = (n, text) => ({ ...OWNER, id: 70 + n, created_at: ago(9000), updated_at: ago(9000), issue_url: `https://api.github.com/repos/o/r/issues/${n}`, body: `${said.ABOUT} \`abcdef1\` on \`provisional/all\`: I don't like this.\n\n${text}` });
+  h.words = [word(5, 'Too loud.'), word(8, 'Too long.')];
+  h.issues.get(8).state = 'closed';
+  const r = await h.go();
+  assert.match(r.did.join('\n'), /#5\)?: the person does not like something that was done without them: "Too loud\."[\s\S]*#8\)?: the person does not like [^\n]*"Too long\."/);
+  const one = r.start.filter((x) => /\(answer\)/.test(x.title));
+  assert.strictEqual(one.length, 1);
+  assert.match(one[0].prompt, /For each of the cards 5, 8:/);
+  assert.doesNotMatch((await h.go({ started: '5=session_a' })).did.join('\n'), /does not like/, 'said once');
+});
+
 test('R5.af: a session that left no answer is followed by one more, then the person hears it', async () => {
   const h = hub([[5, ['se:wait-input'], { comments: [words('Why so?')] }]]);
   let t = NOW;

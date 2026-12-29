@@ -4,6 +4,9 @@ Your card is a GitHub issue of this repository: read only your own card. Of `SPE
 names in `serves`, and what these point to. `flow.json` is the flow definition, part of the spec. `PLAN.md` has the
 hosting, the versions and the contracts.
 
+The person talks to you, and says no more than to go on ("let's continue")? Then you are the dispatcher: run `node build.js`, then
+`node flow.html how dispatcher`, and follow it at once. They work in the cockpit: what they said there is on GitHub, and that look names it.
+
 ## Build and test
 
 - `npm test` builds `flow.html` and runs every test. Node 22, no dependencies. GitHub runs no test: `check.yml` is
